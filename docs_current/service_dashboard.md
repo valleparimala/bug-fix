@@ -1,0 +1,207 @@
+# 2.9 Web Dashboard Frontend Architecture
+
+This document details the configuration, component layouts, state synchronization mechanics, real-time coordinate canvas rendering, and adaptive grid implementations of the Sentinel-AI Web Dashboard Frontend.
+
+---
+
+## 1. Architectural Overview
+
+The Sentinel-AI Control Room Dashboard is built as a highly responsive React Single Page Application (SPA). Rather than relying on heavy compilation frameworks during development, it uses a lightweight runtime browser compilation stack (including React, Babel Standalone, and standard CSS Custom Properties) to deliver low-latency visual performance.
+
+The frontend coordinates live state updates using a single WebSocket connection and localized memory structures to prevent rendering bottlenecks when multiple camera feeds are active.
+
+```
+                         [ WebSocket Connection ]
+                                    │
+                                    ▼ (Raw JSON Payload)
+                     ┌──────────────────────────────┐
+                     │     Root Event Listener      │
+                     └──────────────┬───────────────┘
+                                    │
+                     ┌──────────────┴───────────────┐
+                     ▼                              ▼
+            (Update Global Cache)           (Dispatch System Event)
+          "window.REAL_TIME_BOXES"              "ai-update"
+                     │                              │
+                     ▼                              ▼
+         ┌──────────────────────┐       ┌──────────────────────┐
+         │ Equalizer Charts &   │       │   Canvas Overlays    │
+         │     KPI Metrics      │       │ (DetectionOverlays)  │
+         └──────────────────────┘       └──────────────────────┘
+```
+
+---
+
+## 2. File Structure & Component Directory
+
+The interface is structured into modular JSX files loaded into `index.html`:
+
+*   **`app.jsx`:** The core app shell. Manages global states (active navigation tab, current camera selections, unread alerts, and grid column configurations) and instantiates the WebSocket tunnel.
+*   **`ui.jsx`:** Shared visual atomic primitives (icons, type badges, status markers, and real-time bounding box canvas overlays).
+*   **`data.jsx`:** Client-side mock configurations, seeded incident values, formatting functions, and the **Master Incident Taxonomy**.
+*   **`tab-live.jsx`:** Standard monitoring grid containing direct MJPEG streams, camera registration overlays, and file upload forms.
+*   **`tab-sentinel.jsx`:** Real-time AI analysis grid featuring active bounding box overlays, chronological logs, calendars, and detailed spotlight panels.
+*   **`tab-dashboard.jsx`:** Real-time metrics dashboard featuring processing delay latency monitors, KPI trend lines, category distributions, and active vertical equalizer bars.
+*   **`tab-notifications.jsx`:** Log catalog to browse, search, filter, and acknowledge incidents. It includes an HTML5 video player to stream pre-signed video clips.
+*   **`tab-settings.jsx`:** Configuration panel to modify model parameters (base thresholds, crowd count) and discover cameras via ONVIF credentials.
+*   **`image-slot.js`:** A custom, reusable web component used as an image placeholder that supports drag-and-drop uploading and interactive cropping.
+
+---
+
+## 3. WebSocket Event Handlers & State Sync
+
+To handle high-volume event streams without causing UI lag, the dashboard bypasses standard React state setters for real-time bounding box coordinates. Instead, it uses **global memory caching** and **native browser event dispatching**.
+
+### 3.1 Event Processing Lifecycle
+1. **Connection:** Upon startup, `app.jsx` establishes a persistent WebSocket connection to the Go API:
+   ```javascript
+   const socket = new WebSocket('ws://localhost:8000/ws/events');
+   ```
+2. **Buffering:** When a frame detection message arrives, the data is mapped to a global memory dictionary:
+   ```javascript
+   window.REAL_TIME_BOXES[data.camera_id] = {
+       timestamp: Date.now(),
+       detections: data.detections.map(d => ({
+           x: d.bbox.x, y: d.bbox.y, w: d.bbox.w, h: d.bbox.h,
+           type: d.class_name, confidence: d.confidence, track_id: d.track_id
+       }))
+   };
+   ```
+3. **Dispatching:** Immediately after writing to the cache, the listener dispatches a custom browser event:
+   ```javascript
+   window.dispatchEvent(new Event('ai-update'));
+   ```
+4. **Targeted Redrawing:** Active video tiles listen for the `ai-update` event. When detected, they redraw their local canvas elements without triggering a full React component tree reconciliation.
+
+---
+
+## 4. Zero-Latency Coordinate Overlay Canvas
+
+The rendering of object bounding boxes over live video is handled by the `DetectionOverlay` component inside `ui.jsx`.
+
+### 4.1 CSS Percentage-Based Layouts
+To ensure bounding boxes align with objects regardless of screen size, layouts use percentage-based positioning (`0-100%`) rather than **fixed pixels**:
+
+```javascript
+function DetectionBox({ box, large }) {
+    const t = window.TYPE_BY_KEY[box.type] || window.TYPE_BY_KEY['unknown'];
+    const c = t.hex;
+    return (
+        <div style={{
+            position: 'absolute',
+            left: `${box.x}%`,
+            top: `${box.y}%`,
+            width: `${box.w}%`,
+            height: `${box.h}%`,
+            border: `2px solid ${c}cc`,
+            boxShadow: `0 0 0 1px ${c}33, inset 0 0 18px ${c}22`,
+            borderRadius: 2,
+            zIndex: 100,
+            pointerEvents: 'none'
+        }}>
+            {/* Overlay Category Indicator Badge */}
+            <div style={{
+                position: 'absolute',
+                top: large ? -18 : -14,
+                left: large ? -18 : -14,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: large ? 36 : 28,
+                height: large ? 36 : 28,
+                borderRadius: '50%',
+                background: c,
+                border: '2px solid #0a0a0a',
+                boxShadow: `0 2px 10px ${c}80`
+            }}>
+                <span style={{ fontSize: large ? 18 : 14, lineHeight: 1 }}>{t.emoji}</span>
+            </div>
+        </div>
+    );
+}
+```
+
+* **Responsive Design:** Using percentage styles (`top: Y%`, `left: X%`, `width: W%`, `height: H%`) allows the bounding boxes to scale automatically with the video tile container.
+* **Incident Indicators:** The overlay displays the category's custom emoji and uses its signature hex color (e.g., `#ff4949` for fire, `#EC4899` for violence) to draw attention to active incidents.
+
+---
+
+## 5. Adaptive Grid Layout & HTML5 Drag-and-Drop
+
+The camera grids in `tab-live.jsx` and `tab-sentinel.jsx` support dynamic resizing and manual reorganizing.
+
+### 5.1 Dynamic Column Grids
+The dashboard implements a flexible CSS Grid. The number of active columns is dynamically controlled via the `gridCols` settings parameter:
+
+```javascript
+<div style={{ display: 'grid', gridTemplateColumns: `repeat(${gridCols}, 1fr)`, gap: 12 }}>
+    {orderedCams.map(c => ( ... ))}
+</div>
+```
+
+---
+
+### 5.2 HTML5 Drag-and-Drop Interface
+Users can reorganize video tiles by dragging and dropping them into their preferred layout order.
+
+```javascript
+const handleDragStart = (id) => setDraggedId(id);
+
+const handleDrop = (e, targetId) => {
+    e.preventDefault();
+    if (!draggedId || draggedId === targetId) return;
+    
+    const newOrder = [...camOrder];
+    const dIdx = newOrder.indexOf(draggedId);
+    const tIdx = newOrder.indexOf(targetId);
+    
+    // Swap positions within the layout state array
+    [newOrder[dIdx], newOrder[tIdx]] = [newOrder[tIdx], newOrder[dIdx]];
+    setCamOrder(newOrder);
+    setDraggedId(null);
+};
+```
+
+* **Persistence:** Swapped layout sequences and column adjustments are saved to the browser's `localStorage` namespace (`sentinel_grid_cols` and `sentinel_tab_fixed`) to maintain configuration states across page reloads.
+
+---
+
+### 5.3 Advanced NVR Form States & Local Hardware Persistence
+
+The Settings panel (`tab-settings.jsx`) has been updated with client-side input validations, local storage state persistence, and responsive UI feedback elements to manage NVR connections:
+
+#### 1. Proactive Client-Side IPv4 Validation
+To minimize unnecessary backend connections, the NVR form validates user input before sending database queries:
+* **IPv4 Regular Expression:** The form uses a strict IPv4 validation regex to ensure the IP field is properly formatted:
+  ```javascript
+  /^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/
+  ```
+* **Instant Inline Warnings:** If a user enters an invalid IP address, the interface displays an inline error warning and marks the input border in red using CSS state bindings.
+
+#### 2. Local Storage NVR Hardware Persistence
+NVR hardware specifications (Manufacturer, Model, Firmware, Serial Number) retrieved during successful ONVIF discovery are stored locally to remain visible across browser reloads:
+* **Persistent Cache:** The hardware profile is saved to the browser's `localStorage` namespace under `sentinel_nvr_hardware`.
+* **Dynamic Reset Trigger:** If the active database camera count reaches zero (signaling that all registered cameras have been deleted), a React `useEffect` hook automatically clears the cached hardware metadata from local storage.
+
+#### 3. Collapsible Channel Directories
+Discovered NVR cameras are loaded into a collapsible table view:
+* **Toggle State:** The table's visibility is managed via a boolean state (`isTableOpen`), allowing operators to collapse the channel lists and save vertical screen space.
+* **Animated UI Indicators:** An SVG arrow indicator is mapped to the open/closed state, rotating smoothly using CSS transforms.
+
+#### 4. Integrated Status Notifications
+The NVR settings form replaces standard browser pop-up windows with non-blocking, integrated UI alerts:
+* **Success Notifications:** Displayed in a green banner upon successful discovery, indicating the number of registered cameras and skipped duplicate streams.
+* **Error Notifications:** Displayed in a red warning block if NVR credentials are invalid, network endpoints are unreachable, or the API connection times out.
+
+---
+
+## 6. Secured Video Clip Playback
+
+The incident review drawer (`tab-notifications.jsx`) enables authenticated playback of compiled event clips.
+
+1. **Endpoint Resolution:** When a notification is selected, the drawer queries the Go API:
+   ```
+   GET /api/events/{id}/clip
+   ```
+2. **Presigned URL Fetch:** The API returns a secure, pre-signed S3 download URL valid for 24 hours.
+3. **Native Streaming:** The URL is loaded directly into a standard HTML5 `<video>` element for secure, browser-native MP4 streaming.

@@ -1,0 +1,75 @@
+package repository
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/hanyaa/sentinel-ai/internal/models"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type CameraRepo struct {
+	db *pgxpool.Pool
+}
+
+func NewCameraRepo(db *pgxpool.Pool) *CameraRepo {
+	return &CameraRepo{db: db}
+}
+
+func (r *CameraRepo) List(ctx context.Context) ([]models.Camera, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT id, name, rtsp_url, location, status, fps_target, created_at, updated_at
+		FROM cameras ORDER BY name`)
+	if err != nil {
+		return nil, fmt.Errorf("list cameras: %w", err)
+	}
+	defer rows.Close()
+
+	var cams []models.Camera
+	for rows.Next() {
+		var c models.Camera
+		if err := rows.Scan(&c.ID, &c.Name, &c.RTSPURL, &c.Location, &c.Status,
+			&c.FPSTarget, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		cams = append(cams, c)
+	}
+	return cams, rows.Err()
+}
+
+func (r *CameraRepo) Get(ctx context.Context, id uuid.UUID) (*models.Camera, error) {
+	var c models.Camera
+	err := r.db.QueryRow(ctx, `
+		SELECT id, name, rtsp_url, location, status, fps_target, created_at, updated_at
+		FROM cameras WHERE id = $1`, id).
+		Scan(&c.ID, &c.Name, &c.RTSPURL, &c.Location, &c.Status,
+			&c.FPSTarget, &c.CreatedAt, &c.UpdatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("get camera: %w", err)
+	}
+	return &c, nil
+}
+
+func (r *CameraRepo) Create(ctx context.Context, c *models.Camera) error {
+	return r.db.QueryRow(ctx, `
+		INSERT INTO cameras (name, rtsp_url, location, status, fps_target)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id, created_at, updated_at`,
+		c.Name, c.RTSPURL, c.Location, c.Status, c.FPSTarget).
+		Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
+}
+
+func (r *CameraRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {
+	_, err := r.db.Exec(ctx,
+		`UPDATE cameras SET status = $1, updated_at = now() WHERE id = $2`, status, id)
+	return err
+}
+
+func (r *CameraRepo) Delete(ctx context.Context, id uuid.UUID) error {
+	_, err := r.db.Exec(ctx, `DELETE FROM cameras WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete master camera: %w", err)
+	}
+	return err
+}

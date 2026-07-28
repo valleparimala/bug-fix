@@ -1,0 +1,177 @@
+name: sentinel-ai
+
+services:
+  # ── Infrastructure ─────────────────────────────────────────────────────────
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - "5672:5672"    # AMQP
+      - "15672:15672"  # Management UI  →  http://localhost:15672
+    environment:
+      RABBITMQ_DEFAULT_USER: sentinel
+      RABBITMQ_DEFAULT_PASS: sentinel_dev_password
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    image: timescale/timescaledb:latest-pg16
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: sentinel
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinel_dev_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../../migrations/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
+      - ../../migrations/002_timescale.sql:/docker-entrypoint-initdb.d/002_timescale.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel -d sentinel"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # Web console  →  http://localhost:9001
+    environment:
+      MINIO_ROOT_USER: sentinel
+      MINIO_ROOT_PASSWORD: sentinel_dev_password
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Go Services ────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: ../..
+      dockerfile: cmd/api/Dockerfile
+    env_file: ../../.env.example
+    volumes:
+      - ../../videos:/videos
+    ports:
+      - "8000:8000"
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+      postgres:  {condition: service_healthy}
+      redis:    {condition: service_healthy}
+    restart: unless-stopped
+
+  ingestion:
+    build:
+      context: ../..
+      dockerfile: cmd/ingestion/Dockerfile
+    env_file: ../../.env.example
+    volumes:
+      - ../../videos:/videos:ro
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      redis:    {condition: service_healthy}
+    deploy:
+      replicas: 1    # scale to 20 for 1,000-camera baseline
+    restart: unless-stopped
+
+  # inference:
+  #   build:
+  #     context: ../..
+  #     dockerfile: cmd/inference/Dockerfile
+  #   environment:
+  #     # - SIMULATION_MODE=true
+  #     - SIM_EVENT_RATE=1.0
+  #     - RABBITMQ_URL=amqp://sentinel:sentinel_dev_password@rabbitmq:5672/
+  #     - DATABASE_URL=postgres://sentinel:sentinel_dev_password@postgres:5432/sentinel?sslmode=disable
+  #   env_file: ../../.env.example
+  #   depends_on:
+  #     rabbitmq: {condition: service_healthy}
+  #     postgres:  {condition: service_healthy}
+    # Uncomment to attach GPU:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    # restart: unless-stopped
+
+  # alerting:
+  #   build:
+  #     context: ../..
+  #     dockerfile: cmd/alerting/Dockerfile
+  #   env_file: ../../.env.example
+  #   depends_on:
+  #     rabbitmq: {condition: service_healthy}
+  #     postgres:  {condition: service_healthy}
+  #   restart: unless-stopped
+
+  archiver:
+    build:
+      context: ../..
+      dockerfile: cmd/archiver/Dockerfile
+    env_file: ../../.env.example
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+      postgres:  {condition: service_healthy}
+      minio:     {condition: service_healthy}
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ../..
+      dockerfile: frontend/dashboard/Dockerfile
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  # ── Observability ──────────────────────────────────────────────────────────
+  # prometheus:
+  #   image: prom/prometheus:latest
+  #   ports:
+  #     - "9090:9090"
+  #   volumes:
+  #     - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  #   restart: unless-stopped
+
+  # grafana:
+  #   image: grafana/grafana:latest
+  #   ports:
+  #     - "3000:3000"
+  #   volumes:
+  #     - grafana_data:/var/lib/grafana
+  #   restart: unless-stopped
+
+volumes:
+  rabbitmq_data:
+  postgres_data:
+  minio_data:
+  # grafana_data:
+  redis_data:

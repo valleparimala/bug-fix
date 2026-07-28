@@ -1,0 +1,587 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="980" viewBox="0 0 1300 980">
+  <defs>
+    <style>
+      text { font-family: 'Segoe UI', Arial, sans-serif; }
+      .title    { font-size: 19px; font-weight: 700; fill: #e6edfb; }
+      .subtitle { font-size: 11px; fill: #6b7d9e; }
+      .cat      { font-size: 9px; font-weight: 700; letter-spacing: 1.8px; }
+      .feat     { font-size: 11px; font-weight: 600; fill: #d1daf0; }
+      .detail   { font-size: 8.5px; fill: #6b7d9e; }
+      .tag      { font-size: 8px; font-weight: 700; }
+    </style>
+
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#05080f"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="rgba(59,130,246,0.04)" stroke-width="1"/>
+    </pattern>
+
+    <!-- section header gradients -->
+    <linearGradient id="g-purple" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#7c3aed" stop-opacity=".3"/><stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g-teal"   x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#0d9488" stop-opacity=".3"/><stop offset="100%" stop-color="#0d9488" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g-blue"   x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#3b82f6" stop-opacity=".3"/><stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g-orange" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#f97316" stop-opacity=".3"/><stop offset="100%" stop-color="#f97316" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g-green"  x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#059669" stop-opacity=".3"/><stop offset="100%" stop-color="#059669" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g-indigo" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#6366f1" stop-opacity=".3"/><stop offset="100%" stop-color="#6366f1" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g-amber"  x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#d97706" stop-opacity=".3"/><stop offset="100%" stop-color="#d97706" stop-opacity="0"/></linearGradient>
+
+    <filter id="sh"><feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000" flood-opacity=".45"/></filter>
+    <filter id="glow"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+
+  <rect width="1300" height="980" fill="url(#bg)"/>
+  <rect width="1300" height="980" fill="url(#grid)"/>
+
+  <!-- ══ HEADER ══ -->
+  <rect x="0" y="0" width="1300" height="56" fill="#0b1120" opacity=".97"/>
+  <rect x="0" y="55" width="1300" height="1" fill="#1d2b45"/>
+  <rect x="18" y="10" width="34" height="34" rx="8" fill="#1d4ed8" filter="url(#glow)"/>
+  <text x="35" y="32" text-anchor="middle" font-size="18" fill="#fff">⬡</text>
+  <text x="62" y="28" class="title">SENTINEL AI — Complete Feature List</text>
+  <text x="62" y="44" class="subtitle">Go 1.23 · RabbitMQ · TimescaleDB · CDN React 18</text>
+
+  <!-- legend -->
+  <rect x="978" y="14" width="10" height="10" rx="2" fill="#34d399"/>
+  <text x="993" y="23" class="detail" fill="#9fb0d0">Live</text>
+  <rect x="1042" y="14" width="10" height="10" rx="2" fill="#fbbf24"/>
+  <text x="1057" y="23" class="detail" fill="#9fb0d0">Partial</text>
+  <rect x="1118" y="14" width="10" height="10" rx="2" fill="#374151"/>
+  <text x="1133" y="23" class="detail" fill="#9fb0d0">Planned</text>
+
+  <rect x="978" y="34" width="10" height="10" rx="2" fill="rgba(251,191,36,.2)" stroke="rgba(251,191,36,.5)" stroke-width="1"/>
+  <text x="993" y="43" class="detail" fill="#9fb0d0">Sim only</text>
+  <rect x="1042" y="34" width="10" height="10" rx="2" fill="rgba(52,211,153,.2)" stroke="rgba(52,211,153,.5)" stroke-width="1"/>
+  <text x="1057" y="43" class="detail" fill="#9fb0d0">Real only</text>
+  <rect x="1118" y="34" width="10" height="10" rx="2" fill="rgba(59,130,246,.2)" stroke="rgba(59,130,246,.5)" stroke-width="1"/>
+  <text x="1133" y="43" class="detail" fill="#9fb0d0">Both modes</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 1 — DETECTION &amp; INTELLIGENCE
+       x=18  y=62  w=408  h=430
+  ══════════════════════════════════════════════════════ -->
+  <rect x="18" y="62" width="408" height="430" rx="10" fill="#080d1a" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="18" y="62" width="408" height="32" rx="10" fill="url(#g-purple)"/>
+  <rect x="18" y="80" width="408" height="14" fill="url(#g-purple)"/>
+  <rect x="22" y="64" width="4" height="28" rx="2" fill="#7c3aed"/>
+  <text x="34" y="82" class="cat" fill="#a78bfa">DETECTION &amp; INTELLIGENCE</text>
+
+  <!-- feature rows — active detections -->
+  <!-- PPE Violation -->
+  <rect x="28" y="100" width="388" height="46" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="28" y="100" width="4" height="46" rx="2" fill="#34d399"/>
+  <text x="42" y="117" class="feat">PPE Violation</text>
+  <rect x="390" y="104" width="22" height="12" rx="3" fill="#34d399" opacity=".2"/>
+  <text x="401" y="113" text-anchor="middle" class="tag" fill="#34d399">LIVE</text>
+  <text x="42" y="133" class="detail">Person detected without helmet · confidence ≥ 0.65 · rule: filterByClass("person") + no "helmet" in frame</text>
+  <rect x="42" y="138" width="60" height="10" rx="2" fill="rgba(59,130,246,.15)" stroke="rgba(59,130,246,.3)" stroke-width="1"/>
+  <text x="72" y="146" text-anchor="middle" class="tag" fill="#60a5fa">BOTH MODES</text>
+
+  <!-- Fight -->
+  <rect x="28" y="152" width="388" height="46" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="28" y="152" width="4" height="46" rx="2" fill="#34d399"/>
+  <text x="42" y="169" class="feat">Fight Detection</text>
+  <rect x="390" y="156" width="22" height="12" rx="3" fill="#34d399" opacity=".2"/>
+  <text x="401" y="165" text-anchor="middle" class="tag" fill="#34d399">LIVE</text>
+  <text x="42" y="185" class="detail">2+ persons with bounding-box IoU ≥ 0.30 · classifier: IoU overlap heuristic between person bboxes</text>
+  <rect x="42" y="190" width="60" height="10" rx="2" fill="rgba(59,130,246,.15)" stroke="rgba(59,130,246,.3)" stroke-width="1"/>
+  <text x="72" y="198" text-anchor="middle" class="tag" fill="#60a5fa">BOTH MODES</text>
+
+  <!-- Fire / Smoke -->
+  <rect x="28" y="204" width="388" height="46" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="28" y="204" width="4" height="46" rx="2" fill="#34d399"/>
+  <text x="42" y="221" class="feat">Fire / Smoke Detection</text>
+  <rect x="390" y="208" width="22" height="12" rx="3" fill="#34d399" opacity=".2"/>
+  <text x="401" y="217" text-anchor="middle" class="tag" fill="#34d399">LIVE</text>
+  <text x="42" y="237" class="detail">"fire" or "smoke" class confidence ≥ 0.70 · SituationLabel: fire_smoke · classifier rule: filterByClass</text>
+  <rect x="42" y="242" width="60" height="10" rx="2" fill="rgba(59,130,246,.15)" stroke="rgba(59,130,246,.3)" stroke-width="1"/>
+  <text x="72" y="250" text-anchor="middle" class="tag" fill="#60a5fa">BOTH MODES</text>
+
+  <!-- Fall -->
+  <rect x="28" y="256" width="388" height="46" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="28" y="256" width="4" height="46" rx="2" fill="#34d399"/>
+  <text x="42" y="273" class="feat">Fall Detection</text>
+  <rect x="390" y="260" width="22" height="12" rx="3" fill="#34d399" opacity=".2"/>
+  <text x="401" y="269" text-anchor="middle" class="tag" fill="#34d399">LIVE</text>
+  <text x="42" y="289" class="detail">Person bbox width / height ratio ≥ 2.5 · horizontal body posture indicates fall event</text>
+  <rect x="42" y="294" width="60" height="10" rx="2" fill="rgba(59,130,246,.15)" stroke="rgba(59,130,246,.3)" stroke-width="1"/>
+  <text x="72" y="302" text-anchor="middle" class="tag" fill="#60a5fa">BOTH MODES</text>
+
+  <!-- Crowd -->
+  <rect x="28" y="308" width="388" height="46" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="28" y="308" width="4" height="46" rx="2" fill="#34d399"/>
+  <text x="42" y="325" class="feat">Crowd Detection</text>
+  <rect x="390" y="312" width="22" height="12" rx="3" fill="#34d399" opacity=".2"/>
+  <text x="401" y="321" text-anchor="middle" class="tag" fill="#34d399">LIVE</text>
+  <text x="42" y="341" class="detail">10+ persons detected in a single frame · threshold configurable via CrowdCount rule · SituationLabel: crowd</text>
+  <rect x="42" y="346" width="60" height="10" rx="2" fill="rgba(59,130,246,.15)" stroke="rgba(59,130,246,.3)" stroke-width="1"/>
+  <text x="72" y="354" text-anchor="middle" class="tag" fill="#60a5fa">BOTH MODES</text>
+
+  <!-- Vehicle Intrusion -->
+  <rect x="28" y="360" width="388" height="46" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="28" y="360" width="4" height="46" rx="2" fill="#34d399"/>
+  <text x="42" y="377" class="feat">Vehicle Intrusion</text>
+  <rect x="390" y="364" width="22" height="12" rx="3" fill="#34d399" opacity=".2"/>
+  <text x="401" y="373" text-anchor="middle" class="tag" fill="#34d399">LIVE</text>
+  <text x="42" y="393" class="detail">car / truck / bus / motorbike class confidence ≥ 0.70 · SituationLabel: vehicle_intrusion</text>
+  <rect x="42" y="398" width="60" height="10" rx="2" fill="rgba(59,130,246,.15)" stroke="rgba(59,130,246,.3)" stroke-width="1"/>
+  <text x="72" y="406" text-anchor="middle" class="tag" fill="#60a5fa">BOTH MODES</text>
+
+  <!-- Loitering -->
+  <rect x="28" y="412" width="388" height="42" rx="6" fill="#0b1220" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="28" y="412" width="4" height="42" rx="2" fill="#fbbf24"/>
+  <text x="42" y="429" class="feat" fill="#9ca3af">Loitering Detection</text>
+  <rect x="390" y="416" width="48" height="12" rx="3" fill="#fbbf24" opacity=".15"/>
+  <text x="414" y="425" text-anchor="middle" class="tag" fill="#fbbf24">PLANNED</text>
+  <text x="42" y="445" class="detail">Needs per-track dwell timer (temporal state across frames) · excluded from Classifier · SituationLabel defined</text>
+
+  <!-- Face / Identity — row of 2 -->
+  <rect x="28" y="460" width="190" height="24" rx="6" fill="#0b1220" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="28" y="460" width="4" height="24" rx="2" fill="#374151"/>
+  <text x="42" y="476" class="feat" fill="#6b7280" font-size="9.5">Employee Recognition</text>
+  <rect x="226" y="460" width="190" height="24" rx="6" fill="#0b1220" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="226" y="460" width="4" height="24" rx="2" fill="#374151"/>
+  <text x="240" y="476" class="feat" fill="#6b7280" font-size="9.5">Restricted Person</text>
+  <text x="401" y="476" class="tag" fill="#374151">PLANNED</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 2 — SIMULATION MODE
+       x=440  y=62  w=408  h=196
+  ══════════════════════════════════════════════════════ -->
+  <rect x="440" y="62" width="408" height="196" rx="10" fill="#080d1a" stroke="rgba(251,191,36,.25)" stroke-width="1"/>
+  <rect x="440" y="62" width="408" height="32" rx="10" fill="url(#g-amber)"/>
+  <rect x="440" y="80" width="408" height="14" fill="url(#g-amber)"/>
+  <rect x="444" y="64" width="4" height="28" rx="2" fill="#f59e0b"/>
+  <text x="456" y="82" class="cat" fill="#fcd34d">SIMULATION MODE</text>
+
+  <!-- SimSource -->
+  <rect x="450" y="100" width="188" height="60" rx="6" fill="#0e1420" stroke="rgba(251,191,36,.3)" stroke-width="1"/>
+  <rect x="450" y="100" width="4" height="60" rx="2" fill="#fbbf24"/>
+  <text x="464" y="116" class="feat" fill="#fcd34d">SimSource</text>
+  <rect x="622" y="104" width="12" height="12" rx="2" fill="#fbbf24" opacity=".2"/>
+  <text x="628" y="113" text-anchor="middle" class="tag" fill="#fbbf24">✓</text>
+  <text x="464" y="130" class="detail">16 goroutines · 1 FPS each · 50ms stagger</text>
+  <text x="464" y="142" class="detail">minimalJPEG (1×1 px) as placeholder frame</text>
+  <text x="464" y="154" class="detail">IDs: SIM-01…SIM-16 · no RTSP needed</text>
+
+  <!-- SimDetector -->
+  <rect x="648" y="100" width="190" height="60" rx="6" fill="#0e1420" stroke="rgba(251,191,36,.3)" stroke-width="1"/>
+  <rect x="648" y="100" width="4" height="60" rx="2" fill="#fbbf24"/>
+  <text x="662" y="116" class="feat" fill="#fcd34d">SimDetector</text>
+  <rect x="822" y="104" width="12" height="12" rx="2" fill="#fbbf24" opacity=".2"/>
+  <text x="828" y="113" text-anchor="middle" class="tag" fill="#fbbf24">✓</text>
+  <text x="662" y="130" class="detail">LCG PRNG · seed = zoneIdx × (unix/10s)</text>
+  <text x="662" y="142" class="detail">8 zone profiles (PPE/Fight/Fire/Fall…)</text>
+  <text x="662" y="154" class="detail">SIM_EVENT_RATE=0.15 (~1 in 7 frames)</text>
+
+  <!-- 8 zone profiles list -->
+  <rect x="450" y="168" width="388" height="82" rx="6" fill="#080c18" stroke="#1d2b45" stroke-width="1"/>
+  <text x="462" y="184" class="detail" fill="#9fb0d0" font-weight="600">8 zone detection profiles (SIM-01 → zone 0, SIM-02 → zone 1, …)</text>
+  <text x="462" y="198" class="detail">Zone 0 Production floor → PPE violation</text>
+  <text x="462" y="210" class="detail">Zone 1 Warehouse        → Vehicle intrusion</text>
+  <text x="462" y="222" class="detail">Zone 2 Hazardous area   → Fire / smoke</text>
+  <text x="462" y="234" class="detail">Zone 3 Perimeter        → Fight detection</text>
+  <text x="650" y="198" class="detail">Zone 4 Cafeteria  → Crowd (10-17 persons)</text>
+  <text x="650" y="210" class="detail">Zone 5 Stairwell  → Fall (W/H ≥ 2.5)</text>
+  <text x="650" y="222" class="detail">Zone 6 Entrance   → Lone person</text>
+  <text x="650" y="234" class="detail">Zone 7 Server room → Idle / rare person</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 3 — DASHBOARD UI
+       x=440  y=268  w=408  h=224
+  ══════════════════════════════════════════════════════ -->
+  <rect x="440" y="268" width="408" height="224" rx="10" fill="#080d1a" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="440" y="268" width="408" height="32" rx="10" fill="url(#g-teal)"/>
+  <rect x="440" y="286" width="408" height="14" fill="url(#g-teal)"/>
+  <rect x="444" y="270" width="4" height="28" rx="2" fill="#0d9488"/>
+  <text x="456" y="288" class="cat" fill="#2dd4bf">DASHBOARD UI</text>
+
+  <!-- feature pills grid -->
+  <!-- Row 1 -->
+  <rect x="450" y="306" width="188" height="40" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="450" y="306" width="4" height="40" rx="2" fill="#34d399"/>
+  <text x="464" y="321" class="feat" font-size="10">Live Footage Tab</text>
+  <text x="464" y="336" class="detail">16-cam grid · overlay detection boxes</text>
+  <text x="464" y="346" class="detail">RTSP / folder / file input per camera</text>
+
+  <rect x="648" y="306" width="190" height="40" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="648" y="306" width="4" height="40" rx="2" fill="#34d399"/>
+  <text x="662" y="321" class="feat" font-size="10">Sentinel-ON Tab</text>
+  <text x="662" y="336" class="detail">Calendar heatmap · timeline review</text>
+  <text x="662" y="346" class="detail">Incident playback bar · clip scrubbing</text>
+
+  <!-- Row 2 -->
+  <rect x="450" y="352" width="188" height="40" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="450" y="352" width="4" height="40" rx="2" fill="#34d399"/>
+  <text x="464" y="367" class="feat" font-size="10">Dashboard Tab</text>
+  <text x="464" y="382" class="detail">KPI cards · 14-day chart · donut · spark</text>
+  <text x="464" y="392" class="detail">Incident type breakdown + severity</text>
+
+  <rect x="648" y="352" width="190" height="40" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="648" y="352" width="4" height="40" rx="2" fill="#34d399"/>
+  <text x="662" y="367" class="feat" font-size="10">Notifications Tab</text>
+  <text x="662" y="382" class="detail">Alert feed · severity + channel filter</text>
+  <text x="662" y="392" class="detail">Delivery status · read / unread tracking</text>
+
+  <!-- Row 3 -->
+  <rect x="450" y="398" width="188" height="40" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="450" y="398" width="4" height="40" rx="2" fill="#34d399"/>
+  <text x="464" y="413" class="feat" font-size="10">LIVE / SIM Badge</text>
+  <text x="464" y="428" class="detail">Green pulse = WS connected (LIVE)</text>
+  <text x="464" y="438" class="detail">Amber blink = no WS (SIM) · 5s retry</text>
+
+  <rect x="648" y="398" width="190" height="40" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="648" y="398" width="4" height="40" rx="2" fill="#34d399"/>
+  <text x="662" y="413" class="feat" font-size="10">Mock Data Engine</text>
+  <text x="662" y="428" class="detail">mulberry32 seeded PRNG · deterministic</text>
+  <text x="662" y="438" class="detail">Always active · works offline / no API</text>
+
+  <!-- Row 4 -->
+  <rect x="450" y="444" width="388" height="40" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="450" y="444" width="4" height="40" rx="2" fill="#34d399"/>
+  <text x="464" y="459" class="feat" font-size="10">image-slot Web Component</text>
+  <rect x="816" y="448" width="18" height="12" rx="3" fill="#34d399" opacity=".2"/>
+  <text x="825" y="457" text-anchor="middle" class="tag" fill="#34d399">LIVE</text>
+  <text x="464" y="474" class="detail">Shadow DOM · RTSP URL · folder picker (webkitdirectory label-wrap) · file picker · drag-and-drop · HLS/video playback · port 80</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 4 — API &amp; STREAMING
+       x=862  y=62  w=420  h=196
+  ══════════════════════════════════════════════════════ -->
+  <rect x="862" y="62" width="420" height="196" rx="10" fill="#080d1a" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="862" y="62" width="420" height="32" rx="10" fill="url(#g-blue)"/>
+  <rect x="862" y="80" width="420" height="14" fill="url(#g-blue)"/>
+  <rect x="866" y="64" width="4" height="28" rx="2" fill="#3b82f6"/>
+  <text x="878" y="82" class="cat" fill="#93c5fd">API &amp; STREAMING</text>
+
+  <!-- REST Endpoints -->
+  <rect x="872" y="100" width="196" height="150" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="872" y="100" width="196" height="20" rx="6" fill="rgba(59,130,246,.15)"/>
+  <text x="882" y="114" class="detail" fill="#93c5fd" font-weight="600">REST Endpoints  (JWT-protected)</text>
+  <text x="882" y="132" class="detail">GET  /health</text>
+  <text x="882" y="144" class="detail">GET  /metrics  (Prometheus)</text>
+  <text x="882" y="156" class="detail">GET  /api/cameras</text>
+  <text x="882" y="168" class="detail">POST /api/cameras</text>
+  <text x="882" y="180" class="detail">DEL  /api/cameras/{id}</text>
+  <text x="882" y="192" class="detail">GET  /api/events</text>
+  <text x="882" y="204" class="detail">POST /api/events/{id}/acknowledge</text>
+  <text x="882" y="216" class="detail">POST /api/events/{id}/resolve</text>
+  <text x="882" y="228" class="detail">GET  /api/alerts/rules</text>
+  <text x="882" y="240" class="detail">POST /api/alerts/rules</text>
+  <text x="882" y="252" class="detail">DEL  /api/alerts/rules/{id}</text>
+
+  <!-- WebSocket + Auth -->
+  <rect x="1078" y="100" width="196" height="150" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="1078" y="100" width="196" height="20" rx="6" fill="rgba(59,130,246,.15)"/>
+  <text x="1088" y="114" class="detail" fill="#93c5fd" font-weight="600">WebSocket + Auth</text>
+  <text x="1088" y="132" class="detail">WS  /ws/events  (live stream)</text>
+  <text x="1088" y="144" class="detail">DetectionEvent JSON push</text>
+  <text x="1088" y="156" class="detail">gorilla/websocket hub</text>
+  <text x="1088" y="168" class="detail">fan-push to all clients</text>
+  <text x="1088" y="182" class="detail">JWT HS256 · golang-jwt/v5</text>
+  <text x="1088" y="194" class="detail">MapClaims in context</text>
+  <text x="1088" y="206" class="detail">chi v5 middleware group</text>
+  <text x="1088" y="220" class="detail">WS auth: planned (unprotected)</text>
+  <rect x="1088" y="228" width="60" height="12" rx="3" fill="#fbbf24" opacity=".15"/>
+  <text x="1118" y="237" text-anchor="middle" class="tag" fill="#fbbf24">WS AUTH TODO</text>
+  <text x="1088" y="248" class="detail">Port 8000 · pgx/v5 pgxpool</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 5 — ALERTING &amp; NOTIFICATIONS
+       x=862  y=268  w=420  h=224
+  ══════════════════════════════════════════════════════ -->
+  <rect x="862" y="268" width="420" height="224" rx="10" fill="#080d1a" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="862" y="268" width="420" height="32" rx="10" fill="url(#g-orange)"/>
+  <rect x="862" y="286" width="420" height="14" fill="url(#g-orange)"/>
+  <rect x="866" y="270" width="4" height="28" rx="2" fill="#f97316"/>
+  <text x="878" y="288" class="cat" fill="#fdba74">ALERTING &amp; NOTIFICATIONS</text>
+
+  <!-- Alert Engine -->
+  <rect x="872" y="306" width="196" height="78" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="872" y="306" width="4" height="78" rx="2" fill="#34d399"/>
+  <text x="886" y="321" class="feat" font-size="10">Alert Engine</text>
+  <text x="886" y="336" class="detail">Cooldown map per rule (prevents spam)</text>
+  <text x="886" y="348" class="detail">Camera scope filter · type filter</text>
+  <text x="886" y="360" class="detail">Min confidence threshold per rule</text>
+  <text x="886" y="372" class="detail">alert_rules table (CRUD via API)</text>
+  <text x="886" y="384" class="detail">alert_logs INSERT (audit trail)</text>
+
+  <!-- SMTP -->
+  <rect x="1078" y="306" width="196" height="36" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="1078" y="306" width="4" height="36" rx="2" fill="#34d399"/>
+  <text x="1092" y="321" class="feat" font-size="10">SMTP Email</text>
+  <text x="1092" y="336" class="detail">net/smtp stdlib · TLS + auth · configurable To/From</text>
+
+  <!-- Webhook -->
+  <rect x="1078" y="348" width="196" height="36" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="1078" y="348" width="4" height="36" rx="2" fill="#34d399"/>
+  <text x="1092" y="363" class="feat" font-size="10">Webhook POST</text>
+  <text x="1092" y="378" class="detail">http.Client · JSON body · configurable URL + headers</text>
+
+  <!-- Cooldown / audit -->
+  <rect x="872" y="390" width="402" height="30" rx="6" fill="#080c18" stroke="#1d2b45" stroke-width="1"/>
+  <text x="886" y="405" class="detail" fill="#9fb0d0">Dispatch dispatch engine · per-rule cooldown map · alert_logs audit table · Consumes alerting.events queue</text>
+
+  <!-- Planned: mobile push / Slack -->
+  <rect x="872" y="426" width="196" height="28" rx="6" fill="#0b1220" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="872" y="426" width="4" height="28" rx="2" fill="#374151"/>
+  <text x="886" y="442" class="feat" fill="#6b7280" font-size="9.5">Mobile Push Notification</text>
+  <text x="1055" y="442" class="tag" fill="#374151">PLANNED</text>
+
+  <rect x="1078" y="426" width="196" height="28" rx="6" fill="#0b1220" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="1078" y="426" width="4" height="28" rx="2" fill="#374151"/>
+  <text x="1092" y="442" class="feat" fill="#6b7280" font-size="9.5">Slack / Teams Webhook</text>
+  <text x="1255" y="442" class="tag" fill="#374151">PLANNED</text>
+
+  <rect x="872" y="458" width="402" height="26" rx="6" fill="#0b1220" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="872" y="458" width="4" height="26" rx="2" fill="#374151"/>
+  <text x="886" y="474" class="feat" fill="#6b7280" font-size="9.5">Alert Escalation Rules (if not acknowledged within N min)</text>
+  <text x="1227" y="474" class="tag" fill="#374151">PLANNED</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 6 — DATA PERSISTENCE
+       x=18  y=502  w=408  h=210
+  ══════════════════════════════════════════════════════ -->
+  <rect x="18" y="502" width="408" height="210" rx="10" fill="#080d1a" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="18" y="502" width="408" height="32" rx="10" fill="url(#g-blue)"/>
+  <rect x="18" y="520" width="408" height="14" fill="url(#g-blue)"/>
+  <rect x="22" y="504" width="4" height="28" rx="2" fill="#2563eb"/>
+  <text x="34" y="522" class="cat" fill="#93c5fd">DATA PERSISTENCE</text>
+
+  <!-- TimescaleDB features -->
+  <rect x="28" y="540" width="185" height="90" rx="6" fill="#0b1627" stroke="rgba(37,99,235,.4)" stroke-width="1.2"/>
+  <rect x="28" y="540" width="185" height="20" rx="6" fill="rgba(37,99,235,.2)"/>
+  <text x="38" y="554" class="detail" fill="#93c5fd" font-weight="600">TimescaleDB (PostgreSQL 16)</text>
+  <text x="38" y="570" class="detail">events hypertable · 90-day retention</text>
+  <text x="38" y="582" class="detail">stream_health · 30-day retention</text>
+  <text x="38" y="594" class="detail">events_hourly continuous aggregate</text>
+  <text x="38" y="606" class="detail">cameras · zones · users · audit_log</text>
+  <text x="38" y="618" class="detail">alert_rules · alert_logs · clips</text>
+  <text x="38" y="626" class="detail">Port 5432 · pgx/v5 pgxpool</text>
+
+  <!-- MinIO features -->
+  <rect x="223" y="540" width="193" height="90" rx="6" fill="#0b1627" stroke="rgba(13,148,136,.4)" stroke-width="1.2"/>
+  <rect x="223" y="540" width="193" height="20" rx="6" fill="rgba(13,148,136,.2)"/>
+  <text x="233" y="554" class="detail" fill="#2dd4bf" font-weight="600">MinIO (S3-compatible)</text>
+  <text x="233" y="570" class="detail">sentinel-frames bucket · JPEG frames</text>
+  <text x="233" y="582" class="detail">sentinel-clips bucket · MP4 clips</text>
+  <text x="233" y="594" class="detail">PresignedURL() → 24h expiry</text>
+  <text x="233" y="606" class="detail">EnsureBucket() on startup</text>
+  <text x="233" y="618" class="detail">minio-go/v7 · port 9000</text>
+  <text x="233" y="626" class="detail">Console UI · port 9001</text>
+
+  <!-- Clip generation note -->
+  <rect x="28" y="636" width="388" height="26" rx="6" fill="#0b1220" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="28" y="636" width="4" height="26" rx="2" fill="#fbbf24"/>
+  <text x="42" y="652" class="feat" fill="#9ca3af" font-size="9.5">Clip Generation (ffmpeg extract from stored frames)</text>
+  <rect x="360" y="640" width="52" height="12" rx="3" fill="#fbbf24" opacity=".15"/>
+  <text x="386" y="649" text-anchor="middle" class="tag" fill="#fbbf24">PARTIAL</text>
+
+  <rect x="28" y="668" width="388" height="36" rx="6" fill="#080c18" stroke="#1d2b45" stroke-width="1"/>
+  <text x="42" y="683" class="detail" fill="#9fb0d0">Migrations auto-run: 001_initial.sql · 002_timescale.sql · docker-entrypoint-initdb.d/</text>
+  <text x="42" y="697" class="detail">Frame retention: FRAME_RETENTION_DAYS · Clip retention: CLIP_RETENTION_DAYS · pgxpool maxConns</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 7 — INFRASTRUCTURE &amp; DEVOPS
+       x=440  y=502  w=408  h=210
+  ══════════════════════════════════════════════════════ -->
+  <rect x="440" y="502" width="408" height="210" rx="10" fill="#080d1a" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="440" y="502" width="408" height="32" rx="10" fill="url(#g-indigo)"/>
+  <rect x="440" y="520" width="408" height="14" fill="url(#g-indigo)"/>
+  <rect x="444" y="504" width="4" height="28" rx="2" fill="#6366f1"/>
+  <text x="456" y="522" class="cat" fill="#a5b4fc">INFRASTRUCTURE &amp; DEVOPS</text>
+
+  <rect x="450" y="540" width="188" height="60" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="450" y="540" width="4" height="60" rx="2" fill="#34d399"/>
+  <text x="464" y="555" class="feat" font-size="10">Docker Compose</text>
+  <text x="464" y="570" class="detail">10 services · single-command startup</text>
+  <text x="464" y="582" class="detail">cp .env.example .env &amp;&amp; compose up --build</text>
+  <text x="464" y="594" class="detail">GPU deploy block (uncomment for prod)</text>
+
+  <rect x="648" y="540" width="190" height="60" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="648" y="540" width="4" height="60" rx="2" fill="#34d399"/>
+  <text x="662" y="555" class="feat" font-size="10">Container Images</text>
+  <text x="662" y="570" class="detail">Build: golang:1.23-alpine</text>
+  <text x="662" y="582" class="detail">Runtime: distroless/static-debian12</text>
+  <text x="662" y="594" class="detail">Ingestion: alpine+ffmpeg (needs libc)</text>
+
+  <rect x="450" y="606" width="188" height="44" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="450" y="606" width="4" height="44" rx="2" fill="#34d399"/>
+  <text x="464" y="621" class="feat" font-size="10">Horizontal Scaling</text>
+  <text x="464" y="636" class="detail">compose up ingestion --scale ingestion=20</text>
+  <text x="464" y="648" class="detail">5:1 frame descale · 1,000 FPS target</text>
+
+  <rect x="648" y="606" width="190" height="44" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="648" y="606" width="4" height="44" rx="2" fill="#34d399"/>
+  <text x="662" y="621" class="feat" font-size="10">Environment Config</text>
+  <text x="662" y="636" class="detail">godotenv · .env.example provided</text>
+  <text x="662" y="648" class="detail">SIMULATION_MODE=true default</text>
+
+  <!-- Planned -->
+  <rect x="450" y="656" width="388" height="48" rx="6" fill="#0b1220" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="450" y="656" width="4" height="48" rx="2" fill="#374151"/>
+  <text x="464" y="671" class="feat" fill="#6b7280" font-size="9.5">Kubernetes Manifests</text>
+  <text x="464" y="684" class="detail">Compose-only today · K8s-ready architecture · GPU node affinity for inference</text>
+  <rect x="756" y="660" width="48" height="12" rx="3" fill="#374151" opacity=".4"/>
+  <text x="780" y="669" text-anchor="middle" class="tag" fill="#6b7280">PLANNED</text>
+  <text x="464" y="698" class="detail">Multi-GPU inference: one replica per GPU · face recognition workflow (consent + audit required)</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 8 — OBSERVABILITY
+       x=862  y=502  w=420  h=210
+  ══════════════════════════════════════════════════════ -->
+  <rect x="862" y="502" width="420" height="210" rx="10" fill="#080d1a" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="862" y="502" width="420" height="32" rx="10" fill="url(#g-orange)"/>
+  <rect x="862" y="520" width="420" height="14" fill="url(#g-orange)"/>
+  <rect x="866" y="504" width="4" height="28" rx="2" fill="#f59e0b"/>
+  <text x="878" y="522" class="cat" fill="#fcd34d">OBSERVABILITY</text>
+
+  <rect x="872" y="540" width="196" height="78" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="872" y="540" width="4" height="78" rx="2" fill="#34d399"/>
+  <text x="886" y="555" class="feat" font-size="10">Prometheus</text>
+  <text x="886" y="570" class="detail">HTTP counters + latency histograms</text>
+  <text x="886" y="582" class="detail">API /metrics · client_golang</text>
+  <text x="886" y="594" class="detail">RabbitMQ plugin :15692</text>
+  <text x="886" y="606" class="detail">postgres-exporter :9187</text>
+  <text x="886" y="618" class="detail">Port 9090 · 15s scrape interval</text>
+
+  <rect x="1078" y="540" width="196" height="78" rx="6" fill="#0b1627" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="1078" y="540" width="4" height="78" rx="2" fill="#fbbf24"/>
+  <text x="1092" y="555" class="feat" font-size="10">Grafana</text>
+  <text x="1092" y="570" class="detail">Port 3000 · Prometheus data source</text>
+  <text x="1092" y="582" class="detail">Scrape targets configured</text>
+  <rect x="1092" y="590" width="88" height="12" rx="3" fill="#fbbf24" opacity=".15"/>
+  <text x="1136" y="599" text-anchor="middle" class="tag" fill="#fbbf24">DASHBOARDS PENDING</text>
+  <text x="1092" y="614" class="detail">Queue depth · inference latency</text>
+  <text x="1092" y="606" class="detail">Management UI: localhost:15672</text>
+
+  <!-- log + health -->
+  <rect x="872" y="624" width="402" height="30" rx="6" fill="#080c18" stroke="#1d2b45" stroke-width="1"/>
+  <text x="886" y="640" class="detail" fill="#9fb0d0">slog JSON structured logs · goroutine-safe · every service · log level via env</text>
+  <text x="886" y="652" class="detail">Health check: GET /health · MinIO console: localhost:9001 · RabbitMQ mgmt: localhost:15672</text>
+
+  <!-- planned -->
+  <rect x="872" y="660" width="402" height="44" rx="6" fill="#0b1220" stroke="#1d2b45" stroke-width="1"/>
+  <rect x="872" y="660" width="4" height="44" rx="2" fill="#374151"/>
+  <text x="886" y="675" class="feat" fill="#6b7280" font-size="9.5">Grafana Dashboards  (provisioned)</text>
+  <text x="1192" y="675" class="tag" fill="#374151">PLANNED</text>
+  <text x="886" y="690" class="detail">Queue depth panels · inference P50/P95 · frames/sec per camera · alert rate over time</text>
+  <text x="886" y="702" class="detail">Distributed tracing (OpenTelemetry) · per-service error rate SLO panels</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SECTION 9 — PIPELINE FLOW (footer strip)
+  ══════════════════════════════════════════════════════ -->
+  <rect x="18" y="718" width="1264" height="56" rx="10" fill="#080c18" stroke="#1d2b45" stroke-width="1"/>
+  <text x="36" y="736" class="detail" fill="#9fb0d0" font-weight="600">Pipeline flow (both modes)</text>
+
+  <!-- pipeline boxes -->
+  <!-- box helper: x, y, w, label, color -->
+  <rect x="136" y="724" width="100" height="28" rx="5" fill="#0a1525" stroke="#1e3a5f" stroke-width="1"/>
+  <text x="186" y="742" text-anchor="middle" class="detail" fill="#9fb0d0">Source</text>
+
+  <text x="242" y="741" class="detail">→</text>
+
+  <rect x="252" y="724" width="100" height="28" rx="5" fill="#0a1525" stroke="#1e3a5f" stroke-width="1"/>
+  <text x="302" y="742" text-anchor="middle" class="detail" fill="#9fb0d0">Ingestion</text>
+
+  <text x="358" y="741" class="detail">→</text>
+
+  <rect x="368" y="724" width="120" height="28" rx="5" fill="#0a1525" stroke="#f97316" stroke-width="1"/>
+  <text x="428" y="742" text-anchor="middle" class="detail" fill="#fb923c">RabbitMQ</text>
+  <text x="428" y="752" text-anchor="middle" class="detail" fill="#f97316" font-size="7">frames</text>
+
+  <text x="494" y="741" class="detail">→</text>
+
+  <rect x="504" y="724" width="100" height="28" rx="5" fill="#0a1525" stroke="#7c3aed" stroke-width="1"/>
+  <text x="554" y="742" text-anchor="middle" class="detail" fill="#a78bfa">Inference</text>
+
+  <text x="610" y="741" class="detail">→</text>
+
+  <rect x="620" y="724" width="120" height="28" rx="5" fill="#0a1525" stroke="#f97316" stroke-width="1"/>
+  <text x="680" y="742" text-anchor="middle" class="detail" fill="#fb923c">RabbitMQ</text>
+  <text x="680" y="752" text-anchor="middle" class="detail" fill="#f97316" font-size="7">events.*</text>
+
+  <text x="746" y="736" class="detail">→</text>
+  <text x="744" y="752" class="detail" fill="#6b7d9e">fanout</text>
+
+  <rect x="760" y="724" width="82" height="28" rx="5" fill="#0a1525" stroke="#3b82f6" stroke-width="1"/>
+  <text x="801" y="742" text-anchor="middle" class="detail" fill="#60a5fa">API</text>
+  <text x="801" y="752" text-anchor="middle" class="detail" fill="#3b82f6" font-size="7">WebSocket ↑</text>
+
+  <rect x="848" y="724" width="82" height="28" rx="5" fill="#0a1525" stroke="#d97706" stroke-width="1"/>
+  <text x="889" y="742" text-anchor="middle" class="detail" fill="#fcd34d">Alerting</text>
+  <text x="889" y="752" text-anchor="middle" class="detail" fill="#d97706" font-size="7">SMTP/WH</text>
+
+  <rect x="936" y="724" width="82" height="28" rx="5" fill="#0a1525" stroke="#059669" stroke-width="1"/>
+  <text x="977" y="742" text-anchor="middle" class="detail" fill="#6ee7b7">Archiver</text>
+  <text x="977" y="752" text-anchor="middle" class="detail" fill="#059669" font-size="7">DB + MinIO</text>
+
+  <text x="1024" y="741" class="detail">→</text>
+
+  <rect x="1034" y="724" width="82" height="28" rx="5" fill="#0a1525" stroke="#0d9488" stroke-width="1"/>
+  <text x="1075" y="742" text-anchor="middle" class="detail" fill="#2dd4bf">Dashboard</text>
+  <text x="1075" y="752" text-anchor="middle" class="detail" fill="#0d9488" font-size="7">React 18 UI</text>
+
+  <text x="1122" y="741" class="detail">→</text>
+  <text x="1140" y="741" class="detail" fill="#9fb0d0">User</text>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       SUMMARY COUNTS STRIP
+  ══════════════════════════════════════════════════════ -->
+  <rect x="18" y="782" width="1264" height="64" rx="10" fill="#060910" stroke="#1d2b45" stroke-width="1"/>
+
+  <text x="36" y="802" class="cat" fill="#46566f">PROJECT SUMMARY</text>
+
+  <!-- count pills -->
+  <rect x="36"   y="812" width="120" height="28" rx="6" fill="#0b1627" stroke="rgba(52,211,153,.3)" stroke-width="1"/>
+  <text x="96"   y="823" text-anchor="middle" font-size="16" font-weight="700" fill="#34d399">6</text>
+  <text x="96"   y="836" text-anchor="middle" class="detail" fill="#6b7d9e">live detections</text>
+
+  <rect x="166"  y="812" width="120" height="28" rx="6" fill="#0b1627" stroke="rgba(59,130,246,.3)" stroke-width="1"/>
+  <text x="226"  y="823" text-anchor="middle" font-size="16" font-weight="700" fill="#60a5fa">5</text>
+  <text x="226"  y="836" text-anchor="middle" class="detail" fill="#6b7d9e">Go services</text>
+
+  <rect x="296"  y="812" width="120" height="28" rx="6" fill="#0b1627" stroke="rgba(249,115,22,.3)" stroke-width="1"/>
+  <text x="356"  y="823" text-anchor="middle" font-size="16" font-weight="700" fill="#fb923c">10</text>
+  <text x="356"  y="836" text-anchor="middle" class="detail" fill="#6b7d9e">Docker containers</text>
+
+  <rect x="426"  y="812" width="120" height="28" rx="6" fill="#0b1627" stroke="rgba(13,148,136,.3)" stroke-width="1"/>
+  <text x="486"  y="823" text-anchor="middle" font-size="16" font-weight="700" fill="#2dd4bf">4</text>
+  <text x="486"  y="836" text-anchor="middle" class="detail" fill="#6b7d9e">dashboard tabs</text>
+
+  <rect x="556"  y="812" width="120" height="28" rx="6" fill="#0b1627" stroke="rgba(124,58,237,.3)" stroke-width="1"/>
+  <text x="616"  y="823" text-anchor="middle" font-size="16" font-weight="700" fill="#a78bfa">8</text>
+  <text x="616"  y="836" text-anchor="middle" class="detail" fill="#6b7d9e">sim zone profiles</text>
+
+  <rect x="686"  y="812" width="120" height="28" rx="6" fill="#0b1627" stroke="rgba(37,99,235,.3)" stroke-width="1"/>
+  <text x="746"  y="823" text-anchor="middle" font-size="16" font-weight="700" fill="#93c5fd">2</text>
+  <text x="746"  y="836" text-anchor="middle" class="detail" fill="#6b7d9e">DB hypertables</text>
+
+  <rect x="816"  y="812" width="120" height="28" rx="6" fill="#0b1627" stroke="rgba(217,119,6,.3)" stroke-width="1"/>
+  <text x="876"  y="823" text-anchor="middle" font-size="16" font-weight="700" fill="#fcd34d">2</text>
+  <text x="876"  y="836" text-anchor="middle" class="detail" fill="#6b7d9e">alert channels</text>
+
+  <rect x="946"  y="812" width="120" height="28" rx="6" fill="#0b1627" stroke="rgba(99,102,241,.3)" stroke-width="1"/>
+  <text x="1006" y="823" text-anchor="middle" font-size="16" font-weight="700" fill="#a5b4fc">11</text>
+  <text x="1006" y="836" text-anchor="middle" class="detail" fill="#6b7d9e">situation labels</text>
+
+  <rect x="1076" y="812" width="190" height="28" rx="6" fill="#0b1627" stroke="rgba(100,116,139,.3)" stroke-width="1"/>
+  <text x="1171" y="823" text-anchor="middle" font-size="14" font-weight="700" fill="#9ca3af">1,000</text>
+  <text x="1171" y="836" text-anchor="middle" class="detail" fill="#6b7d9e">camera target (prod)</text>
+
+
+  <!-- footer -->
+  <rect x="18" y="854" width="1264" height="14" rx="4" fill="#080d1a"/>
+  <text x="36" y="864" class="detail">github.com/hanyaa/sentinel-ai · SIMULATION_MODE=true default · cp .env.example .env &amp;&amp; cd infra/docker &amp;&amp; docker compose up --build · http://localhost:80</text>
+</svg>

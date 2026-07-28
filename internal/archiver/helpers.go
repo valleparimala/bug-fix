@@ -1,0 +1,78 @@
+package archiver
+
+import (
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/hanyaa/sentinel-ai/internal/config"
+	"github.com/hanyaa/sentinel-ai/internal/models"
+)
+
+func classifySeverity(situations []models.SituationLabel) models.Severity {
+	for _, s := range situations {
+		switch s {
+		case "fire", "fight":
+			return models.SeverityCritical
+		case "smoke", "ppe-violation", "crowd":
+			return models.SeverityWarning
+		case "animal", "person", "vehicle":
+			return models.SeverityLow
+		}
+	}
+	return models.SeverityWarning
+}
+
+func severityPriority(sev models.Severity) int {
+	switch sev {
+	case models.SeverityCritical:
+		return 2
+	case models.SeverityWarning:
+		return 1
+	case models.SeverityLow:
+		return 0
+	}
+	return 1 // Default fallback
+}
+
+func getMinArchivePriority() int {
+	cfg := config.Load()
+	envSev := cfg.MinArchiveSeverity
+	switch strings.ToLower(envSev) {
+	case "critical":
+		return 2
+	case "warning":
+		return 1
+	case "low":
+		return 0
+	}
+	return 1 // Default to warning if empty or not configured
+}
+
+func firstSituation(situations []models.SituationLabel) models.SituationLabel {
+	if len(situations) > 0 {
+		return situations[0]
+	}
+	return "unknown"
+}
+
+func maxConfidence(dets []models.Detection) float64 {
+	max := 0.0
+	for _, d := range dets {
+		if d.Confidence > max {
+			max = d.Confidence
+		}
+	}
+	return max
+}
+
+func unixToTime(ts float64) time.Time {
+	sec := int64(ts)
+	nsec := int64((ts - float64(sec)) * 1e9)
+	return time.Unix(sec, nsec).UTC()
+}
+
+func parseOrZero(s string) uuid.UUID {
+	id, _ := uuid.Parse(s)
+	return id
+}

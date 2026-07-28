@@ -1,0 +1,432 @@
+package handlers
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/hanyaa/sentinel-ai/internal/broker/rabbitmq"
+	"github.com/hanyaa/sentinel-ai/internal/db/repository"
+	"github.com/hanyaa/sentinel-ai/internal/models"
+	// "github.com/use-go/onvif"
+	// "github.com/use-go/onvif/media"
+)
+
+type CameraHandler struct {
+	repo *repository.CameraRepo
+	conn *rabbitmq.Connection
+}
+
+func NewCameraHandler(repo *repository.CameraRepo, conn *rabbitmq.Connection) *CameraHandler {
+	return &CameraHandler{
+		repo: repo,
+		conn: conn,
+	}
+}
+
+func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IPAddress string `json:"ip_address"`
+		Username  string `json:"username"`
+		Password  string `json:"password"`
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Invalid request body"})
+		return
+	}
+	// 1. Clean Inputs and Set Defaults
+	req.IPAddress = strings.TrimSpace(req.IPAddress)
+	req.Username = strings.TrimSpace(req.Username)
+	req.Password = strings.TrimSpace(req.Password)
+	if req.Username == "" {
+		req.Username = "onvif_sentinel"
+	}
+	if req.Password == "" {
+		req.Password = "dev_password"
+	}
+
+	host := req.IPAddress + ":80"
+
+	//  Fetch NVR Hardware Metadata (The System Card) ───
+	deviceInfo, err := onvifGetDeviceInfo(host, req.Username, req.Password)
+	if err != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Authentication failed. Verify NVR username and password."})
+		return
+	}
+
+	// ─── Fetch Profiles from ONVIF ───
+	profiles, err := onvifGetProfiles(host, req.Username, req.Password)
+	if err != nil {
+		w.WriteHeader(http.StatusBadGateway)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to retrieve camera profiles. Verify ONVIF is enabled."})
+		return
+	}
+
+	//  Pre-load Existing Cameras to Prevent Database Duplicates ───
+	existingCams, _ := h.repo.List(r.Context())
+	existingUrls := make(map[string]bool)
+	for _, ec := range existingCams {
+		existingUrls[ec.RTSPURL] = true
+	}
+
+	var registered []models.Camera
+	var duplicates []string
+	seenChannels := make(map[string]bool)
+
+	// ─── Loop and Process Streams ───
+	for _, profile := range profiles {
+		rawURL, err := onvifGetStreamUri(host, req.Username, req.Password, profile.Token)
+		if err != nil || rawURL == "" {
+			continue
+		}
+
+		// Deduplicate Main vs Sub stream profiles from NVR
+		channelStr := ""
+		if strings.Contains(rawURL, "channel=") {
+			parts := strings.Split(rawURL, "channel=")
+			if len(parts) > 1 {
+				subParts := strings.Split(parts[1], "&")
+				channelStr = subParts[0]
+			}
+		}
+
+		if channelStr == "" || seenChannels[channelStr] {
+			continue
+		}
+		seenChannels[channelStr] = true
+
+		// Inject Credentials
+		if strings.HasPrefix(rawURL, "rtsp://") && !strings.Contains(rawURL, "@") {
+			rawURL = strings.Replace(rawURL, "rtsp://", fmt.Sprintf("rtsp://%s:%s@", req.Username, req.Password), 1)
+		}
+
+		// Force High Quality (Main Stream)
+		rawURL = strings.Replace(rawURL, "subtype=1", "subtype=0", 1)
+
+		//  Skip if this camera is already streaming in our system! ───
+		if existingUrls[rawURL] {
+			duplicates = append(duplicates, profile.Name)
+			continue // Do NOT save to database
+		}
+
+		// Clean the camera name (The Pretty Name Filter)
+		camName := profile.Name
+		if camName == "" || strings.Contains(camName, "MediaProfile") || strings.Contains(camName, "MainStream") {
+			camName = fmt.Sprintf("Camera %s", channelStr)
+		}
+
+		cam := models.Camera{
+			Name:      camName,
+			RTSPURL:   rawURL,
+			Location:  req.IPAddress,
+			Status:    "active",
+			FPSTarget: 5,
+		}
+
+		// Save to PostgreSQL
+		if err := h.repo.Create(r.Context(), &cam); err == nil {
+			registered = append(registered, cam)
+		}
+	}
+
+	// ─── Send Rich Response back to React UI ───
+	var hardwareMap map[string]string
+	if deviceInfo != nil {
+		hardwareMap = map[string]string{
+			"manufacturer":  deviceInfo.Manufacturer,
+			"model":         deviceInfo.Model,
+			"firmware":      deviceInfo.FirmwareVersion,
+			"serial_number": deviceInfo.SerialNumber,
+		}
+	}
+
+	json.NewEncoder(w).Encode(map[string]any{
+		"success":       true,
+		"cameras_found": len(registered),
+		"items":         registered,
+		"duplicates":    duplicates,
+		"hardware":      hardwareMap,
+	})
+}
+
+func (h *CameraHandler) List(w http.ResponseWriter, r *http.Request) {
+	cams, err := h.repo.List(r.Context())
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	respond(w, map[string]any{"items": cams, "total": len(cams)})
+}
+
+func (h *CameraHandler) Get(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	cam, err := h.repo.Get(r.Context(), id)
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	respond(w, cam)
+}
+
+func (h *CameraHandler) Create(w http.ResponseWriter, r *http.Request) {
+	var cam models.Camera
+	if err := json.NewDecoder(r.Body).Decode(&cam); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	cam.Status = "active"
+	if cam.FPSTarget == 0 {
+		cam.FPSTarget = 5
+	}
+	if err := h.repo.Create(r.Context(), &cam); err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+	respond(w, cam)
+}
+
+func (h *CameraHandler) Delete(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+
+	cam, err := h.repo.Get(r.Context(), id)
+	if err != nil {
+		// If camera is already gone, return success silently
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	if err := h.repo.Delete(r.Context(), id); err != nil {
+		slog.Error("failed to delete camera from database", "id", id, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	if strings.HasPrefix(cam.RTSPURL, "/videos/") {
+		if err := os.Remove(cam.RTSPURL); err != nil {
+			slog.Warn("failed to delete video file from shared disk", "path", cam.RTSPURL, "err", err)
+		} else {
+			slog.Info("successfully deleted video file from shared disk", "path", cam.RTSPURL)
+		}
+	}
+
+	// if err := h.repo.Delete(r.Context(), id); err != nil {
+	// 	http.Error(w, "internal error", http.StatusInternalServerError)
+	// 	return
+	// }
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Stream consumes frames from RabbitMQ and streams them to the HTTP response as MJPEG.
+func (h *CameraHandler) Stream(w http.ResponseWriter, r *http.Request) {
+	cameraIDStr := chi.URLParam(r, "id")
+
+	// 1. Open a channel to RabbitMQ
+	ch, err := h.conn.Channel()
+	if err != nil {
+		slog.Error("failed to open rabbitmq channel for stream", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	defer ch.Close()
+
+	// 2. Declare a temporary, exclusive queue that auto-deletes when client disconnects
+	queueName := fmt.Sprintf("stream-%s-%s", cameraIDStr, uuid.New().String()[:8])
+	q, err := ch.QueueDeclare(
+		queueName,
+		false, // durable
+		true,  // auto-delete when unused
+		true,  // exclusive (only this connection can read)
+		false, // no-wait
+		nil,
+	)
+	if err != nil {
+		slog.Error("failed to declare temporary stream queue", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	// 3. Bind our temporary queue to the full frames exchange
+	err = ch.QueueBind(
+		q.Name,
+		"frames.full."+cameraIDStr,
+		"sentinel", // Exchange name
+		false,
+		nil,
+	)
+	if err != nil {
+		slog.Error("failed to bind temporary stream queue", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	// 4. Consume frames
+	deliveries, err := ch.Consume(
+		q.Name,
+		"",    // consumer tag
+		true,  // auto-ack
+		true,  // exclusive
+		false, // no-local
+		false, // no-wait
+		nil,
+	)
+	if err != nil {
+		slog.Error("failed to start consuming", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
+	// 5. Configure multipart HTTP MJPEG headers
+	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+	w.Header().Set("Cache-Control", "no-cache, private")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("Connection", "close")
+
+	slog.Info("client connected to live camera stream", "camera", cameraIDStr)
+
+	// 6. Write stream loop
+	for {
+		select {
+		case <-r.Context().Done():
+			slog.Info("client disconnected from camera stream", "camera", cameraIDStr)
+			return
+		case d, ok := <-deliveries:
+			if !ok {
+				slog.Warn("stream queue channel closed", "camera", cameraIDStr)
+				return
+			}
+
+			var msg models.FrameMessage
+			if err := json.Unmarshal(d.Body, &msg); err != nil {
+				continue
+			}
+
+			// Filter frames meant only for this camera ID
+			// if msg.CameraID != cameraIDStr {
+			// 	continue
+			// }
+
+			// Write JPEG boundary header
+			_, err = fmt.Fprintf(w, "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(msg.FrameData))
+			if err != nil {
+				return
+			}
+
+			// Write raw frame bytes
+			_, err = w.Write(msg.FrameData)
+			if err != nil {
+				return
+			}
+
+			// Write end boundary line
+			_, err = w.Write([]byte("\r\n"))
+			if err != nil {
+				return
+			}
+
+			// Flush stream immediately down TCP socket
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+		}
+	}
+}
+
+func (h *CameraHandler) Upload(w http.ResponseWriter, r *http.Request) {
+	// 1. Parse Multipart Form (200MB limit)
+	err := r.ParseMultipartForm(200 << 20)
+	if err != nil {
+		http.Error(w, "files too large or invalid payload", http.StatusBadRequest)
+		return
+	}
+
+	files := r.MultipartForm.File["videos"]
+	if len(files) == 0 {
+		http.Error(w, "no video files found under form key 'videos'", http.StatusBadRequest)
+		return
+	}
+
+	// 2. Ensure shared directory exists
+	const uploadDir = "/videos"
+	if err := os.MkdirAll(uploadDir, os.ModePerm); err != nil {
+		slog.Error("failed to create upload target folder", "err", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	var registered []models.Camera
+
+	// 3. Process each video file
+	for _, header := range files {
+		src, err := header.Open()
+		if err != nil {
+			slog.Error("failed to read form file", "file", header.Filename, "err", err)
+			continue
+		}
+		defer src.Close()
+
+		filename := filepath.Clean(header.Filename)
+		dstPath := filepath.Join(uploadDir, filename)
+
+		dst, err := os.Create(dstPath)
+		if err != nil {
+			slog.Error("failed to create destination file", "path", dstPath, "err", err)
+			continue
+		}
+		defer dst.Close()
+
+		if _, err := io.Copy(dst, src); err != nil {
+			slog.Error("failed saving file bytes to disk", "path", dstPath, "err", err)
+			continue
+		}
+
+		// 4. Create dynamic active camera record in database
+		camName := strings.TrimSuffix(filename, filepath.Ext(filename))
+		cam := models.Camera{
+			Name:      camName,
+			RTSPURL:   dstPath, // "/videos/my_video.mp4"
+			Location:  "Uploaded Assets",
+			Status:    "active", // Mark as 'active' so Ingestion pulls it
+			FPSTarget: 5,
+		}
+
+		if err := h.repo.Create(r.Context(), &cam); err != nil {
+			slog.Error("failed to insert camera into DB", "name", camName, "err", err)
+			continue
+		}
+
+		registered = append(registered, cam)
+		slog.Info("dynamically registered camera in database", "id", cam.ID, "name", camName, "file", dstPath)
+	}
+
+	respond(w, map[string]any{
+		"success": true,
+		"items":   registered,
+		"count":   len(registered),
+	})
+}
+
+func respond(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
