@@ -24,58 +24,21 @@ EXCHANGE = "sentinel"
 CONSUME_QUEUE = "inference.frames"
 PUBLISH_KEY = "events.detection"
 
-# 2. Load the Model
+# # 2. Load the Model
 print("Loading YOLO model...")
 model_base = YOLO("yolo11n.pt")
-model_ppe = YOLO("model_ppe.pt")              # PPE
-model_fire = YOLO("model_fire_smoke.pt")      # Fire/Smoke
-model_fight = YOLO("model_fight.pt")          # Fight detection
-print("Models loaded successfully!")
 
 print("Warming up GPU context...")
 dummy_img = np.zeros((640, 640, 3), dtype=np.uint8)
 model_base(dummy_img, verbose=False)
-model_ppe(dummy_img, verbose=False)
-model_fire(dummy_img, verbose=False)
-model_fight(dummy_img, verbose=False)
 print("GPU context warmed up and ready!")
 
 def get_category(class_name):
     categories = {
-        'car': 'vehicle',
-        'truck': 'vehicle',
-        'bus': 'vehicle',
-        'motorcycle': 'vehicle',
-        'bicycle': 'vehicle',
-        'vehicle': 'vehicle',
-
-        'person': 'person',
-        'crowd': 'crowd',
-        'unknown': 'unknown',
-
-        'bird': 'animal',
-        'cat': 'animal',
-        'dog': 'animal',
-        'horse': 'animal',
-        'sheep': 'animal',
-        'cow': 'animal',
-        'elephant': 'animal',
-        'bear': 'animal',
-        'zebra': 'animal',
-        'giraffe': 'animal',
-        'animal': 'animal',
-
-        'fire': 'fire',
-        'smoke': 'smoke',
-        'NO-Safety Vest': 'ppe-violation',
-        'NO-Mask': 'ppe-violation',
-        'NO-Hardhat':  'ppe-violation',
-        'ppe-violation': 'ppe-violation',
-        
-        'fight': 'fight',
-        'violence': 'fight'
+        'car': 'vehicle', 'truck': 'vehicle', 'bus': 'vehicle', 'motorcycle': 'vehicle',
+        'license_plate': 'license_plate'
     }
-    return categories.get( class_name, None)
+    return categories.get(class_name, None)
 
 def to_percentage( img_h, img_w, x1, y1, x2, y2):
     pct_x = int((x1 / img_w) * 100)
@@ -185,170 +148,22 @@ def callback(ch, method, properties, body):
 
                 pct_x, pct_y, pct_w, pct_h = to_percentage( img_h, img_w, x1, y1, x2, y2)
 
+                # Pseudo-code for your new demo_yolo.py
                 detections.append({
-                    "class_name": class_name,
+                    "class_name": "vehicle",
                     "confidence": float(box.conf[0]),
                     "bbox": {"x": pct_x, "y": pct_y, "w": pct_w, "h": pct_h},
-                    "track_id": track_id
+                    "track_id": track_id,
+                    "license_plate": plate_text # e.g., "MH 12 AB 1234"
                 })
-
-                # Classification Rules
-                if category == "person":
-                    person_count += 1
-                    # situations.add("person")
-                # elif category == "vehicle":
-                #     situations.add("vehicle")
-                # elif category == "animal":
-                else:
-                    situations.add( category)
-
-        #PPE detection
-        res_ppe = model_ppe(
-            img,
-            conf=CONF_PPE,
-            device=DEVICE,
-            verbose=False
-        )[0]
-        if res_ppe.boxes is not None:
-            for box in res_ppe.boxes:
-                
-                cls_name = model_ppe.names[int(box.cls[0])]
-                category = get_category(cls_name)
-                if not category:
-                    continue
-                # if "Safety" in cls_name or "Hardhat" in cls_name or "Mask" in cls_name: # Filter out machinery
-                #     if "NO-" in cls_name:
-                #         situations.add("ppe-violation")
-                track_id = int(box.id[0]) if box.id is not None else None
-
-                x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-                pct_x, pct_y, pct_w, pct_h = to_percentage( img_h, img_w, x1, y1, x2, y2)
-
-                detections.append({
-                    "class_name": cls_name,
-                    "confidence": float(box.conf[0]),
-                    "bbox": {"x": pct_x, "y": pct_y, "w": pct_w, "h": pct_h},
-                    "track_id": track_id
-                })
-
-                situations.add(category)
-
-        #Fire/smoke detection
-        res_fire = model_fire(
-            img,
-            conf=CONF_FIRESMOKE,
-            device=DEVICE,
-            verbose=False
-        )[0]
-        if res_fire.boxes is not None:
-            for box in res_fire.boxes:
-                cls_name = model_fire.names[int(box.cls[0])]
-                # situations.add("fire") if "fire" in cls_name.lower() else situations.add("smoke")
-                
-                category = get_category(cls_name)
-                if not category:
-                    continue
-
-                track_id = int(box.id[0]) if box.id is not None else None
-
-                x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-                pct_x, pct_y, pct_w, pct_h = to_percentage( img_h, img_w, x1, y1, x2, y2)
-
-                detections.append({
-                    "class_name": cls_name,
-                    "confidence": float(box.conf[0]),
-                    "bbox": {"x": pct_x, "y": pct_y, "w": pct_w, "h": pct_h},
-                    "track_id": track_id
-                })
-                
-                situations.add(category)
-
-        #Fight detection
-        res_fight = model_fight(
-            img,
-            conf=CONF_FIGHT,
-            device=DEVICE,
-            verbose=False
-        )[0]
-        if res_fight.boxes is not None:
-            for box in res_fight.boxes:
-                class_name = model_fight.names[int(box.cls[0])]
-                
-                # if "non" in raw_name or raw_name == "person":
-                #     continue # Ignore non-violent interactions
-                # situations.add("fight")
-                
-                category = get_category(class_name)
-                if not category or category == 'person':
-                    continue
-
-                track_id = int(box.id[0]) if box.id is not None else None
-
-                x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
-                pct_x, pct_y, pct_w, pct_h = to_percentage( img_h, img_w, x1, y1, x2, y2)
-
-                detections.append({
-                    "class_name": category,
-                    "confidence": float(box.conf[0]),
-                    "bbox": {"x": pct_x, "y": pct_y, "w": pct_w, "h": pct_h},
-                    "track_id": track_id
-                })
-
-                situations.add(category)
-        
-        # Evaluate Crowd Situation
-        if person_count >= NUM_PEOPLE_CROWD:
-            situations.add("crowd")
-            people = [d for d in detections if d["class_name"] == "person"]
-            
-            if len(people) > 0:
-                # 1. Calculate average confidence of the crowd
-                avg_conf = sum(p["confidence"] for p in people) / len(people)
-                
-                # 2. Find the bounding box limits that encompass everyone
-                min_x = min(p["bbox"]["x"] for p in people)
-                min_y = min(p["bbox"]["y"] for p in people)
-                max_x = max(p["bbox"]["x"] + p["bbox"]["w"] for p in people)
-                max_y = max(p["bbox"]["y"] + p["bbox"]["h"] for p in people)
-                
-                # 3. Append the master Crowd Box
-                detections.append({
-                    "class_name": "crowd",
-                    "confidence": float(avg_conf),
-                    "bbox": {
-                        "x": min_x,
-                        "y": min_y,
-                        "w": max_x - min_x,
-                        "h": max_y - min_y
-                    },
-                    "track_id": None
-                })
-
-        # Ignore normal detections, only publish true alert situations
-        # is_major_event = any(s in ["crowd", "animal", "vehicle"] for s in situations)
-        # if not is_major_event:
-        #     ch.basic_ack(delivery_tag=method.delivery_tag)
-        #     return
-
-        #If the frame is completely empty, drop it (saves DB space)
+                                
         if not detections:
             ch.basic_ack(delivery_tag=method.delivery_tag)
             return
         
-        ALERT_TRIGGERS = ["fire", "smoke", "fight", "ppe-violation", "crowd", "animal", "vehicle"]
+        ALERT_TRIGGERS = [ "vehicle"]
         is_alert = any( s in ALERT_TRIGGERS for s in situations)
-        # Separate current situations into Alerts and Recordings
-        # current_alerts = [s for s in situations if s in ALERT_TRIGGERS]
-        # current_recordings = [s for s in situations if s not in ALERT_TRIGGERS]
-
-        # if current_alerts:
-        #     final_situations = current_alerts + current_recordings
-        #     is_alert = True
-        # else:
-        #     final_situations = current_recordings if current_recordings else ["motion"]
-        #     is_alert = False
-
-        # Build standard DetectionEvent schema
+        
         event = {
             "event_id": str(uuid.uuid4()),
             "camera_id": camera_id,

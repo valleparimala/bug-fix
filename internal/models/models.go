@@ -6,20 +6,29 @@ import (
 	"github.com/google/uuid"
 )
 
+// type SituationLabel string
+
+// const (
+//
+//	SituationFight              SituationLabel = "fight"
+//	SituationFireSmoke          SituationLabel = "fire_smoke"
+//	SituationFall               SituationLabel = "fall"
+//	SituationCrowd              SituationLabel = "crowd"
+//	SituationLoitering          SituationLabel = "loitering"
+//	SituationVehicleIntrusion   SituationLabel = "vehicle_intrusion"
+//	SituationPPEViolation       SituationLabel = "ppe_violation"
+//	SituationEmployeeRecognized SituationLabel = "employee_recognized"
+//	SituationUnknownPerson      SituationLabel = "unknown_person"
+//	SituationRestrictedPerson   SituationLabel = "restricted_person"
+//	SituationFaceMatchLowConf   SituationLabel = "face_match_low_confidence"
+//
+// )
 type SituationLabel string
 
 const (
-	SituationFight              SituationLabel = "fight"
-	SituationFireSmoke          SituationLabel = "fire_smoke"
-	SituationFall               SituationLabel = "fall"
-	SituationCrowd              SituationLabel = "crowd"
-	SituationLoitering          SituationLabel = "loitering"
-	SituationVehicleIntrusion   SituationLabel = "vehicle_intrusion"
-	SituationPPEViolation       SituationLabel = "ppe_violation"
-	SituationEmployeeRecognized SituationLabel = "employee_recognized"
-	SituationUnknownPerson      SituationLabel = "unknown_person"
-	SituationRestrictedPerson   SituationLabel = "restricted_person"
-	SituationFaceMatchLowConf   SituationLabel = "face_match_low_confidence"
+	SituationVehicleDetected SituationLabel = "vehicle_detected"
+	SituationPlateRecognized SituationLabel = "plate_recognized"
+	SituationUnauthorized    SituationLabel = "unauthorized_vehicle"
 )
 
 type Severity string
@@ -53,17 +62,18 @@ type IdentityDecision struct {
 
 // DetectionEvent is the canonical message published to RabbitMQ after inference.
 type DetectionEvent struct {
-	EventID    uuid.UUID         `json:"event_id"`
-	CameraID   string            `json:"camera_id"`
-	Timestamp  float64           `json:"timestamp"`
-	FPSActual  *float64          `json:"fps_actual,omitempty"`
-	Detections []Detection       `json:"detections"`
-	Situations []SituationLabel  `json:"situations"`
-	Identity   *IdentityDecision `json:"identity,omitempty"`
-	FramePath  *string           `json:"frame_path,omitempty"`
-	ClipPath   *string           `json:"clip_path,omitempty"`
-	FrameData  string            `json:"frame_data,omitempty"` // receive Base64 bytes
-	IsAlert    bool              `json:"is_alert"`
+	EventID      uuid.UUID         `json:"event_id"`
+	CameraID     string            `json:"camera_id"`
+	Timestamp    float64           `json:"timestamp"`
+	FPSActual    *float64          `json:"fps_actual,omitempty"`
+	Detections   []Detection       `json:"detections"`
+	Situations   []SituationLabel  `json:"situations"`
+	Identity     *IdentityDecision `json:"identity,omitempty"`
+	FramePath    *string           `json:"frame_path,omitempty"`
+	ClipPath     *string           `json:"clip_path,omitempty"`
+	FrameData    string            `json:"frame_data,omitempty"` // receive Base64 bytes
+	IsAlert      bool              `json:"is_alert"`
+	LicensePlate *string           `json:"license_plate,omitempty"`
 }
 
 // FrameMessage is published by the ingestion service to RabbitMQ.

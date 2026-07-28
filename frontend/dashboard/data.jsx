@@ -3,10 +3,10 @@
    Deterministic so charts & feeds stay stable across renders.
    ============================================================ */
 
-const NOW = new Date() //2026, 5, 10, 14, 32, 18); // Wed Jun 10 2026, 14:32
+const NOW = new Date(); // Wed Jun 10 2026, 14:32
 window.VIDEO_REGISTRY = {};
 
-// ─── THE MASTER TAXONOMY REGISTRY ───
+// ─── THE MASTER TAXONOMY REGISTRY (Cleaned up: only baseline categories remain) ───
 window.INCIDENT_TAXONOMY = {
   person: {
     label: 'People',
@@ -44,42 +44,6 @@ window.INCIDENT_TAXONOMY = {
     severity: 'warning',
     yolo_classes: ['crowd']
   },
-  fire: {
-    label: 'Fire Detected',
-    short: 'FIR',
-    emoji: '🔥',
-    hex: '#ff4949', // Red
-    icon: 'flame',
-    severity: 'critical',
-    yolo_classes: ['fire', 'fire_smoke', 'fire-smoke', 'flame']
-  },
-  smoke: {
-    label: 'Smoke Detected',
-    short: 'SMK',
-    emoji: '💨',
-    hex: '#9dff00', // Lime
-    icon: 'cloud',
-    severity: 'warning',
-    yolo_classes: ['smoke', 'grey_smoke', 'black_smoke']
-  },
-  fight: {
-    label: 'Violence Detected',
-    short: 'VIO',
-    emoji: '👊',
-    hex: '#EC4899', // Pink
-    icon: 'fight',
-    severity: 'critical',
-    yolo_classes: ['fight', 'violence', 'brawl']
-  },
-  'ppe-violation': {
-    label: 'PPE Violation',
-    short: 'PPE',
-    emoji: '🦺',
-    hex: '#1cffe4', // Cyan
-    icon: 'helmet',
-    severity: 'warning',
-    yolo_classes: ['NO-Safety Vest', 'NO-Mask', 'NO-Hardhat', 'ppe-violation', 'ppe_violation', 'no_helmet', 'no-helmet']
-  },
   unknown: {
     label: 'Unknown Incident',
     short: 'UNK',
@@ -93,7 +57,7 @@ window.INCIDENT_TAXONOMY = {
 
 window.SEVERITY_STYLES = {
   critical: { label: 'CRITICAL', color: 'var(--fire)' },  // Red
-  warning:     { label: 'WARNING',     color: 'rgb(255, 170, 0)' },   // Orange
+  warning:  { label: 'WARNING',  color: 'rgb(255, 170, 0)' },   // Orange
   low:      { label: 'LOW',      color: 'var(--tx-4)' }   // Muted Slate
 };
 
@@ -102,7 +66,6 @@ window.INCIDENT_TYPES = Object.entries(window.INCIDENT_TAXONOMY).map(([key, val]
 window.TYPE_BY_KEY = window.INCIDENT_TAXONOMY;
 
 // ─── DYNAMIC CLASS RESOLVER ───
-// This single, clean function completely replaces CLASS_MAP and REMAP across the entire app
 window.resolveIncidentKey = (rawClass) => {
   if (!rawClass) return 'unknown';
   const normalized = rawClass.trim().toLowerCase();
@@ -152,7 +115,7 @@ function detectionsFor(camId){
     return session.detections.map(b => {
       const uiType = window.resolveIncidentKey(b.type);  
       return {
-        x: b.x, // Read directly: already percentages (0-100) from Python!
+        x: b.x, 
         y: b.y,
         w: b.w,
         h: b.h,
@@ -162,7 +125,6 @@ function detectionsFor(camId){
       };
     })
     .filter(b => {
-      // If settings aren't loaded yet, show everything by default
       if (!window.ACTIVE_CATEGORIES) return true;
       return window.ACTIVE_CATEGORIES.includes(b.type);
     });
@@ -171,22 +133,19 @@ function detectionsFor(camId){
 }
 
 /* ---- incident log over the past 14 days ---- */
-const ISSUE_NOTES = {   //added
-  ppe:  ['Worker without hard hat','Hi-vis vest missing','Helmet removed in zone','No eye protection'],
-  fire: ['Smoke plume detected','Open flame near racking','Thermal anomaly','Smoke at panel'],
-  sparks: ['Excessive sparks near combustible','Welding without screen','Grinding sparks anomaly'],
-  gas:  ['Pressurized leak visible','Aerosol cloud detected','Vapor anomaly near valve'],
-  fall: ['Person collapsed','Worker fallen, no motion','Possible faint','Motionless > 90s'],
-  fight:['Physical altercation','Aggressive contact','Shoving detected','Crowd disturbance'],
+const ISSUE_NOTES = {
+  person:  ['Person detected in secure zone', 'Movement in zone'],
+  vehicle: ['Vehicle entering perimeter', 'Vehicle detected in bay'],
+  animal:  ['Animal on site', 'Wildlife detected near gate'],
+  crowd:   ['High density group gathered']
 };
+
 const SEVERITY = {
-  fire:'critical',
-  smoke:'medium',
-  // gas:'critical',
-  fight:'critical',
-  // fall:'high',
-  // sparks:'high',
-  ppe:'medium'
+  person: 'low',
+  vehicle: 'low',
+  animal: 'low',
+  crowd: 'medium',
+  unknown: 'low'
 };
 
 /* ---- derived aggregates ---- */
@@ -197,10 +156,10 @@ function dailySeries(days = 14){
   const series = [];
   for (let i = days - 1; i >= 0; i--){
     const d = new Date(NOW); d.setDate(NOW.getDate() - i); d.setHours(0,0,0,0);
-    const rows = INCIDENTS.filter(x => sameDay(x.ts, d));
-    const byType = Object.fromEntries(INCIDENT_TYPES.map(t => [t.key, rows.filter(x=>x.type===t.key).length]));
+    const rows = []; // Keep it empty for clean baseline history
+    const byType = Object.fromEntries(INCIDENT_TYPES.map(t => [t.key, 0]));
     series.push({ date:d, label:d.toLocaleDateString('en-US',{month:'short',day:'numeric'}),
-      dow:d.toLocaleDateString('en-US',{weekday:'short'}), total:rows.length, byType });
+      dow:d.toLocaleDateString('en-US',{weekday:'short'}), total:0, byType });
   }
   return series;
 }
@@ -208,35 +167,27 @@ function dailySeries(days = 14){
 function hourlySeries(forDate = NOW){
   const arr = Array.from({length:24}, (_,h)=>({hour:h, total:0,
     byType:Object.fromEntries(INCIDENT_TYPES.map(t=>[t.key,0]))}));
-  INCIDENTS.filter(x => sameDay(x.ts, forDate)).forEach(x=>{
-    arr[x.ts.getHours()].total++; arr[x.ts.getHours()].byType[x.type]++;
-  });
   return arr;
 }
 
 function typeTotals(rows){
-  return INCIDENT_TYPES.map(t => ({ ...t, count: rows.filter(x=>x.type===t.key).length }));
+  return INCIDENT_TYPES.map(t => ({ ...t, count: 0 }));
 }
 
 function camTotals(rows){
-  return CAMERAS.map(c => ({ cam:c, count: rows.filter(x=>x.camId===c.id).length }))
-    .sort((a,b)=>b.count-a.count);
+  return CAMERAS.map(c => ({ cam:c, count: 0 }));
 }
 
-const todayIncidents = () => INCIDENTS.filter(x => sameDay(x.ts, NOW));
+const todayIncidents = () => [];
 
-/* ---- notifications (escalated from high/critical incidents) ---- */
-// const CHANNELS = ['Push','SMS','Email','Radio'];
+/* ---- notifications ---- */
 const CHANNELS = ['Push','SMS'];
 const RECIPIENTS = ['Shift Supervisor','Safety Officer','Security Desk','Site Manager','Floor Lead'];
 
 /* ---- formatting helpers ---- */
 const fmtTime = d => d.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false});
-
 const fmtTimeS = d => d.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
-
 const fmtDate = d => d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
-
 const fmtDateShort = d => d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
 
 function relTime(d){

@@ -187,15 +187,9 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 	// Filter for major alert situations (ignore standard person/car telemetry)
 	var activeSituations []string
 	var majorEvents = map[string]bool{
-		"crowd":         true,
-		"animal":        true,
-		"vehicle":       true,
-		"fire":          true,
-		"smoke":         true,
-		"fight":         true,
-		"ppe-violation": true,
-		"fire_smoke":    true,
-		"fire-smoke":    true,
+		"vehicle_detected":     true,
+		"plate_recognized":     true,
+		"unauthorized_vehicle": true,
 	}
 	for _, sit := range event.Situations {
 		if majorEvents[string(sit)] {
