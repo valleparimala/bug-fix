@@ -183,6 +183,21 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 	if err := json.Unmarshal(body, &event); err != nil {
 		return fmt.Errorf("unmarshal event: %w", err)
 	}
+	// ── ALPR LOGIC: Process License Plates & Gate Ledger ──
+	camUUID, _ := uuid.Parse(event.CameraID)
+	for _, det := range event.Detections {
+		if det.LicensePlate != nil && *det.LicensePlate != "" {
+
+			// Process authorization and facility presence
+			plateStatus, _ := w.eventRepo.ProcessLicensePlate(ctx, *det.LicensePlate, camUUID, det.BBox)
+			// Dynamically assign authorization alert label
+			if plateStatus == "authorized" {
+				event.Situations = append(event.Situations, models.SituationAuthorizedVehicle)
+			} else {
+				event.Situations = append(event.Situations, models.SituationUnauthorizedVehicle)
+			}
+		}
+	}
 
 	// Filter for major alert situations (ignore standard person/car telemetry)
 	var activeSituations []string

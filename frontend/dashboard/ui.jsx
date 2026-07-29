@@ -181,35 +181,48 @@ function Reticle({ color, w = 14 }){
   </>);
 }
 
-// FIX 1: BOUNDING BOXES 0-100 PERCENTAGES
+// FIX 1: BOUNDING BOXES 0-100 PERCENTAGES WITH ALPR BANNER
 function DetectionBox({ box, large }){
   const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[box.type]) || window.TYPE_BY_KEY['unknown'];
-  const c = t.hex;
+  const c = t ? t.hex : '#3B82F6';
   const left = box.x;
   const top = box.y;
   const width = box.w;
   const height = box.h;
+
+  // Extract license plate text
+  const plateText = box.license_plate || box.plate || null;
+
+  // Formatting: e.g. "CAR · AP05JEO" or "TRUCK"
+  const labelText = plateText 
+    ? `${(box.type || 'VEHICLE').toUpperCase()} · ${plateText}` 
+    : (box.type || 'VEHICLE').toUpperCase();
+
   return (
-    <div style={{ position:'absolute', left:left+'%', top:top+'%', width:width+'%', height:height+'%',
-      border:`2px solid ${c}cc`, boxShadow:`0 0 0 1px ${c}33, inset 0 0 18px ${c}22`,
-      borderRadius:2, zIndex: 100, pointerEvents: 'none' }}>
-      {/* <Reticle color={c} w={large?16:11}/> */}
-      {/* <div className="mono" style={{ position:'absolute', top: large?-22:-17, left:-1,
-        display:'flex', alignItems:'center', gap:5, padding: large?'3px 7px':'2px 5px', borderRadius:3,
-        background:c, color:'#0a0e16', fontSize: large?11:9.5, fontWeight:700, letterSpacing:'.03em',
-        whiteSpace:'nowrap' }}>
-        {/* <Icon name={t.icon} size={large?12:10} stroke={2}/> */}
-        {/* {t.short} */}
-        {/* <span style={{ opacity:.7 }}>{Math.round((box.confidence || box.conf || 0.85)*100)}% ID {box.track_id}</span> */}
-         <div style={{ position:'absolute', top: large ? -18 : -14, left: large ? -18 : -14,
-        display:'flex', alignItems:'center', justifyContent: 'center', 
-        width: large ? 36 : 28, height: large ? 36 : 28,
-        borderRadius: '50%', background: c, border: '2px solid #0a0a0a',
-        boxShadow: `0 2px 10px ${c}80` }}>
-        <span style={{ fontSize: large ? 18 : 14, lineHeight: 1 }}>{t.emoji || '❓'}</span>
+    <div style={{ 
+      position:'absolute', left:left+'%', top:top+'%', width:width+'%', height:height+'%',
+      border:`2px solid ${c}`, 
+      boxShadow:`0 0 0 1px ${c}40, inset 0 0 14px ${c}22`,
+      borderRadius:4, zIndex: 100, pointerEvents: 'none' 
+    }}>
+      {/* High-Tech Industry Standard ALPR Floating Pill */}
+      <div className="mono" style={{ 
+        position: 'absolute', top: large ? -30 : -24, left: -1,
+        display: 'flex', alignItems: 'center', gap: 6,
+        padding: large ? '4px 10px' : '2px 7px',
+        borderRadius: 4,
+        background: c, color: '#0b1120', 
+        fontSize: large ? 12 : 10, fontWeight: 800, 
+        letterSpacing: '.04em', whiteSpace: 'nowrap',
+        boxShadow: `0 4px 12px ${c}60`
+      }}>
+        <span style={{ fontSize: large ? 14 : 11, lineHeight: 1 }}>{t ? t.emoji : '🚘'}</span>
+        <span>{labelText}</span>
       </div>
-    </div>);
+    </div>
+  );
 }
+
 
 function DetectionOverlay({ camId, large, scanning = true }){
   const [tick, setTick] = React.useState(0);

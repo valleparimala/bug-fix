@@ -202,7 +202,8 @@ function App(){
             h: d.bbox.h,
             type: d.class_name,
             confidence: d.confidence,
-            track_id: d.track_id
+             track_id: d.track_id,
+             license_plate: d.license_plate || d.LicensePlate
         }))
       };
         

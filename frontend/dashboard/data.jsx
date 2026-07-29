@@ -121,7 +121,8 @@ function detectionsFor(camId){
         h: b.h,
         type: uiType,
         conf: b.confidence,
-        track_id: b.track_id
+        track_id: b.track_id,
+        license_plate: b.license_plate || b.LicensePlate
       };
     })
     .filter(b => {

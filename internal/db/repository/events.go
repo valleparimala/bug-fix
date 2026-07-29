@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	// "encoding/json"
 	"fmt"
 	"time"
 
@@ -10,6 +11,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
 type EventRepo struct {
 	db *pgxpool.Pool
 }
@@ -210,3 +215,131 @@ func (r *EventRepo) GetClipKey(ctx context.Context, sessionID uuid.UUID) (string
 	}
 	return *key, nil
 }
+
+// ProcessLicensePlate logs active vehicle entries into the vehicle_sessions table
+func (r *EventRepo) ProcessLicensePlate(ctx context.Context, plate string, cameraID uuid.UUID, carBox models.BBox) (string, error) {
+	// 1. Auto-create table if missing
+	_, _ = r.db.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS vehicle_sessions (
+			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+			plate_number TEXT NOT NULL,
+			authorization_status TEXT NOT NULL,
+			entry_camera_id UUID REFERENCES cameras(id) ON DELETE SET NULL,
+			exit_camera_id UUID REFERENCES cameras(id) ON DELETE SET NULL,
+			entry_zone_id UUID,
+			exit_zone_id UUID,
+			entry_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			exit_time TIMESTAMPTZ,
+			session_status TEXT NOT NULL DEFAULT 'OPEN',
+			entry_image TEXT,
+			exit_image TEXT,
+			created_at TIMESTAMPTZ DEFAULT NOW(),
+			updated_at TIMESTAMPTZ DEFAULT NOW()
+		);
+	`)
+
+	// 2. Check if an OPEN session exists in the last 5 minutes (Deduplication)
+	var exists bool
+	_ = r.db.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM vehicle_sessions 
+			WHERE plate_number = $1 
+			  AND session_status = 'OPEN'
+			  AND entry_time > NOW() - INTERVAL '5 minutes'
+		)`, plate).Scan(&exists)
+
+	// 3. Store the number plate directly in PostgreSQL!
+	if !exists {
+		_, err := r.db.Exec(ctx, `
+			INSERT INTO vehicle_sessions (plate_number, authorization_status, entry_camera_id, entry_time, session_status) 
+			VALUES ($1, 'authorized', $2, NOW(), 'OPEN')`,
+			plate, cameraID)
+		if err != nil {
+			return "unauthorized", err
+		}
+	}
+
+	return "authorized", nil
+}
+
+// // isPointInPolygon uses the Ray-Casting algorithm to check if a car is inside a drawn zone
+// func isPointInPolygon(point Point, polygon []Point) bool {
+// 	inside := false
+// 	j := len(polygon) - 1
+// 	for i := 0; i < len(polygon); i++ {
+// 		if (polygon[i].Y > point.Y) != (polygon[j].Y > point.Y) &&
+// 			point.X < (polygon[j].X-polygon[i].X)*(point.Y-polygon[i].Y)/(polygon[j].Y-polygon[i].Y)+polygon[i].X {
+// 			inside = !inside
+// 		}
+// 		j = i
+// 	}
+// 	return inside
+// }
+
+// // ProcessLicensePlate with True Polygon Spatial Math
+// func (r *EventRepo) ProcessLicensePlate(ctx context.Context, plate string, cameraID uuid.UUID, carBox models.BBox) (string, error) {
+// 	// 1. Calculate the Center of the Car
+// 	carCenter := Point{
+// 		X: float64(carBox.X) + (float64(carBox.W) / 2.0),
+// 		Y: float64(carBox.Y) + (float64(carBox.H) / 2.0),
+// 	}
+
+// 	// 2. Fetch ALL zones drawn for this specific camera
+// 	rows, err := r.db.Query(ctx, "SELECT id, zone_type, polygon FROM zones WHERE camera_id = $1", cameraID)
+// 	if err != nil {
+// 		return "UNAUTHORIZED", err
+// 	}
+// 	defer rows.Close()
+
+// 	var activeZoneType string
+// 	var activeZoneID *uuid.UUID
+
+// 	// 3. SPATIAL CHECK: Loop through the zones and see which one the car is physically inside!
+// 	for rows.Next() {
+// 		var zID uuid.UUID
+// 		var zType string
+// 		var polyBytes []byte
+
+// 		if err := rows.Scan(&zID, &zType, &polyBytes); err == nil {
+// 			var polygon []Point
+// 			// Convert JSONB polygon array into Go Points
+// 			if err := json.Unmarshal(polyBytes, &polygon); err == nil {
+// 				// If the car's center is inside this polygon, we found our zone!
+// 				if isPointInPolygon(carCenter, polygon) {
+// 					activeZoneType = zType
+// 					activeZoneID = &zID
+// 					break
+// 				}
+// 			}
+// 		}
+// 	}
+
+// 	// 4. Check Authorization Registry
+// 	var authStatus string
+// 	err = r.db.QueryRow(ctx, "SELECT status FROM vehicle_registry WHERE plate_number = $1", plate).Scan(&authStatus)
+// 	if err != nil {
+// 		authStatus = "UNAUTHORIZED"
+// 	} else {
+// 		authStatus = "AUTHORIZED"
+// 	}
+
+// 	// 5. The State Machine (Only triggers if the car is ACTUALLY inside a drawn box!)
+// 	switch activeZoneType {
+// 	case "entry_gate":
+// 		var exists bool
+// 		_ = r.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM vehicle_sessions WHERE plate_text = $1 AND status = 'OPEN')", plate).Scan(&exists)
+// 		if !exists {
+// 			_, _ = r.db.Exec(ctx, `INSERT INTO vehicle_sessions (camera_id, zone_id, plate_text, authorization_status, status, entry_time) VALUES ($1, $2, $3, $4, 'OPEN', NOW())`, cameraID, activeZoneID, plate, authStatus)
+// 		}
+// 	case "exit_gate":
+// 		var sessionID uuid.UUID
+// 		var entryTime time.Time
+// 		err = r.db.QueryRow(ctx, "SELECT id, entry_time FROM vehicle_sessions WHERE plate_text = $1 AND status = 'OPEN' ORDER BY entry_time DESC LIMIT 1", plate).Scan(&sessionID, &entryTime)
+// 		if err == nil {
+// 			durationSecs := time.Since(entryTime).Seconds()
+// 			_, _ = r.db.Exec(ctx, `UPDATE vehicle_sessions SET status = 'CLOSED', exit_time = NOW(), duration_secs = $1 WHERE id = $2`, durationSecs, sessionID)
+// 		}
+// 	}
+
+// 	return authStatus, nil
+// }
