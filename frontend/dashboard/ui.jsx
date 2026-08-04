@@ -75,7 +75,9 @@ function LiveTag({ status }){
 }
 
 function TypeBadge({ type, size = 'md', withLabel = true }){
-  const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[type]) || window.TYPE_BY_KEY['unknown']; 
+  // Resolve 'car', 'truck', 'bus', 'motorcycle' to the 'vehicle' style
+  const resolvedType = window.resolveIncidentKey ? window.resolveIncidentKey(type) : type;
+  const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[resolvedType]) || window.TYPE_BY_KEY['vehicle'] || window.TYPE_BY_KEY['unknown']; 
   if (!t) return null;
   const s = size === 'sm';
   return (
@@ -183,8 +185,8 @@ function Reticle({ color, w = 14 }){
 
 // FIX 1: BOUNDING BOXES 0-100 PERCENTAGES WITH ALPR BANNER
 function DetectionBox({ box, large }){
-  const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[box.type]) || window.TYPE_BY_KEY['unknown'];
-  const c = t ? t.hex : '#3B82F6';
+  const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[box.type]) || window.TYPE_BY_KEY['vehicle'] || window.TYPE_BY_KEY['unknown'];
+  // const c = t ? t.hex : '#3B82F6';
   const left = box.x;
   const top = box.y;
   const width = box.w;
@@ -193,17 +195,24 @@ function DetectionBox({ box, large }){
   // Extract license plate text
   const plateText = box.license_plate || box.plate || null;
 
+   // 2. Format the text label (e.g., 'CAR', 'TRUCK', 'BUS')
+  const vehicleType = (box.type || 'VEHICLE').toUpperCase();
+
+  const c = plateText ? '#10b981' : (t ? t.hex : '#ffaa22'); 
+  const displayEmoji = plateText ? '📸' : (t ? t.emoji : '🚘');
+
   // Formatting: e.g. "CAR · AP05JEO" or "TRUCK"
   const labelText = plateText 
-    ? `${(box.type || 'VEHICLE').toUpperCase()} · ${plateText}` 
-    : (box.type || 'VEHICLE').toUpperCase();
+    ? `${vehicleType} · ${plateText}` 
+    : vehicleType;
 
   return (
     <div style={{ 
       position:'absolute', left:left+'%', top:top+'%', width:width+'%', height:height+'%',
       border:`2px solid ${c}`, 
       boxShadow:`0 0 0 1px ${c}40, inset 0 0 14px ${c}22`,
-      borderRadius:4, zIndex: 100, pointerEvents: 'none' 
+      borderRadius:4, zIndex: 100, pointerEvents: 'none', 
+      transition: 'border-color 0.2s ease, box-shadow 0.2s ease'
     }}>
       {/* High-Tech Industry Standard ALPR Floating Pill */}
       <div className="mono" style={{ 

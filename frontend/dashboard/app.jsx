@@ -150,15 +150,21 @@ function App(){
           const resolvedType = window.resolveIncidentKey(evt.class_name || evt.event_type);
           const tax = window.INCIDENT_TAXONOMY[resolvedType] || window.INCIDENT_TAXONOMY.unknown;
 
+           // Check if PostgreSQL sent us a license plate in the metadata!
+          const plateStr = evt.metadata && evt.metadata.license_plate ? ` [PLATE: ${evt.metadata.license_plate}]` : '';
+
           return {
             id: id,
             read: isAcked ,
             inc: {
               ts: new Date(evt.occurred_at || evt.started_at || Date.now()),
-              type: resolvedType,
+              type: (evt.class_name || evt.event_type || 'vehicle').toLowerCase(), 
               camId: evt.camera_id,
-              note: `${tax.label.toUpperCase()} DETECTED`,
-              sev: isAcked ? 'low' : tax.severity,
+              
+              // ── ADD THE PLATE STRING TO THE NOTIFICATION TEXT HERE ──
+              note: `${(evt.event_type || evt.class_name || 'Vehicle').toUpperCase()} DETECTED${plateStr}`,
+              
+              sev: isAcked ? 'low' : (status === 'active' ? 'critical' : 'medium'),
               status: status,
               conf: evt.confidence || evt.peak_confidence || 0.85,
               ClipPath: evt.clip_path || null,
@@ -202,8 +208,8 @@ function App(){
             h: d.bbox.h,
             type: d.class_name,
             confidence: d.confidence,
-             track_id: d.track_id,
-             license_plate: d.license_plate || d.LicensePlate
+            track_id: d.track_id,
+            license_plate: d.license_plate || d.LicensePlate
         }))
       };
         

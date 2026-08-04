@@ -173,10 +173,20 @@ func (r *EventRepo) GetStats(ctx context.Context) (*models.StatsResult, error) {
 // CreateSession inserts a new active parent session record
 func (r *EventRepo) CreateSession(ctx context.Context, s *models.EventSession) error {
 	return r.db.QueryRow(ctx, `
-		INSERT INTO event_sessions (session_id, camera_id, class_name, severity, status, started_at, peak_confidence, frame_count, thumbnail_key)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO event_sessions (
+			session_id, camera_id, class_name, severity, 
+			status, started_at, peak_confidence, frame_count, 
+			thumbnail_key, metadata
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (session_id) DO UPDATE SET
+			metadata = EXCLUDED.metadata,
+			peak_confidence = GREATEST(event_sessions.peak_confidence, EXCLUDED.peak_confidence),
+			frame_count = EXCLUDED.frame_count
 		RETURNING created_at`,
-		s.SessionID, s.CameraID, s.ClassName, s.Severity, s.Status, s.StartedAt, s.PeakConfidence, s.FrameCount, s.ThumbnailKey).
+		s.SessionID, s.CameraID, s.ClassName, s.Severity,
+		s.Status, s.StartedAt, s.PeakConfidence, s.FrameCount,
+		s.ThumbnailKey, s.Metadata).
 		Scan(&s.CreatedAt)
 }
 
@@ -216,51 +226,80 @@ func (r *EventRepo) GetClipKey(ctx context.Context, sessionID uuid.UUID) (string
 	return *key, nil
 }
 
-// ProcessLicensePlate logs active vehicle entries into the vehicle_sessions table
-func (r *EventRepo) ProcessLicensePlate(ctx context.Context, plate string, cameraID uuid.UUID, carBox models.BBox) (string, error) {
-	// 1. Auto-create table if missing
-	_, _ = r.db.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS vehicle_sessions (
-			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-			plate_number TEXT NOT NULL,
-			authorization_status TEXT NOT NULL,
-			entry_camera_id UUID REFERENCES cameras(id) ON DELETE SET NULL,
-			exit_camera_id UUID REFERENCES cameras(id) ON DELETE SET NULL,
-			entry_zone_id UUID,
-			exit_zone_id UUID,
-			entry_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-			exit_time TIMESTAMPTZ,
-			session_status TEXT NOT NULL DEFAULT 'OPEN',
-			entry_image TEXT,
-			exit_image TEXT,
-			created_at TIMESTAMPTZ DEFAULT NOW(),
-			updated_at TIMESTAMPTZ DEFAULT NOW()
-		);
-	`)
-
-	// 2. Check if an OPEN session exists in the last 5 minutes (Deduplication)
-	var exists bool
-	_ = r.db.QueryRow(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM vehicle_sessions 
-			WHERE plate_number = $1 
-			  AND session_status = 'OPEN'
-			  AND entry_time > NOW() - INTERVAL '5 minutes'
-		)`, plate).Scan(&exists)
-
-	// 3. Store the number plate directly in PostgreSQL!
-	if !exists {
-		_, err := r.db.Exec(ctx, `
-			INSERT INTO vehicle_sessions (plate_number, authorization_status, entry_camera_id, entry_time, session_status) 
-			VALUES ($1, 'authorized', $2, NOW(), 'OPEN')`,
-			plate, cameraID)
-		if err != nil {
-			return "unauthorized", err
-		}
+// ProcessLicensePlate logs vehicle entries using Industry Standard Fuzzy Matching (No track_id needed!)
+func (r *EventRepo) ProcessLicensePlate(ctx context.Context, plate string, vehicleType string, cameraID uuid.UUID, carBox models.BBox) (uuid.UUID, string, error) {
+	if len(plate) < 4 {
+		return uuid.Nil, "authorized", nil
 	}
 
-	return "authorized", nil
+	var sessionID uuid.UUID
+	var existingPlate string
+
+	// Single SQL Query: Uses updated_at for active sessions + safe time-bounded Levenshtein
+	err := r.db.QueryRow(ctx, `
+		SELECT id, plate_number FROM vehicle_sessions 
+		WHERE session_status = 'OPEN' 
+		  AND entry_camera_id = $1 
+		  AND (
+		      updated_at > NOW() - INTERVAL '30 seconds'
+		      OR (entry_time > NOW() - INTERVAL '5 minutes' AND levenshtein(plate_number, $2::text) <= 2)
+		  )
+		ORDER BY entry_time DESC 
+		LIMIT 1
+	`, cameraID, plate).Scan(&sessionID, &existingPlate)
+
+	if err == nil {
+		// UPDATE existing row with the longer/better plate string AND bump updated_at
+		bestPlate := existingPlate
+		if len(plate) > len(existingPlate) {
+			bestPlate = plate
+		}
+		_, _ = r.db.Exec(ctx, `
+			UPDATE vehicle_sessions 
+			SET plate_number = $1, updated_at = NOW() 
+			WHERE id = $2`,
+			bestPlate, sessionID)
+	} else {
+		// INSERT 1 new row for a new vehicle arrival
+		_, _ = r.db.Exec(ctx, `
+			INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, updated_at) 
+			VALUES ($1, $2, 'authorized', $3, NOW(), 'OPEN', NOW())`,
+			vehicleType, plate, cameraID)
+	}
+
+	return sessionID, "authorized", nil
 }
+
+// // levenshtein calculates the edit distance between two strings (Flicker Issue Fuzzy Match)
+// func levenshtein(s1, s2 string) int {
+// 	lenS1 := len(s1)
+// 	lenS2 := len(s2)
+// 	matrix := make([][]int, lenS1+1)
+// 	for i := range matrix {
+// 		matrix[i] = make([]int, lenS2+1)
+// 		matrix[i][0] = i
+// 	}
+// 	for j := 0; j <= lenS2; j++ {
+// 		matrix[0][j] = j
+// 	}
+// 	for i := 1; i <= lenS1; i++ {
+// 		for j := 1; j <= lenS2; j++ {
+// 			cost := 0
+// 			if s1[i-1] != s2[j-1] {
+// 				cost = 1
+// 			}
+// 			minCost := matrix[i-1][j] + 1
+// 			if matrix[i][j-1]+1 < minCost {
+// 				minCost = matrix[i][j-1] + 1
+// 			}
+// 			if matrix[i-1][j-1]+cost < minCost {
+// 				minCost = matrix[i-1][j-1] + cost
+// 			}
+// 			matrix[i][j] = minCost
+// 		}
+// 	}
+// 	return matrix[lenS1][lenS2]
+// }
 
 // // isPointInPolygon uses the Ray-Casting algorithm to check if a car is inside a drawn zone
 // func isPointInPolygon(point Point, polygon []Point) bool {

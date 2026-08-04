@@ -183,28 +183,39 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 	if err := json.Unmarshal(body, &event); err != nil {
 		return fmt.Errorf("unmarshal event: %w", err)
 	}
+	var detectedPlate string
+	var plateAuthStatus string = "unknown"
+	var dbSessionID uuid.UUID = uuid.Nil
 	// ── ALPR LOGIC: Process License Plates & Gate Ledger ──
 	camUUID, _ := uuid.Parse(event.CameraID)
 	for _, det := range event.Detections {
 		if det.LicensePlate != nil && *det.LicensePlate != "" {
 
+			detectedPlate = *det.LicensePlate // <--- 1. PLATE EXTRACTED HERE
+
 			// Process authorization and facility presence
-			plateStatus, _ := w.eventRepo.ProcessLicensePlate(ctx, *det.LicensePlate, camUUID, det.BBox)
+			dbSessionID, plateAuthStatus, _ = w.eventRepo.ProcessLicensePlate(ctx, *det.LicensePlate, det.ClassName, camUUID, det.BBox)
 			// Dynamically assign authorization alert label
-			if plateStatus == "authorized" {
-				event.Situations = append(event.Situations, models.SituationAuthorizedVehicle)
-			} else {
-				event.Situations = append(event.Situations, models.SituationUnauthorizedVehicle)
-			}
+			// if plateStatus == "authorized" {
+			// 	event.Situations = append(event.Situations, models.SituationAuthorizedVehicle)
+			// } else {
+			// 	event.Situations = append(event.Situations, models.SituationUnauthorizedVehicle)
+			// }
 		}
 	}
 
 	// Filter for major alert situations (ignore standard person/car telemetry)
 	var activeSituations []string
+
 	var majorEvents = map[string]bool{
-		"vehicle_detected":     true,
-		"plate_recognized":     true,
-		"unauthorized_vehicle": true,
+		"car":        true,
+		"truck":      true,
+		"bus":        true,
+		"motorcycle": true,
+		// "vehicle":              true,
+		// "vehicle_detected":     true,
+		// "authorized_vehicle":   true,
+		// "unauthorized_vehicle": true,
 	}
 	for _, sit := range event.Situations {
 		if majorEvents[string(sit)] {
@@ -221,8 +232,14 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 
 	for _, situation := range activeSituations {
 		// Define our double keys (Active TTL Key + Shadow Metadata Key)
-		sessionKey := fmt.Sprintf("session:%s:%s", event.CameraID, situation)
-		metaKey := fmt.Sprintf("session_meta:%s:%s", event.CameraID, situation)
+		//Group Notifications by License Plate, not Track ID! ──
+		uniqueIdentifier := "situation"
+		if detectedPlate != "" {
+			uniqueIdentifier = detectedPlate
+		}
+		// Redis now tracks the session using the actual License Plate!
+		sessionKey := fmt.Sprintf("session:%s:%s:%s", event.CameraID, situation, uniqueIdentifier)
+		metaKey := fmt.Sprintf("session_meta:%s:%s:%s", event.CameraID, situation, uniqueIdentifier)
 
 		// Find the master bounding box matching this situation
 		var masterDet *models.Detection
@@ -244,7 +261,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 					break
 				}
 			}
-		} else if situation == "vehicle" {
+		} else if situation == "vehicle" || situation == "car" || situation == "truck" || situation == "bus" || situation == "motorcycle" || situation == "bicycle" {
 			vehicles := map[string]bool{
 				"car": true, "truck": true, "bus": true, "motorcycle": true, "bicycle": true,
 			}
@@ -300,10 +317,14 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			// --- TRANSITION: START ---
 			slog.Info("🚨 AI INCIDENT DETECTED (START)", "camera", event.CameraID, "type", situation)
 
-			sessionID := uuid.New()
+			// REUSE POSTGRES ID IF IT EXISTS, OTHERWISE MAKE A NEW ONE
+			assignedID := dbSessionID
+			if assignedID == uuid.Nil {
+				assignedID = uuid.New()
+			}
 
 			state = SessionState{
-				SessionID:      sessionID,
+				SessionID:      assignedID,
 				CameraID:       event.CameraID,
 				ClassName:      situation,
 				StartedAt:      event.Timestamp,
@@ -336,7 +357,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		// 5. Update Redis state with a 5-second Grace Window (cooldown)
 		stateJSON, _ := json.Marshal(state)
 		w.rdb.Set(ctx, metaKey, stateJSON, 1*time.Hour) // Shadow metadata lives for 1 hour
-		w.rdb.Set(ctx, sessionKey, "", 5*time.Second)   // Active indicator lives for 5 seconds
+		w.rdb.Set(ctx, sessionKey, "", 15*time.Second)  // Active indicator lives for 15 seconds
 
 		// Write frame JPEG to local disk buffer for FFmpeg ───
 		sessionDir := fmt.Sprintf("/tmp/sessions/%s", state.SessionID.String())
@@ -353,6 +374,13 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 
 		if state.FrameCount == w.minFrames {
 			slog.Info("🚨 INCIDENT VALIDATED (Threshold met)", "session", state.SessionID, "type", situation)
+			// Build Metadata JSON with license_plate
+			metadataMap := map[string]interface{}{}
+			if detectedPlate != "" {
+				metadataMap["license_plate"] = detectedPlate
+				metadataMap["auth_status"] = plateAuthStatus
+			}
+			metadataJSON, _ := json.Marshal(metadataMap)
 			dbSession := models.EventSession{
 				SessionID:      state.SessionID, // Set generated UUID
 				CameraID:       camUUID,
@@ -362,6 +390,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				StartedAt:      unixToTime(state.StartedAt),
 				PeakConfidence: state.PeakConfidence,
 				FrameCount:     state.FrameCount,
+				Metadata:       metadataJSON,
 			}
 
 			// Write parent session row to PostgreSQL

@@ -181,4 +181,23 @@ INSERT INTO system_settings (id, config) VALUES (
     }'::jsonb
 ) ON CONFLICT (id) DO NOTHING;
 
+-- Table for Enterprise Gate Access & ALPR Logging
+CREATE TABLE IF NOT EXISTS vehicle_sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vehicle_type TEXT,
+    plate_number TEXT NOT NULL,
+    authorization_status TEXT NOT NULL,
+    entry_camera_id UUID REFERENCES cameras(id) ON DELETE SET NULL,
+    exit_camera_id UUID REFERENCES cameras(id) ON DELETE SET NULL,
+    entry_zone_id UUID,
+    exit_zone_id UUID,
+    entry_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    exit_time TIMESTAMPTZ,
+    session_status TEXT NOT NULL DEFAULT 'OPEN',
+    entry_image TEXT,
+    exit_image TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 COMMIT;

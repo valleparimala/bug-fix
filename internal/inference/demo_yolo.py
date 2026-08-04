@@ -51,44 +51,83 @@ def to_percentage(img_h, img_w, x1, y1, x2, y2):
     pct_h = int(((y2 - y1) / img_h) * 100)
     return pct_x, pct_y, pct_w, pct_h
 
-# ── FAST-ALPR HELPER FUNCTIONS ──
+# ── LAYER 1: ALPR──
 def process_license_plate(img, bbox, track_id):
-    """2-Stage Pipeline: Crop vehicle, let Fast-ALPR find and read the plate"""
     x1, y1, x2, y2 = bbox
     h, w, _ = img.shape
-    x1, y1 = max(0, x1), max(0, y1)
-    x2, y2 = min(w, x2), min(h, y2)
     
-    cropped_vehicle = img[y1:y2, x1:x2]
-    if cropped_vehicle.size == 0: return None
+    box_w, box_h = x2 - x1, y2 - y1
+    pad_w, pad_h = int(box_w * 0.15), int(box_h * 0.15)
+    cx1, cy1 = max(0, x1 - pad_w), max(0, y1 - pad_h)
+    cx2, cy2 = min(w, x2 + pad_w), min(h, y2 + pad_h)
+    
+    cropped_vehicle = img[cy1:cy2, cx1:cx2]
+    if cropped_vehicle.size == 0: 
+        return None
 
     try:
         alpr_results = alpr.predict(cropped_vehicle)
         if len(alpr_results) > 0:
             best_plate = alpr_results[0]
-            raw_text = best_plate.ocr.text
             
-            # Clean string (keep only alphanumeric)
+            raw_ocr_conf = getattr(best_plate.ocr, 'confidence', 0.0)
+            if isinstance(raw_ocr_conf, (list, tuple, np.ndarray)):
+                ocr_conf = float(raw_ocr_conf[0]) if len(raw_ocr_conf) > 0 else 0.0
+            else:
+                ocr_conf = float(raw_ocr_conf)
+            
+            # Print everything OCR sees so we know it's alive!
+            raw_text = best_plate.ocr.text
             clean_text = ''.join(e for e in raw_text if e.isalnum()).upper()
             
-            if len(clean_text) >= 4:
+            if len(clean_text) >= 3:
+                print(f"👀 [OCR RAW] Track {track_id}: '{clean_text}' (Conf: {ocr_conf:.2f})", flush=True)
+
+            # Drop terrible reads
+            if ocr_conf < 0.25:
+                return None  
+            
+            if len(clean_text) >= 3:
                 return clean_text
     except Exception as e:
-        pass
+        print(f"ALPR Error: {e}", flush=True)
         
     return None
 
-def get_smoothed_plate(track_id, new_read):
-    """10-frame majority vote smoothing to eliminate OCR jitter"""
-    if track_id not in plate_history_cache:
-        plate_history_cache[track_id] = []
+# ── LAYER 2: TO GET SMOOTHED PLATE ──
+def get_smoothed_plate(camera_id, track_id, new_read):
+    unique_id = f"{camera_id}_{track_id}" 
     
-    plate_history_cache[track_id].append(new_read)
-    if len(plate_history_cache[track_id]) > 10:
-        plate_history_cache[track_id].pop(0)
+    if unique_id not in plate_history_cache:
+        plate_history_cache[unique_id] = {'buffer': [], 'locked_plate': None}
     
-    most_common = max(set(plate_history_cache[track_id]), key=plate_history_cache[track_id].count)
-    return most_common
+    cache = plate_history_cache[unique_id]
+    if new_read:
+        cache['buffer'].append(new_read)
+        
+    if len(cache['buffer']) > 10:
+        cache['buffer'].pop(0)
+
+    # 1. If Locked, Keep it Locked!
+    if cache['locked_plate'] is not None:
+        return cache['locked_plate']
+    
+    # 2. Lock it if 3 reads agree perfectly!
+    if len(cache['buffer']) >= 3:
+        most_common = max(set(cache['buffer']), key=cache['buffer'].count)
+        if cache['buffer'].count(most_common) >= 2:
+            cache['locked_plate'] = most_common
+            print(f" [LOCKED] Track {track_id} finalized as: {most_common}", flush=True)
+            return most_common
+
+    # 3. Snappy UI Bypass
+    if new_read:
+        return new_read
+        
+    if len(cache['buffer']) > 0:
+         return max(set(cache['buffer']), key=cache['buffer'].count)
+
+    return None
 
 # 3. Connect to RabbitMQ
 def start_worker():
@@ -164,10 +203,22 @@ def callback(ch, method, properties, body):
                 # ── FAST-ALPR LOGIC ──
                 plate_string = None
                 if track_id is not None:
-                    raw_read = process_license_plate(img, (x1, y1, x2, y2), track_id)
-                    if raw_read:
-                        plate_string = get_smoothed_plate(track_id, raw_read)
-                        print(f"🚘 [FINAL ALPR] {category.upper()} Plate Captured: {plate_string}")
+                    unique_id = f"{camera_id}_{track_id}"
+                    
+                    #Only run heavy OCR if the car is close enough (>10% width)!
+                    if pct_w >= 10 and pct_h >= 10:
+                      raw_read = process_license_plate(img, (x1, y1, x2, y2), track_id)
+                      if raw_read:
+                        plate_string = get_smoothed_plate(camera_id,track_id, raw_read)
+
+                          # Prevent UI flicker: Once a plate is confirmed, keep it!
+                    if not plate_string and unique_id in plate_history_cache:
+                        cache = plate_history_cache[unique_id]
+                        if len(cache['buffer']) >= 3:
+                            plate_string = max(set(cache['buffer']), key=cache['buffer'].count)
+
+                    if plate_string:
+                        print(f" [PUBLISHING] {category.upper()}: {plate_string}", flush=True)
 
                 det_obj = {
                     "class_name": category,  # 'car', 'truck', 'bus', 'motorcycle'

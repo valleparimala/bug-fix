@@ -23,7 +23,7 @@ window.INCIDENT_TAXONOMY = {
     emoji: '🚗',
     hex: '#ffaa22', // Orange
     icon: 'camera',
-    severity: 'low',
+    severity: 'medium',
     yolo_classes: ['car', 'truck', 'bus', 'motorcycle', 'bicycle', 'vehicle']
   },
   animal: {
@@ -119,7 +119,7 @@ function detectionsFor(camId){
         y: b.y,
         w: b.w,
         h: b.h,
-        type: uiType,
+        type: b.type,
         conf: b.confidence,
         track_id: b.track_id,
         license_plate: b.license_plate || b.LicensePlate
@@ -127,7 +127,7 @@ function detectionsFor(camId){
     })
     .filter(b => {
       if (!window.ACTIVE_CATEGORIES) return true;
-      return window.ACTIVE_CATEGORIES.includes(b.type);
+      return window.ACTIVE_CATEGORIES.includes(b.type) || window.ACTIVE_CATEGORIES.includes('vehicle');
     });
   }
   return []; 
@@ -143,7 +143,7 @@ const ISSUE_NOTES = {
 
 const SEVERITY = {
   person: 'low',
-  vehicle: 'low',
+  vehicle: 'medium',
   animal: 'low',
   crowd: 'medium',
   unknown: 'low'
