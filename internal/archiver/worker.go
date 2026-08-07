@@ -4,7 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
+
+	// "errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -18,7 +19,8 @@ import (
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
 	"github.com/hanyaa/sentinel-ai/internal/models"
 	minioclient "github.com/hanyaa/sentinel-ai/internal/storage/minio"
-	"github.com/jackc/pgx/v5/pgconn"
+
+	// "github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -93,8 +95,8 @@ func (w *Worker) listenForExpirations(ctx context.Context) {
 			if len(parts) != 3 {
 				continue
 			}
-			cameraIDStr, className := parts[1], parts[2]
-			metaKey := fmt.Sprintf("session_meta:%s:%s", cameraIDStr, className)
+			cameraIDStr, uniqueIdentifier := parts[1], parts[2]
+			metaKey := fmt.Sprintf("session_meta:%s:%s", cameraIDStr, uniqueIdentifier)
 
 			// Fetch the shadow metadata (still alive!)
 			metaJSON, err := w.rdb.Get(ctx, metaKey).Result()
@@ -183,154 +185,52 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 	if err := json.Unmarshal(body, &event); err != nil {
 		return fmt.Errorf("unmarshal event: %w", err)
 	}
-	var detectedPlate string
-	var plateAuthStatus string = "unknown"
-	var dbSessionID uuid.UUID = uuid.Nil
-	// ── ALPR LOGIC: Process License Plates & Gate Ledger ──
-	camUUID, _ := uuid.Parse(event.CameraID)
-	for _, det := range event.Detections {
-		if det.LicensePlate != nil && *det.LicensePlate != "" {
-
-			detectedPlate = *det.LicensePlate // <--- 1. PLATE EXTRACTED HERE
-
-			// Process authorization and facility presence
-			dbSessionID, plateAuthStatus, _ = w.eventRepo.ProcessLicensePlate(ctx, *det.LicensePlate, det.ClassName, camUUID, det.BBox)
-			// Dynamically assign authorization alert label
-			// if plateStatus == "authorized" {
-			// 	event.Situations = append(event.Situations, models.SituationAuthorizedVehicle)
-			// } else {
-			// 	event.Situations = append(event.Situations, models.SituationUnauthorizedVehicle)
-			// }
-		}
-	}
-
-	// Filter for major alert situations (ignore standard person/car telemetry)
-	var activeSituations []string
-
-	var majorEvents = map[string]bool{
-		"car":        true,
-		"truck":      true,
-		"bus":        true,
-		"motorcycle": true,
-		// "vehicle":              true,
-		// "vehicle_detected":     true,
-		// "authorized_vehicle":   true,
-		// "unauthorized_vehicle": true,
-	}
-	for _, sit := range event.Situations {
-		if majorEvents[string(sit)] {
-			activeSituations = append(activeSituations, string(sit))
-		}
-	}
-	if len(activeSituations) == 0 {
-		return nil // Discard silently
-	}
 	camUUID, err := uuid.Parse(event.CameraID)
 	if err != nil {
-		return nil // Drop if camera ID is not a valid UUID
+		return nil // Drop if camera ID is invalid
 	}
+	// ── LOOP OVER INDIVIDUAL DETECTIONS
+	for _, det := range event.Detections {
 
-	for _, situation := range activeSituations {
-		// Define our double keys (Active TTL Key + Shadow Metadata Key)
-		//Group Notifications by License Plate, not Track ID! ──
-		uniqueIdentifier := "situation"
-		if detectedPlate != "" {
-			uniqueIdentifier = detectedPlate
-		}
-		// Redis now tracks the session using the actual License Plate!
-		sessionKey := fmt.Sprintf("session:%s:%s:%s", event.CameraID, situation, uniqueIdentifier)
-		metaKey := fmt.Sprintf("session_meta:%s:%s:%s", event.CameraID, situation, uniqueIdentifier)
-
-		// Find the master bounding box matching this situation
-		var masterDet *models.Detection
-		if situation == "crowd" {
-			for i := range event.Detections {
-				if event.Detections[i].ClassName == "crowd" {
-					masterDet = &event.Detections[i]
-					break
-				}
-			}
-		} else if situation == "animal" {
-			animals := map[string]bool{
-				"bird": true, "cat": true, "dog": true, "horse": true, "sheep": true,
-				"cow": true, "elephant": true, "bear": true, "zebra": true, "giraffe": true,
-			}
-			for i := range event.Detections {
-				if animals[event.Detections[i].ClassName] {
-					masterDet = &event.Detections[i]
-					break
-				}
-			}
-		} else if situation == "vehicle" || situation == "car" || situation == "truck" || situation == "bus" || situation == "motorcycle" || situation == "bicycle" {
-			vehicles := map[string]bool{
-				"car": true, "truck": true, "bus": true, "motorcycle": true, "bicycle": true,
-			}
-			for i := range event.Detections {
-				if vehicles[event.Detections[i].ClassName] {
-					masterDet = &event.Detections[i]
-					break
-				}
-			}
-		} else if situation == "fire" {
-			for i := range event.Detections {
-				if event.Detections[i].ClassName == "fire" {
-					masterDet = &event.Detections[i]
-					break
-				}
-			}
-		} else if situation == "smoke" {
-			for i := range event.Detections {
-				if event.Detections[i].ClassName == "smoke" {
-					masterDet = &event.Detections[i]
-					break
-				}
-			}
-		} else if situation == "fight" {
-			for i := range event.Detections {
-				if event.Detections[i].ClassName == "fight" {
-					masterDet = &event.Detections[i]
-					break
-				}
-			}
-		} else if situation == "ppe-violation" {
-			ppe := map[string]bool{
-				"NO-Safety Vest": true, "NO-Mask": true, "NO-Hardhat": true,
-			}
-			for i := range event.Detections {
-				if ppe[event.Detections[i].ClassName] {
-					masterDet = &event.Detections[i]
-					break
-				}
-			}
+		isVehicle := det.ClassName == "car" || det.ClassName == "truck" || det.ClassName == "bus" || det.ClassName == "motorcycle"
+		if !isVehicle || det.TrackID == nil {
+			continue // Skip non-vehicles or objects without a tracker ID
 		}
 
-		if masterDet == nil {
-			continue // Skip if master bounding box is missing
+		// ── 1. ALPR LOGIC: Process License Plates & Gate Ledger
+		var plateStr string
+		var authStatus string = "unknown"
+		var vehicleSessionID uuid.UUID
+		if det.LicensePlate != nil && *det.LicensePlate != "" {
+			plateStr = *det.LicensePlate
+			vehicleSessionID, authStatus, _ = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, det.BBox)
 		}
 
-		// State Machine Transition: Check if session is already active in Redis
+		//  Remove ClassName from the Redis Key!
+		// If the AI flips from "car" to "bus", the key stays "track_12". No more duplicates!
+		uniqueIdentifier := fmt.Sprintf("track_%d", *det.TrackID)
+		// 4-part key: session:CAM1:car:track_12
+		sessionKey := fmt.Sprintf("session:%s:%s", event.CameraID, uniqueIdentifier)
+		metaKey := fmt.Sprintf("session_meta:%s:%s", event.CameraID, uniqueIdentifier)
+
+		// State Machine Transition
 		exists, _ := w.rdb.Exists(ctx, sessionKey).Result()
 		var state SessionState
 		var seqNum int
 
 		if exists == 0 {
 			// --- TRANSITION: START ---
-			slog.Info("🚨 AI INCIDENT DETECTED (START)", "camera", event.CameraID, "type", situation)
-
-			// REUSE POSTGRES ID IF IT EXISTS, OTHERWISE MAKE A NEW ONE
-			assignedID := dbSessionID
-			if assignedID == uuid.Nil {
-				assignedID = uuid.New()
-			}
+			slog.Info("🚨 AI INCIDENT DETECTED (START)", "camera", event.CameraID, "track", uniqueIdentifier)
 
 			state = SessionState{
-				SessionID:      assignedID,
+				// Always generate a fresh UUID for video clips so Postgres never crashes!
+				SessionID:      uuid.New(),
 				CameraID:       event.CameraID,
-				ClassName:      situation,
+				ClassName:      det.ClassName,
 				StartedAt:      event.Timestamp,
 				LastSeenAt:     event.Timestamp,
 				FrameCount:     1,
-				PeakConfidence: masterDet.Confidence,
+				PeakConfidence: det.Confidence,
 			}
 			seqNum = 1
 
@@ -348,13 +248,15 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			// Update state values
 			state.FrameCount++
 			state.LastSeenAt = event.Timestamp
-			if masterDet.Confidence > state.PeakConfidence {
-				state.PeakConfidence = masterDet.Confidence
+			if det.Confidence > state.PeakConfidence {
+				state.PeakConfidence = det.Confidence
 			}
+			// Update ClassName dynamically if the AI changed its mind from Car to Bus!
+			state.ClassName = det.ClassName
 			seqNum = state.FrameCount
 		}
 
-		// 5. Update Redis state with a 5-second Grace Window (cooldown)
+		// Update Redis timers (15 seconds for Gate Hysteresis)
 		stateJSON, _ := json.Marshal(state)
 		w.rdb.Set(ctx, metaKey, stateJSON, 1*time.Hour) // Shadow metadata lives for 1 hour
 		w.rdb.Set(ctx, sessionKey, "", 15*time.Second)  // Active indicator lives for 15 seconds
@@ -372,20 +274,26 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			slog.Error("Failed to decode base64 image from YOLO", "err", err)
 		}
 
+		// ── 4. DATABASE SYNC (CREATE OR UPDATE EVENT METADATA) ──
 		if state.FrameCount == w.minFrames {
-			slog.Info("🚨 INCIDENT VALIDATED (Threshold met)", "session", state.SessionID, "type", situation)
+			// slog.Info("🚨 INCIDENT VALIDATED (Threshold met)", "session", state.SessionID, "type", situation)
+
 			// Build Metadata JSON with license_plate
 			metadataMap := map[string]interface{}{}
-			if detectedPlate != "" {
-				metadataMap["license_plate"] = detectedPlate
-				metadataMap["auth_status"] = plateAuthStatus
+			if plateStr != "" {
+				metadataMap["license_plate"] = plateStr
+				metadataMap["auth_status"] = authStatus
+				if vehicleSessionID != uuid.Nil {
+					metadataMap["vehicle_session_id"] = vehicleSessionID.String() // CROSS-TABLE LINK!
+				}
 			}
 			metadataJSON, _ := json.Marshal(metadataMap)
+
 			dbSession := models.EventSession{
-				SessionID:      state.SessionID, // Set generated UUID
+				SessionID:      state.SessionID,
 				CameraID:       camUUID,
-				ClassName:      situation,
-				Severity:       classifySeverity(event.Situations),
+				ClassName:      state.ClassName,
+				Severity:       models.SeverityWarning,
 				Status:         "active",
 				StartedAt:      unixToTime(state.StartedAt),
 				PeakConfidence: state.PeakConfidence,
@@ -393,18 +301,17 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				Metadata:       metadataJSON,
 			}
 
-			// Write parent session row to PostgreSQL
+			// Insert Row
 			if err := w.eventRepo.CreateSession(ctx, &dbSession); err != nil {
-				var pgErr *pgconn.PgError
-				if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-					slog.Warn("dropping session: camera deleted from database", "camera", event.CameraID)
-					return nil // Ack and discard safely
-				}
-				return fmt.Errorf("create session DB: %w", err)
+				slog.Error("create session DB failed", "err", err)
 			}
+
+		} else if state.FrameCount > w.minFrames && plateStr != "" {
+			// If we found/improved the plate on Frame 10, UPDATE the existing row's metadata!
+			_ = w.eventRepo.UpdateSessionMetadata(ctx, state.SessionID, plateStr, authStatus, vehicleSessionID)
 		}
 
-		// 6. Write Child Frame data to the TimescaleDB Hypertable
+		// 5. Write Child Frame data to the TimescaleDB Hypertable
 		if state.FrameCount >= w.minFrames {
 			rawDets, _ := json.Marshal(event.Detections)
 			dbFrame := models.DetectionFrame{
@@ -412,23 +319,16 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				CameraID:      camUUID,
 				CapturedAt:    unixToTime(event.Timestamp),
 				SequenceNum:   seqNum,
-				BBoxX:         float64(masterDet.BBox.X),
-				BBoxY:         float64(masterDet.BBox.Y),
-				BBoxW:         float64(masterDet.BBox.W),
-				BBoxH:         float64(masterDet.BBox.H),
-				Confidence:    masterDet.Confidence,
+				BBoxX:         float64(det.BBox.X),
+				BBoxY:         float64(det.BBox.Y),
+				BBoxW:         float64(det.BBox.W),
+				BBoxH:         float64(det.BBox.H),
+				Confidence:    det.Confidence,
 				RawDetections: rawDets,
 			}
-			if err := w.eventRepo.CreateFrame(ctx, &dbFrame); err != nil {
-				errStr := err.Error()
-				if strings.Contains(errStr, "23503") || strings.Contains(errStr, "foreign key") {
-					slog.Debug("dropping in-flight frame: camera was deleted mid-session", "session", state.SessionID)
-				} else {
-					slog.Error("failed to write frame to TimescaleDB", "session", state.SessionID, "err", err)
-				}
-			}
+			_ = w.eventRepo.CreateFrame(ctx, &dbFrame)
 		}
+		// }
 	}
-
 	return nil
 }

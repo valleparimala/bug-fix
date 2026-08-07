@@ -2,7 +2,7 @@ package repository
 
 import (
 	"context"
-	// "encoding/json"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -258,16 +258,45 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, plate string, vehic
 			UPDATE vehicle_sessions 
 			SET plate_number = $1, updated_at = NOW() 
 			WHERE id = $2`,
-			bestPlate, sessionID)
+			bestPlate, vehicleType, sessionID)
 	} else {
-		// INSERT 1 new row for a new vehicle arrival
-		_, _ = r.db.Exec(ctx, `
+		err = r.db.QueryRow(ctx, `
 			INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, updated_at) 
-			VALUES ($1, $2, 'authorized', $3, NOW(), 'OPEN', NOW())`,
-			vehicleType, plate, cameraID)
+			VALUES ($1, $2, 'authorized', $3, NOW(), 'OPEN', NOW())
+			RETURNING id`,
+			vehicleType, plate, cameraID).Scan(&sessionID)
+
+		if err != nil {
+			return uuid.Nil, "unauthorized", err
+		}
 	}
 
 	return sessionID, "authorized", nil
+}
+
+// UpdateSessionMetadata safely updates the JSONB metadata column for late plate reads
+func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UUID, plate string, authStatus string, vehicleSessionID uuid.UUID) error {
+	metadataMap := map[string]interface{}{
+		"license_plate": plate,
+		"auth_status":   authStatus,
+	}
+
+	if vehicleSessionID != uuid.Nil {
+		metadataMap["vehicle_session_id"] = vehicleSessionID.String()
+	}
+
+	metadataJSON, err := json.Marshal(metadataMap)
+	if err != nil {
+		return err
+	}
+
+	_, err = r.db.Exec(ctx, `
+		UPDATE event_sessions 
+		SET metadata = $1
+		WHERE session_id = $2`,
+		metadataJSON, sessionID)
+
+	return err
 }
 
 // // levenshtein calculates the edit distance between two strings (Flicker Issue Fuzzy Match)

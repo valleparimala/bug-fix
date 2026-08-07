@@ -36,7 +36,7 @@ print("GPU context warmed up and ready!")
 
 # Temporal Vote Smoothing Cache for License Plates
 plate_history_cache = {}
-
+class_history_cache = {}
 def get_category(class_name):
     # Preserves exact vehicle sub-types!
     vehicle_types = {'car', 'truck', 'bus', 'motorcycle', 'bicycle'}
@@ -185,33 +185,54 @@ def callback(ch, method, properties, body):
             conf=CONF_BASE,
             classes=[1, 2, 3, 5, 7],  # Vehicle sub-types
             device=DEVICE,
-            tracker="botsort.yaml",
+            tracker="custom_tracker.yaml", #MEMORY UPGRADE!
+            agnostic_nms=True, 
+            iou=0.4,
             verbose=False
         )[0]
 
         if results_base.boxes is not None:
             for box in results_base.boxes:
-                class_name = model_base.names[int(box.cls[0])]
-                category = get_category(class_name)
-                if not category:
+                raw_class_name = model_base.names[int(box.cls[0])]
+                raw_category = get_category(raw_class_name)
+                if not raw_category:
                     continue
 
                 track_id = int(box.id[0]) if box.id is not None else None
+                category = raw_category 
+                plate_string = None
+
                 x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
                 pct_x, pct_y, pct_w, pct_h = to_percentage(img_h, img_w, x1, y1, x2, y2)
 
-                # ── FAST-ALPR LOGIC ──
-                plate_string = None
+                # ── TRACKING, SMOOTHING & ALPR COMBINED ──
                 if track_id is not None:
                     unique_id = f"{camera_id}_{track_id}"
-                    
-                    #Only run heavy OCR if the car is close enough (>10% width)!
-                    if pct_w >= 10 and pct_h >= 10:
-                      raw_read = process_license_plate(img, (x1, y1, x2, y2), track_id)
-                      if raw_read:
-                        plate_string = get_smoothed_plate(camera_id,track_id, raw_read)
 
-                          # Prevent UI flicker: Once a plate is confirmed, keep it!
+                    # MEMORY LEAK PREVENTION (Garbage Collection)
+                    if len(class_history_cache) > 1000:
+                        class_history_cache.clear() # Reset if it gets insanely large
+
+                    # CLASS SMOOTHING / VOTING
+                    if unique_id not in class_history_cache:
+                        class_history_cache[unique_id] = []
+                        
+                    # Keep a rolling memory of the last 15 frames
+                    class_history_cache[unique_id].append(raw_category)
+                    if len(class_history_cache[unique_id]) > 15:
+                        class_history_cache[unique_id].pop(0)
+                    
+                    # The final category is whichever vehicle type won the most "votes"
+                    category = max(set(class_history_cache[unique_id]), key=class_history_cache[unique_id].count)
+                    
+                    # FAST-ALPR LOGIC
+                    # Only run heavy OCR if the car is close enough 
+                    if pct_w >= 10 and pct_h >= 10:
+                        raw_read = process_license_plate(img, (x1, y1, x2, y2), track_id)
+                        if raw_read:
+                            plate_string = get_smoothed_plate(camera_id, track_id, raw_read)
+
+                    # Prevent UI flicker: Once a plate is confirmed, lock it in!
                     if not plate_string and unique_id in plate_history_cache:
                         cache = plate_history_cache[unique_id]
                         if len(cache['buffer']) >= 3:
