@@ -1,4 +1,5 @@
 # Python
+*venv*
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -8,6 +9,9 @@ __pycache__/
 htmlcov/
 .venv/
 venv/
+venv_clean/
+**/venv/
+**/venv_clean/
 
 # Node
 node_modules/
@@ -31,8 +35,6 @@ artifacts/
 *.mp4
 *.avi
 *.mkv
-*.onnx
-*.engine
 
 # OS and editors
 .DS_Store
@@ -40,5 +42,13 @@ Thumbs.db
 .idea/
 .vscode/
 
-# AI Models
+# ── MLOps: AI Models & Weights ──
 *.pt
+*.onnx
+*.engine
+*.pdiparams
+*.pdmodel
+*.pdopt
+
+# Keep the weights folder structure intact in git, even if empty
+!internal/inference/weights/**/.gitkeep
