@@ -146,6 +146,8 @@ services:
     build:
       context: ../..
       dockerfile: frontend/dashboard/Dockerfile
+    environment:
+      - Backend_Url=${Backend_Url}    
     ports:
       - "5173:80"
     depends_on:

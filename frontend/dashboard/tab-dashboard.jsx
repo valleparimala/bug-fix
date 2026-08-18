@@ -2,7 +2,7 @@
    Sentinel-AI — Security Operations Dashboard v2
    100% Real Data & Instant Vertical Live Equalizer Bars ONLY
    ============================================================ */
-
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
 (() => {
   const {
     useState, useEffect, useMemo, useRef,
@@ -67,7 +67,7 @@
   async function fetchStats(){
     const now = Date.now();
     if(_cache.data && now - _cache.ts < CACHE_TTL) return _cache.data;
-    const res = await fetch('http://localhost:8000/api/events/stats/total_count');
+    const res = await fetch(`${API_URL}/api/events/stats/total_count`);
     if(!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
     _cache.data = json; _cache.ts = now;

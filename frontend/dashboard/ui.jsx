@@ -2,6 +2,7 @@
    Sentinel-AI — shared UI kit
    ============================================================ */
 const { useState, useEffect, useRef, useMemo } = React;
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
 
 /* ---------- icons ---------- */
 const ICON_PATHS = {
@@ -385,7 +386,7 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
           ) : (!streamError ? (
             /* Priority 2: Real-time Live Stream from Go API */
             <img 
-              src={`http://localhost:8000/api/cameras/${cam.id}/stream`}
+              src={`${API_URL}/api/cameras/${cam.id}/stream`}
               alt={cam.name}
               onError={() => setStreamError(true)}
               style={{ width:'100%', height:'100%', objectFit:'cover' }}
@@ -423,7 +424,7 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
               e.stopPropagation(); // Prevent opening the spotlight view
               if (confirm(`Are you sure you want to permanently delete camera "${cam.name}"?`)) {
                 setIsDeleting(true);
-                fetch(`http://localhost:8000/api/cameras/${cam.id}`, { method: 'DELETE' })
+                fetch(`${API_URL}/api/cameras/${cam.id}`, { method: 'DELETE' })
                 .then(() => {
                   if (window.loadDBCameras) {
                     window.loadDBCameras(); } // Refresh grid instantly

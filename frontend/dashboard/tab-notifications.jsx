@@ -1,7 +1,7 @@
 /* ============================================================
    Tab 4 — Notifications (Clean Integrated Version)
    ============================================================ */
-
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
 const TIME_BUCKETS = [
   { value:'all',   label:'All day',    test:()=>true },
   { value:'night', label:'Night',      test:h=>h<6 },
@@ -63,7 +63,7 @@ function NotifDetail({ n, onClose, onAck }){
 
   React.useEffect(() => {
     setLoading(true);
-    fetch(`http://localhost:8000/api/events/${n.id}/clip`)
+    fetch(`${API_URL}/api/events/${n.id}/clip`)
       .then(res => {
         if (!res.ok) throw new Error();
         return res.json();

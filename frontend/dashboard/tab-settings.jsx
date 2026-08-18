@@ -1,5 +1,6 @@
 const { useState, useEffect } = React;
- 
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
+
 const CATEGORY_DEFS = window.INCIDENT_TYPES.filter(pair => pair.key != 'person')
 
 const SETTINGS_MENU = [
@@ -60,7 +61,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
   const [isSavingSys, setIsSavingSys] = useState(false);
 
   useEffect(() => {
-    fetch('http://localhost:8000/api/settings')
+    fetch(`${API_URL}/api/settings`)
       .then(res => res.json())
       .then(data => { if(data) {
         setSysSettings(data);
@@ -72,7 +73,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
 
   const handleSaveSys = async () => {
     setIsSavingSys(true);
-    const res = await fetch('http://localhost:8000/api/settings', {
+    const res = await fetch(`${API_URL}/api/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sysSettings)
@@ -110,7 +111,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
     setIsConnecting(true);
 
     try {
-      const response = await fetch('http://localhost:8000/api/cameras/discover', {
+      const response = await fetch(`${API_URL}/api/cameras/discover`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
