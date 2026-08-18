@@ -179,8 +179,8 @@ function App(){
   // --- FIX: BOUNDING BOXES & WEBSOCKET ---
   React.useEffect(() => {
     if (!window.REAL_TIME_BOXES) window.REAL_TIME_BOXES = {};
-    const socket = new WebSocket('ws://localhost:8000/ws/events');
-
+    const wsUrl = API_URL.replace(/^http/, 'ws');
+    const socket = new WebSocket(`${wsUrl}/ws/events`);
     socket.onopen = () => {
       console.log("🟢 WebSocket Connected successfully to Sentinel API!");
     };
