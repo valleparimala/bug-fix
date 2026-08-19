@@ -97,7 +97,7 @@ cp .env.example .env
 cd internal/inference
 ```
 
-Download and place model files from **Github Releases** here. Base model `yolo11n.pt` file will be downloaded by ultralytics package.
+Download and place model files from **Github Releases** here. Base model  file will be downloaded by paddle paddle package.
 
 Create a virtual environment on the host machine and install the dependencies needed for camera tracking and deep learning.
 
@@ -109,10 +109,24 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 # Install required deep learning and system packages
 pip install -r requirements.txt
 ```
+### 2. Install Manual GPU Binaries (CUDA 12)
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+python -m pip install paddlepaddle-gpu==2.6.0.post120 -f https://www.paddlepaddle.org.cn/whl/linux/mkl/avx/stable.html
+pip install nvidia-cudnn-cu12 nvidia-cublas-cu12
+
+## ▶️ How to Run the Inference Script
+
+Before running your Python script on Linux, you **must** map the NVIDIA libraries so the system can find them. 
+
+Run these two lines in your terminal before executing your code:
+
+```bash
+# 1. Map the CUDA/cuDNN libraries
+export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$VIRTUAL_ENV/lib/python3.12/site-packages/nvidia/cudnn/lib:$VIRTUAL_ENV/lib/python3.12/site-packages/nvidia/cublas/lib
 
 Run the Python worker directly inside a terminal window:
 ```bash
-python demo_yolo.py
+python demo_paddle.py
 ```
 *Note: This worker will bind to the RabbitMQ exchanges configured in the local infrastructure to consume downsampled JPEGs, execute model inference, and output events.*
 

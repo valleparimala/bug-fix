@@ -1,15 +1,7 @@
-# --- Core Application ---
-ultralytics
-paddleocr
-paddlepaddle-gpu
+# --- Core Packages ---
+paddleocr==2.8.1
 pika==1.4.2
-
 # --- Vision Utilities ---
 opencv-python-headless>=4.8.0
-supervision
-
-# --- Strict Dependency Fixes ---
+supervision==0.22.0
 numpy<2.0.0
-
-# DO NOT ADD cuda-toolkit, torch, or torchvision here.
-# Edge devices must use native system installations for those.
