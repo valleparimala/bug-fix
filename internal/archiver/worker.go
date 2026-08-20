@@ -119,12 +119,12 @@ func (w *Worker) listenForExpirations(ctx context.Context) {
 			// Compile the MP4 Video Clip via FFmpeg ───
 			sessionDir := fmt.Sprintf("/tmp/sessions/%s", state.SessionID.String())
 
-			if state.FrameCount < w.minFrames {
-				slog.Debug("discarding flicker session", "session", state.SessionID, "frames", state.FrameCount)
-				_ = os.RemoveAll(sessionDir)
-				w.rdb.Del(ctx, metaKey)
-				continue // Exit here, do not hit Postgres or RabbitMQ
-			}
+			// if state.FrameCount < w.minFrames {
+			// 	slog.Debug("discarding flicker session", "session", state.SessionID, "frames", state.FrameCount)
+			// 	_ = os.RemoveAll(sessionDir)
+			// 	w.rdb.Del(ctx, metaKey)
+			// 	continue // Exit here, do not hit Postgres or RabbitMQ
+			// }
 
 			// Calculate the expired session's severity
 			severity := classifySeverity([]models.SituationLabel{models.SituationLabel(state.ClassName)})
@@ -138,7 +138,7 @@ func (w *Worker) listenForExpirations(ctx context.Context) {
 			var clipKeyPtr *string
 
 			files, _ := os.ReadDir(sessionDir)
-			if shouldArchiveClip && state.FrameCount >= w.minFrames && len(files) > 0 {
+			if shouldArchiveClip && state.FrameCount >= 1 && len(files) > 0 {
 				// Command: ffmpeg -y -framerate 5 -i /tmp/sessions/ID/%04d.jpg -c:v libx264 -pix_fmt yuv420p /tmp/sessions/ID/clip.mp4
 				cmd := exec.CommandContext(ctx, "ffmpeg", "-y", "-framerate", "5", "-i", inputPattern, "-c:v", "libx264", "-pix_fmt", "yuv420p", localClipPath)
 				if output, err := cmd.CombinedOutput(); err != nil {
@@ -189,6 +189,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 	if err != nil {
 		return nil // Drop if camera ID is invalid
 	}
+	// _ = w.eventRepo.EnsureCameraExists(ctx, camUUID)
 	// ── LOOP OVER INDIVIDUAL DETECTIONS
 	for _, det := range event.Detections {
 
@@ -275,7 +276,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		}
 
 		// ── 4. DATABASE SYNC (CREATE OR UPDATE EVENT METADATA) ──
-		if state.FrameCount == w.minFrames {
+		if state.FrameCount == 1 {
 			// slog.Info("🚨 INCIDENT VALIDATED (Threshold met)", "session", state.SessionID, "type", situation)
 
 			// Build Metadata JSON with license_plate
@@ -306,13 +307,13 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				slog.Error("create session DB failed", "err", err)
 			}
 
-		} else if state.FrameCount > w.minFrames && plateStr != "" {
+		} else if state.FrameCount > 1 && plateStr != "" {
 			// If we found/improved the plate on Frame 10, UPDATE the existing row's metadata!
 			_ = w.eventRepo.UpdateSessionMetadata(ctx, state.SessionID, plateStr, authStatus, vehicleSessionID)
 		}
 
 		// 5. Write Child Frame data to the TimescaleDB Hypertable
-		if state.FrameCount >= w.minFrames {
+		if state.FrameCount >= 1 {
 			rawDets, _ := json.Marshal(event.Detections)
 			dbFrame := models.DetectionFrame{
 				SessionID:     state.SessionID,

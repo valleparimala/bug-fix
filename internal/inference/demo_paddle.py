@@ -104,12 +104,14 @@ print("[!] Initializing Stage 3 PaddleOCR (Recognition-Only CRNN)...")
 ocr_engine = PaddleOCR(use_angle_cls=False, lang="en", det=False, rec=True, show_log=False)
 
 print("[!] Initializing Standalone ByteTrack Tracker...")
-byte_tracker = sv.ByteTrack(track_activation_threshold=CONF_VEHICLE, lost_track_buffer=90, minimum_matching_threshold=0.4, frame_rate=30)
+# byte_tracker = sv.ByteTrack(track_activation_threshold=CONF_VEHICLE, lost_track_buffer=90, minimum_matching_threshold=0.4, frame_rate=30)
+camera_trackers = {}
 print("🟢 All Native Paddle Engine Nodes Active!")
 
 # ── 4. VOTING & SMOOTHING CACHES ──
 plate_history_cache = {}
 class_history_cache = {}
+published_events_cache = {} # Tracks what we have already sent to RabbitMQ
 
 # COCO Class mapping for PaddleDetection models
 COCO_CLASSES = {1: 'bicycle', 2: 'car', 3: 'motorcycle', 5: 'bus', 7: 'truck'}
@@ -192,12 +194,9 @@ def process_cascaded_alpr(img, vehicle_bbox, camera_id, track_id):
         ocr_result = ocr_engine.ocr(plate_crop, det=False, rec=True, cls=False)
     
         if ocr_result:
-         data = ocr_result
-        
-        # Dynamically unwrap nested lists/tuples 
-        # (Converts [[[('TEXT', 0.99)]]] down to ('TEXT', 0.99))
-        while isinstance(data, (list, tuple)) and len(data) == 1:
-            data = data[0]
+            data = ocr_result
+            while isinstance(data, (list, tuple)) and len(data) == 1:
+                data = data[0]
             
         # Ensure we reached the actual text and confidence pair
         if isinstance(data, (list, tuple)) and len(data) == 2:
@@ -252,6 +251,11 @@ def callback(ch, method, properties, body):
         dead_plates = [k for k, v in plate_history_cache.items() if current_time - v.get('last_seen', current_time) > 5.0]
         for k in dead_plates:
             del plate_history_cache[k]
+  
+        dead_states = [k for k, v in published_events_cache.items() if current_time - v.get('last_seen', current_time) > 5.0]
+        for k in dead_states: 
+            del published_events_cache[k]
+
 
         if raw_boxes:
             # Filter to COCO Vehicle IDs (1, 2, 3, 5, 7) before tracking
@@ -265,17 +269,54 @@ def callback(ch, method, properties, body):
                     class_id=np.array([b[5] for b in filtered_boxes])
                 )
                 
-                # Apply Tracking
-                tracked_detections = byte_tracker.update_with_detections(sv_detections)
+                # 1. NMS Filter to Suppress Overlapping Boxes 
+                sv_detections = sv_detections.with_nms(threshold=0.5)
+
+                # 2. Bounding Box Size Gate (Drops tiny background noise)
+                valid_indices = []
+                for idx in range(len(sv_detections.xyxy)):
+                    x1_box, y1_box, x2_box, y2_box = sv_detections.xyxy[idx]
+                    if (x2_box - x1_box) >= 40 and (y2_box - y1_box) >= 40:
+                        valid_indices.append(idx)
+                
+                if valid_indices:
+                    sv_detections = sv_detections[valid_indices]
+                else:
+                    # If all boxes were noise, skip tracking for this frame
+                    ch.basic_ack(delivery_tag=method.delivery_tag)
+                    return
+                
+                # 3. Apply Tracking to Cleaned Boxes
+                # If this camera doesn't have a tracker yet, create one
+                if camera_id not in camera_trackers:
+                    camera_trackers[camera_id] = sv.ByteTrack(
+                        track_activation_threshold=CONF_VEHICLE, 
+                        lost_track_buffer=90, 
+                        minimum_matching_threshold=0.4, 
+                        frame_rate=30
+                    )
+                
+                # Fetch the specific tracker for this video stream and update it
+                tracker = camera_trackers[camera_id]
+                tracked_detections = tracker.update_with_detections(sv_detections)
 
                 for i in range(len(tracked_detections.xyxy)):
                     x1, y1, x2, y2 = map(int, tracked_detections.xyxy[i])
                     conf = float(tracked_detections.confidence[i])
                     cls_id = int(tracked_detections.class_id[i])
-                    track_id = int(tracked_detections.tracker_id[i])
-                    
+                    tid_raw = tracked_detections.tracker_id[i]
+                    track_id = int(tid_raw) if tid_raw is not None else None
+
+                    if track_id is None:
+                        continue  
+
                     raw_category = get_category(cls_id)
                     pct_x, pct_y, pct_w, pct_h = to_percentage(img_h, img_w, x1, y1, x2, y2)
+
+                    #  If the center of the box is on the far right (> 75% of screen width)
+                    if pct_x > 75:
+                        # Handle the case where the object is on the far right
+                       continue
 
                     # Class Voting Logic
                     category = raw_category
@@ -309,19 +350,73 @@ def callback(ch, method, properties, body):
                     detections.append(det_obj)
                     situations.add(category)
 
+        #  DEBOUNCED EVENT PUBLISHING GATE 
         if detections:
-            event = {
-                "event_id": str(uuid.uuid4()),
-                "camera_id": camera_id,
-                "timestamp": timestamp,
-                "detections": detections,
-                "situations": list(situations),
-                "is_alert": True,
-                "frame_data": msg["frame_data"],
-                "frame_path": ""
-            }
-            ch.basic_publish(exchange=EXCHANGE, routing_key=PUBLISH_KEY, body=json.dumps(event))
+            should_publish = False
+            
+            # Loop through ALL vehicles in the frame to check their states
+            for det in detections:
+                tid = det.get("track_id", "unknown")
+                if tid == "unknown":
+                    continue
+                    
+                has_plate = "license_plate" in det
+                cache_key = f"{camera_id}_{tid}"
+                
+                if cache_key not in published_events_cache:
+                    published_events_cache[cache_key] = {
+                        'first_seen': current_time, 
+                        'published_initial': False, 
+                        'has_plate': False,
+                        'last_published': 0.0,
+                        'last_seen': current_time
+                    }
+                    
+                metadata = published_events_cache[cache_key]
+                metadata['last_seen'] = current_time # Keep alive for GC
+                time_alive = current_time - metadata['first_seen']
 
+                # 1.5-Second Grace Period Gate
+                if time_alive >= 1.5:
+                    # Case A: Grace period ended, publish initial state
+                    if not metadata['published_initial']:
+                        metadata['published_initial'] = True
+                        metadata['has_plate'] = has_plate
+                        metadata['last_published'] = current_time
+                        should_publish = True
+                        print(f"[NEW TRACK] {tid} matured past 1.5s. Triggering Publish.", flush=True)
+                        
+                    # Case B: Plate newly discovered!
+                    elif has_plate and not metadata['has_plate']:
+                        metadata['has_plate'] = True
+                        metadata['last_published'] = current_time
+                        should_publish = True
+                        print(f"[PLATE FOUND] {tid} got a plate. Triggering Publish.", flush=True)
+                        
+                    # Case C: Heartbeat every 3 seconds to keep UI alive
+                    elif current_time - metadata['last_published'] > 3.0:
+                        metadata['last_published'] = current_time
+                        should_publish = True
+                        print(f"[HEARTBEAT] {tid} keeping UI alive.", flush=True)
+
+            # If ANY vehicle triggered a condition, send the whole frame payload
+            if should_publish:
+                # the root event_id is just a Message Envelope ID. 
+                # The Go backend uses the inner `track_id` for actual DB UPSERTs.
+                message_envelope_id = str(uuid.uuid4())
+
+                event = {
+                    "event_id": message_envelope_id,
+                    "camera_id": camera_id,
+                    "timestamp": timestamp,
+                    "detections": detections,  # Array containing all cars, tracks, and plates
+                    "situations": list(situations),
+                    "is_alert": True,
+                    "frame_data": msg["frame_data"],
+                    "frame_path": ""
+                }
+                
+                ch.basic_publish(exchange=EXCHANGE, routing_key=PUBLISH_KEY, body=json.dumps(event))
     except Exception as e:
         print(f"Error processing frame: {e}")
 

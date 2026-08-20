@@ -254,11 +254,14 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, plate string, vehic
 		if len(plate) > len(existingPlate) {
 			bestPlate = plate
 		}
-		_, _ = r.db.Exec(ctx, `
-			UPDATE vehicle_sessions 
-			SET plate_number = $1, updated_at = NOW() 
-			WHERE id = $2`,
+		_, err = r.db.Exec(ctx, `
+            UPDATE vehicle_sessions 
+            SET plate_number = $1, vehicle_type = $2, updated_at = NOW() 
+            WHERE id = $3`,
 			bestPlate, vehicleType, sessionID)
+		if err != nil {
+			return uuid.Nil, "authorized", err
+		}
 	} else {
 		err = r.db.QueryRow(ctx, `
 			INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, updated_at) 
