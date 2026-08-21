@@ -4,49 +4,138 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Sentinel-AI · Control Room</title>
+<script>
+  (function () {
+    const savedTheme = localStorage.getItem('sentinel_theme');
+    const theme = savedTheme === 'dark' ? 'dark' : 'light';
+
+    document.documentElement.setAttribute('data-theme', theme);
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Saira:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<!-- <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Saira:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" /> -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
 <style>
-  :root{
-    /* base surfaces */
-    --bg-0:#05080f;
-    --bg-1:#070b14;
-    --bg-2:#0b1120;
-    --panel:#0e1626;
-    --panel-2:#111c30;
-    --panel-3:#16233b;
-    --hover:#1a2942;
-    /* lines */
-    --line:#1d2b45;
-    --line-soft:rgba(120,150,200,.10);
-    --line-strong:#2a3d5e;
-    /* text */
-    --tx:#e6edfb;
-    --tx-2:#9fb0d0;
-    --tx-3:#6b7d9e;
-    --tx-4:#46566f;
-    /* accent (electric blue) */
-    --ac:#3b82f6;
-    --ac-2:#60a5fa;
-    --ac-3:#1d4ed8;
-    --ac-glow:rgba(59,130,246,.35);
-    --live:#38bdf8;
-    /* incident palette */
-    --ppe:#f5a524;     /* helmet / PPE */
-    --fire:#ef4444;    /* fire & smoke */
-    --fall:#a855f7;    /* fallen / sleeping */
-    --fight:#ec4899;   /* fighting / aggression */
-    --ok:#34d399;
+  /* ============================================================
+   LIGHT THEME
+   ============================================================ */
 
-    --radius:10px;
-    --radius-sm:7px;
-    --shadow:0 8px 30px rgba(0,0,0,.45);
+:root,
+[data-theme="light"] {
 
-    --font-display:'Chakra Petch',sans-serif;
-    --font-ui:'Saira',sans-serif;
-    --font-mono:'JetBrains Mono',monospace;
-  }
+  /* Base surfaces */
+  --bg-0:#f5f6f7;
+  --bg-1:#ffffff;
+  --bg-2:#f1f3f5;
+
+  --panel:#ffffff;
+  --panel-2:#f7f8f9;
+  --panel-3:#eef1f4;
+  --hover:#f0f3f6;
+
+  /* Borders */
+  --line:#e0e4e8;
+  --line-soft:#edf0f2;
+  --line-strong:#cfd5db;
+
+  /* Text */
+  --tx:#1d2329;
+  --tx-2:#4e5964;
+  --tx-3:#74808b;
+  --tx-4:#9aa3ac;
+
+  /* Accent */
+  --ac:#315f91;
+  --ac-2:#4f7398;
+  --ac-3:#284e78;
+  --ac-glow:rgba(49,95,145,.08);
+
+  --live:#3478a8;
+
+  /* Semantic colors */
+  --ppe:#a87934;
+  --fire:#b25353;
+  --fall:#796a93;
+  --fight:#a05f73;
+  --ok:#438563;
+
+  /* Scrollbar */
+  --scroll-thumb:#c9cfd5;
+  --scroll-thumb-hover:#adb5bd;
+
+  /* Common */
+  --radius:10px;
+  --radius-sm:7px;
+
+  --shadow:0 8px 30px rgba(18,24,30,.10);
+  --shadow-md:0 10px 30px rgba(18,24,30,.12);
+
+  /* Fonts */
+  --font-display:'Inter',sans-serif;
+  --font-ui:'Inter',sans-serif;
+  --font-mono:'JetBrains Mono',monospace;
+}
+
+
+/* ============================================================
+   DARK THEME
+   ============================================================ */
+
+[data-theme="dark"] {
+
+  /* Base surfaces */
+  --bg-0:#111417;
+  --bg-1:#15191d;
+  --bg-2:#1a1f24;
+
+  --panel:#171b20;
+  --panel-2:#1d2228;
+  --panel-3:#232a31;
+  --hover:#252c33;
+
+  /* Borders */
+  --line:#2d343b;
+  --line-soft:#252c32;
+  --line-strong:#3b444d;
+
+  /* Text */
+  --tx:#edf1f4;
+  --tx-2:#c1c9d0;
+  --tx-3:#919ca6;
+  --tx-4:#68737d;
+
+  /* Muted blue accent */
+  --ac:#6d8fb2;
+  --ac-2:#819db9;
+  --ac-3:#587795;
+  --ac-glow:rgba(109,143,178,.10);
+
+  --live:#6f98b2;
+
+  /* Semantic colors */
+  --ppe:#b18a50;
+  --fire:#bd7070;
+  --fall:#9183a8;
+  --fight:#aa7484;
+  --ok:#65997b;
+
+  /* Scrollbar */
+  --scroll-thumb:#414a53;
+  --scroll-thumb-hover:#535e68;
+
+  /* Common */
+  --radius:10px;
+  --radius-sm:7px;
+
+  --shadow:0 8px 30px rgba(0,0,0,.24);
+  --shadow-md:0 10px 32px rgba(0,0,0,.28);
+
+  /* Fonts */
+  --font-display:'Inter',sans-serif;
+  --font-ui:'Inter',sans-serif;
+  --font-mono:'JetBrains Mono',monospace;
+}
 
   *{box-sizing:border-box;}
   html,body{margin:0;height:100%;}
@@ -57,12 +146,15 @@
     font-size:14px;
     -webkit-font-smoothing:antialiased;
     overflow:hidden;
+    transition:background-color .18s ease, color .18s ease;
   }
   #root{height:100vh;}
   ::-webkit-scrollbar{width:9px;height:9px;}
   ::-webkit-scrollbar-track{background:transparent;}
-  ::-webkit-scrollbar-thumb{background:#22324e;border-radius:6px;border:2px solid transparent;background-clip:padding-box;}
-  ::-webkit-scrollbar-thumb:hover{background:#33486c;}
+  /* ::-webkit-scrollbar-thumb{background:#22324e;border-radius:6px;border:2px solid transparent;background-clip:padding-box;}
+  ::-webkit-scrollbar-thumb:hover{background:#33486c;} */
+  ::-webkit-scrollbar-thumb{background:var(--scroll-thumb);border-radius:6px; border:2px solid transparent;background-clip:padding-box;}
+  ::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover)d;}
 
   button{font-family:inherit;color:inherit;cursor:pointer;border:none;background:none;}
   .mono{font-family:var(--font-mono);}
@@ -70,10 +162,12 @@
 
   /* faint technical grid backdrop */
   .grid-bg{
-    background-image:
+     background:var(--bg-0);
+    /* background-image:
       linear-gradient(rgba(59,130,246,.05) 1px,transparent 1px),
       linear-gradient(90deg,rgba(59,130,246,.05) 1px,transparent 1px);
-    background-size:34px 34px;
+    background-size:34px 34px; */
+    
   }
 
   @keyframes pulse-dot{0%,100%{opacity:1;}50%{opacity:.25;}}
@@ -106,6 +200,7 @@
   <script type="text/babel" src="tab-live.jsx"></script>
   <script type="text/babel" src="tab-sentinel.jsx"></script>
   <script type="text/babel" src="tab-dashboard.jsx"></script>
+  <script type="text/babel" src="tab-vehicle.jsx"></script>
   <script type="text/babel" src="tab-notifications.jsx"></script>
   <script type="text/babel" src="tab-settings.jsx"></script>
   <script type="text/babel" src="app.jsx"></script>
