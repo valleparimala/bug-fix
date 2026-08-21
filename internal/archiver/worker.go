@@ -202,9 +202,17 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		var plateStr string
 		var authStatus string = "unknown"
 		var vehicleSessionID uuid.UUID
+		var gateRole string
+		eventTimestamp := unixToTime(event.Timestamp)
 		if det.LicensePlate != nil && *det.LicensePlate != "" {
 			plateStr = *det.LicensePlate
-			vehicleSessionID, authStatus, _ = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, det.BBox)
+			var err error
+			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp)
+			if err != nil {
+				slog.Error("DB Error processing plate", "plate", plateStr, "err", err)
+			} else {
+				authStatus = "authorized"
+			}
 		}
 
 		//  Remove ClassName from the Redis Key!
@@ -284,6 +292,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			if plateStr != "" {
 				metadataMap["license_plate"] = plateStr
 				metadataMap["auth_status"] = authStatus
+				metadataMap["gate_role"] = gateRole
 				if vehicleSessionID != uuid.Nil {
 					metadataMap["vehicle_session_id"] = vehicleSessionID.String() // CROSS-TABLE LINK!
 				}
@@ -296,7 +305,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				ClassName:      state.ClassName,
 				Severity:       models.SeverityWarning,
 				Status:         "active",
-				StartedAt:      unixToTime(state.StartedAt),
+				StartedAt:      eventTimestamp,
 				PeakConfidence: state.PeakConfidence,
 				FrameCount:     state.FrameCount,
 				Metadata:       metadataJSON,

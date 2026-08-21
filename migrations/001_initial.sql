@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS cameras (
     status     TEXT        NOT NULL DEFAULT 'inactive'
                            CHECK (status IN ('active','inactive','error')),
     fps_target INT         NOT NULL DEFAULT 5,
+    gate_role VARCHAR(20) DEFAULT 'none',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

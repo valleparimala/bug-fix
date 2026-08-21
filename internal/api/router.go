@@ -35,7 +35,7 @@ func NewRouter(
 	jwtSecret string,
 ) http.Handler {
 	r := chi.NewRouter()
-	r.Use(corsMiddleware) 
+	r.Use(corsMiddleware)
 
 	r.Group(func(ws chi.Router) {
 		// ws.Use(corsMiddleware)
@@ -65,6 +65,7 @@ func NewRouter(
 			cr.Post("/upload", cameraH.Upload)
 			cr.Post("/discover", cameraH.DiscoverNVR)
 			cr.Get("/{id}", cameraH.Get)
+			cr.Put("/{id}", cameraH.Update)
 			cr.Delete("/{id}", cameraH.Delete)
 		})
 

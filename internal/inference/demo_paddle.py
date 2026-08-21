@@ -314,7 +314,7 @@ def callback(ch, method, properties, body):
                     pct_x, pct_y, pct_w, pct_h = to_percentage(img_h, img_w, x1, y1, x2, y2)
 
                     #  If the center of the box is on the far right (> 75% of screen width)
-                    if pct_x > 75:
+                    if pct_x > 70:
                         # Handle the case where the object is on the far right
                        continue
 
@@ -401,15 +401,13 @@ def callback(ch, method, properties, body):
 
             # If ANY vehicle triggered a condition, send the whole frame payload
             if should_publish:
-                # the root event_id is just a Message Envelope ID. 
-                # The Go backend uses the inner `track_id` for actual DB UPSERTs.
                 message_envelope_id = str(uuid.uuid4())
 
                 event = {
                     "event_id": message_envelope_id,
                     "camera_id": camera_id,
                     "timestamp": timestamp,
-                    "detections": detections,  # Array containing all cars, tracks, and plates
+                    "detections": detections,  
                     "situations": list(situations),
                     "is_alert": True,
                     "frame_data": msg["frame_data"],

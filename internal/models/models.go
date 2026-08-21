@@ -96,6 +96,7 @@ type Camera struct {
 	Location  string    `json:"location" db:"location"`
 	Status    string    `json:"status" db:"status"`
 	FPSTarget int       `json:"fps_target" db:"fps_target"`
+	GateRole  string    `json:"gate_role" db:"gate_role"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt time.Time `json:"updated_at" db:"updated_at"`
 }
