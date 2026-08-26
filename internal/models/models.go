@@ -217,3 +217,13 @@ type StatsResult struct {
 	Critical   int            `json:"critical"`
 	ByCategory map[string]int `json:"by_category"`
 }
+type VehicleSession struct {
+	ID              uuid.UUID  `json:"id"`
+	LicensePlate    string     `json:"license_plate"`
+	EntryTime       time.Time  `json:"entry_time"`
+	ExitTime        *time.Time `json:"exit_time,omitempty"`
+	EntryCameraID   *uuid.UUID `json:"entry_camera_id,omitempty"`
+	ExitCameraID    *uuid.UUID `json:"exit_camera_id,omitempty"`
+	DurationSeconds int64      `json:"duration_seconds"`
+	Status          string     `json:"status"`
+}
