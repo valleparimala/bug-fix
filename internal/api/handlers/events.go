@@ -173,3 +173,14 @@ func (h *EventHandler) GetClipURL(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"clip_url": presignedURL, "status": "available"})
 }
+
+func (h *EventHandler) ListVehicleSessions(w http.ResponseWriter, r *http.Request) {
+	sessions, err := h.repo.ListVehicleSessions(r.Context())
+	if err != nil {
+		slog.Error("failed to retrieve vehicle sessions", "err", err)
+		http.Error(w, "Failed to retrieve vehicle sessions", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(sessions)
+}

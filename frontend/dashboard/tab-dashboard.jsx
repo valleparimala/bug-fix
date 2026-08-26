@@ -216,7 +216,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
       const loadVehicleSessions = () => {
 
         fetch(
-          `${API_URL}/api/vehicle-sessions?limit=500`
+          `${API_URL}/api/vehicle-sessions`
         )
         .then(res => {
 

@@ -199,6 +199,7 @@ function App(){
   }, [nvrDevices]);
   const [cameras, setCameras] = React.useState([]); 
   const [realNotifications, setRealNotifications] = React.useState([]);
+  const [vehicleSessions, setVehicleSessions] = React.useState([]);
   const [toast, setToast] = React.useState(null);
   const ackedCache = useRef(new Set(JSON.parse(localStorage.getItem('sentinel_acks') || '[]')));
   useEffect(() => {
@@ -282,6 +283,33 @@ function App(){
         setRealNotifications(history);
       }).catch(e => console.log("waiting for historical data..."));
   };
+// --- LOAD VEHICLE ENTRY / EXIT SESSIONS ---
+  React.useEffect(() => {
+  const loadVehicleSessions = () => {
+    fetch(`${API_URL}/api/vehicle-sessions`)
+      .then(res => {
+        if (!res.ok) {
+          throw new Error(
+            `Vehicle sessions API returned ${res.status}`
+          );
+        }
+
+        return res.json();
+      })
+      .then(data => {
+        const sessions = Array.isArray(data)
+          ? data
+          : (data.items || []);
+
+        setVehicleSessions(sessions);
+      })
+      .catch(err => {
+        console.error("Failed to load vehicle sessions:", err);
+      });
+  };
+
+  loadVehicleSessions();
+}, []);
 
   // --- FIX: BOUNDING BOXES & WEBSOCKET ---
   React.useEffect(() => {
@@ -578,7 +606,7 @@ const unreadCount = (realNotifications || []).filter(n => n && n.read === false)
       )}
       {tab === 'vehicle' && (
         <VehicleEntryExit
-          sessions={[]}
+          sessions={vehicleSessions}
         />
       )}
 

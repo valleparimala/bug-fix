@@ -341,6 +341,50 @@ func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UU
 	return err
 }
 
+// ListVehicleSessions returns all vehicle entry/exit logs
+func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSession, error) {
+	query := `SELECT id,plate_number,entry_time,exit_time,entry_camera_id,exit_camera_id,
+			session_status,
+			CASE
+				WHEN exit_time IS NOT NULL THEN EXTRACT(EPOCH FROM (exit_time - entry_time))::bigint
+				ELSE 0
+			END AS duration_seconds
+		FROM vehicle_sessions
+		ORDER BY entry_time DESC
+	`
+	rows, err := r.db.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	// Initialize as empty slice (not nil) so JSON serializes to [] instead of null
+	sessions := make([]models.VehicleSession, 0)
+
+	for rows.Next() {
+		var session models.VehicleSession
+		err := rows.Scan(
+			&session.ID,
+			&session.LicensePlate,
+			&session.EntryTime,
+			&session.ExitTime,
+			&session.EntryCameraID,
+			&session.ExitCameraID,
+			&session.Status,
+			&session.DurationSeconds,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		sessions = append(sessions, session)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return sessions, nil
+}
+
 // // levenshtein calculates the edit distance between two strings (Flicker Issue Fuzzy Match)
 // func levenshtein(s1, s2 string) int {
 // 	lenS1 := len(s1)

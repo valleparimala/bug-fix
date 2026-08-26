@@ -87,6 +87,7 @@ func NewRouter(
 				ar.Get("/rules", alertH.ListRules)
 				ar.Post("/rules", alertH.CreateRule)
 			})
+			protected.Get("/api/vehicle-sessions", eventH.ListVehicleSessions)
 		})
 	})
 
