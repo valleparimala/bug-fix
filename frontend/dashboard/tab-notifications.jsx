@@ -1,4 +1,4 @@
-
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
 (() => {
 
   const {
@@ -954,7 +954,7 @@
 
 
       fetch(
-        `http://localhost:8000/api/events/${n.id}/clip`
+        `${API_URL}/api/events/${n.id}/clip`
       )
 
         .then(response => {

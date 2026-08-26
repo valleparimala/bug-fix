@@ -1,7 +1,7 @@
 /* ============================================================
    Tab 1 — Live Footage (Fixed & Robust Version)
    ============================================================ */
-
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
 if (!window.VIDEO_REGISTRY) window.VIDEO_REGISTRY = {};
 
 // const GRID_OPTS = [
@@ -153,7 +153,7 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
         formData.append('videos', file));
       
 
-    fetch('http://localhost:8000/api/cameras/upload', {
+    fetch(`${API_URL}/api/cameras/upload`, {
       method: 'POST',
       body: formData
     })
@@ -672,7 +672,7 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
               e.preventDefault();
               if (!name || !rtspUrl) return;
 
-              fetch('http://localhost:8000/api/cameras', {
+              fetch(`${API_URL}/api/cameras`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name, rtsp_url: rtspUrl.trim(), location: location.trim(), status: 'active', fps_target: 5 })

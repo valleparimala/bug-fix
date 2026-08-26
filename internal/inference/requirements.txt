@@ -1,15 +1,7 @@
-# --- Core Application ---
+# --- Core Packages ---
 paddleocr==2.8.1
-paddlepaddle-gpu==2.6.0.post120
 pika==1.4.2
- 
-# --- NVIDIA GPU Acceleration for RTX 4090 ---
-nvidia-cudnn-cu12
-nvidia-cublas-cu12
- 
 # --- Vision Utilities ---
 opencv-python-headless>=4.8.0
 supervision==0.22.0
- 
-# --- Strict Dependency Fixes ---
 numpy<2.0.0

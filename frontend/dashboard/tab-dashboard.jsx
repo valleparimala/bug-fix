@@ -2,7 +2,7 @@
    Sentinel-AI — Security Dashboard
    Simple operational overview for security personnel
    ============================================================ */
-
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
 (() => {
 
   const {
@@ -216,7 +216,7 @@
       const loadVehicleSessions = () => {
 
         fetch(
-          'http://localhost:8000/api/vehicle-sessions?limit=500'
+          `${API_URL}/api/vehicle-sessions?limit=500`
         )
         .then(res => {
 

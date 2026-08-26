@@ -3,6 +3,7 @@
    ============================================================ */
 const { useState, useEffect, useRef, useMemo } = React;
 const lastAlertTime = {};
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
 
 function Logo(){
   return (
@@ -221,7 +222,7 @@ function App(){
     setRealNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
 
     // Real Database Update
-    fetch(`http://localhost:8000/api/events/${id}/acknowledge`, { 
+    fetch(`${API_URL}/api/events/${id}/acknowledge`, { 
       method: 'POST',
       headers: { 'Content-Type': 'application/json' }
     })
@@ -244,7 +245,7 @@ function App(){
     if (filters.since)      params.set('since', filters.since);
     if (filters.offset)     params.set('offset', filters.offset);
 
-    fetch(`http://localhost:8000/api/events?${params.toString()}`) // Query params available
+    fetch(`${API_URL}/api/events?${params.toString()}`) // Query params available
       .then(res => res.json())
       .then(data => {
         const list = data.items || data || [];
@@ -285,8 +286,8 @@ function App(){
   // --- FIX: BOUNDING BOXES & WEBSOCKET ---
   React.useEffect(() => {
     if (!window.REAL_TIME_BOXES) window.REAL_TIME_BOXES = {};
-    const socket = new WebSocket('ws://localhost:8000/ws/events');
-
+    const wsUrl = API_URL.replace(/^http/, 'ws');
+    const socket = new WebSocket(`${wsUrl}/ws/events`);
     socket.onopen = () => {
       console.log("🟢 WebSocket Connected successfully to Sentinel API!");
     };
@@ -352,7 +353,7 @@ function App(){
 
   React.useEffect(() => {
     const load = () => {
-      fetch('http://localhost:8000/api/cameras').then(r => r.json()).then(d => {
+      fetch(`${API_URL}/api/cameras`).then(r => r.json()).then(d => {
         const items = d.items || [];
         window.CAMERAS = items;
         setCameras(items);

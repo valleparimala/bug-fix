@@ -3,11 +3,15 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/hanyaa/sentinel-ai/internal/models"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -226,52 +230,90 @@ func (r *EventRepo) GetClipKey(ctx context.Context, sessionID uuid.UUID) (string
 	return *key, nil
 }
 
-// ProcessLicensePlate logs vehicle entries using Industry Standard Fuzzy Matching (No track_id needed!)
-func (r *EventRepo) ProcessLicensePlate(ctx context.Context, plate string, vehicleType string, cameraID uuid.UUID, carBox models.BBox) (uuid.UUID, string, error) {
+var nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+
+// ProcessLicensePlate executes a thread-safe, optimized plate event pipeline
+func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time) (uuid.UUID, string, error) {
+	// 1. Sanitize OCR Noise
+	plate := strings.ToUpper(nonAlphanumeric.ReplaceAllString(rawPlate, ""))
 	if len(plate) < 4 {
-		return uuid.Nil, "authorized", nil
+		return uuid.Nil, "ignored", nil
 	}
-
+	// 2. Determine Gate Role
+	var gateRole string
+	_ = r.db.QueryRow(ctx, `SELECT COALESCE(gate_role, 'general') FROM cameras WHERE id = $1`, cameraID).Scan(&gateRole)
+	// 3. Initiate Transaction to prevent frame-burst race conditions
+	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return uuid.Nil, "error", err
+	}
+	defer tx.Rollback(ctx)
 	var sessionID uuid.UUID
-	var existingPlate string
 
-	// Single SQL Query: Uses updated_at for active sessions + safe time-bounded Levenshtein
-	err := r.db.QueryRow(ctx, `
-		SELECT id, plate_number FROM vehicle_sessions 
-		WHERE session_status = 'OPEN' 
-		  AND entry_camera_id = $1 
-		  AND (
-		      updated_at > NOW() - INTERVAL '30 seconds'
-		      OR (entry_time > NOW() - INTERVAL '5 minutes' AND levenshtein(plate_number, $2::text) <= 2)
-		  )
-		ORDER BY entry_time DESC 
-		LIMIT 1
-	`, cameraID, plate).Scan(&sessionID, &existingPlate)
-
-	if err == nil {
-		// UPDATE existing row with the longer/better plate string AND bump updated_at
-		bestPlate := existingPlate
-		if len(plate) > len(existingPlate) {
-			bestPlate = plate
-		}
-		_, _ = r.db.Exec(ctx, `
+	switch gateRole {
+	// EXIT GATE LOGIC
+	case "exit":
+		err = tx.QueryRow(ctx, `
 			UPDATE vehicle_sessions 
-			SET plate_number = $1, updated_at = NOW() 
-			WHERE id = $2`,
-			bestPlate, vehicleType, sessionID)
-	} else {
-		err = r.db.QueryRow(ctx, `
-			INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, updated_at) 
-			VALUES ($1, $2, 'authorized', $3, NOW(), 'OPEN', NOW())
-			RETURNING id`,
-			vehicleType, plate, cameraID).Scan(&sessionID)
+			SET session_status = 'CLOSED', exit_time = $1, exit_camera_id = $2, updated_at = NOW() 
+			WHERE id = (
+				SELECT id FROM vehicle_sessions 
+				WHERE session_status = 'OPEN' 
+				  AND (plate_number = $3::text OR levenshtein(plate_number, $3::text) <= 2)
+				ORDER BY entry_time DESC LIMIT 1
+				FOR UPDATE SKIP LOCKED
+			)
+			RETURNING id`, capturedAt, cameraID, plate).Scan(&sessionID)
 
-		if err != nil {
-			return uuid.Nil, "unauthorized", err
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Vehicle exiting without a recorded entry
+			err = tx.QueryRow(ctx, `
+				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, exit_camera_id, exit_time, session_status, updated_at) 
+				VALUES ($1, $2, 'unregistered_exit', $3, $4, 'CLOSED', NOW())
+				RETURNING id`, vehicleType, plate, cameraID, capturedAt).Scan(&sessionID)
+		}
+
+	//  ENTRY & GENERAL GATE LOGIC
+	case "entry", "general":
+		var existingPlate string
+		err = tx.QueryRow(ctx, `
+			SELECT id, plate_number FROM vehicle_sessions 
+			WHERE session_status = 'OPEN' 
+			  AND entry_time > $1::timestamptz - INTERVAL '12 hours' 
+			  AND (
+			      (entry_camera_id = $2 AND plate_number = $3::text AND updated_at > $1::timestamptz - INTERVAL '30 seconds')
+			      OR levenshtein(plate_number, $3::text) <= 2
+			  )
+			ORDER BY entry_time DESC LIMIT 1
+			FOR UPDATE SKIP LOCKED
+		`, capturedAt, cameraID, plate).Scan(&sessionID, &existingPlate)
+
+		if err == nil {
+			// UPDATE existing row with the longer/better plate string AND bump updated_at
+			bestPlate := existingPlate
+			if len(plate) > len(existingPlate) {
+				bestPlate = plate
+			}
+			_, err = tx.Exec(ctx, `
+				UPDATE vehicle_sessions 
+				SET plate_number = $1, updated_at = NOW() 
+				WHERE id = $2`,
+				bestPlate, sessionID)
+		} else {
+			// INSERT NEW SESSION
+			err = tx.QueryRow(ctx, `
+				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, updated_at) 
+				VALUES ($1, $2, 'authorized', $3, $4, 'OPEN', NOW())
+				RETURNING id`, vehicleType, plate, cameraID, capturedAt).Scan(&sessionID)
 		}
 	}
 
-	return sessionID, "authorized", nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, "error", err
+	}
+
+	_ = tx.Commit(ctx)
+	return sessionID, gateRole, nil
 }
 
 // UpdateSessionMetadata safely updates the JSONB metadata column for late plate reads

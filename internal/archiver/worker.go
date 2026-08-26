@@ -119,12 +119,12 @@ func (w *Worker) listenForExpirations(ctx context.Context) {
 			// Compile the MP4 Video Clip via FFmpeg ───
 			sessionDir := fmt.Sprintf("/tmp/sessions/%s", state.SessionID.String())
 
-			if state.FrameCount < w.minFrames {
-				slog.Debug("discarding flicker session", "session", state.SessionID, "frames", state.FrameCount)
-				_ = os.RemoveAll(sessionDir)
-				w.rdb.Del(ctx, metaKey)
-				continue // Exit here, do not hit Postgres or RabbitMQ
-			}
+			// if state.FrameCount < w.minFrames {
+			// 	slog.Debug("discarding flicker session", "session", state.SessionID, "frames", state.FrameCount)
+			// 	_ = os.RemoveAll(sessionDir)
+			// 	w.rdb.Del(ctx, metaKey)
+			// 	continue // Exit here, do not hit Postgres or RabbitMQ
+			// }
 
 			// Calculate the expired session's severity
 			severity := classifySeverity([]models.SituationLabel{models.SituationLabel(state.ClassName)})
@@ -138,7 +138,7 @@ func (w *Worker) listenForExpirations(ctx context.Context) {
 			var clipKeyPtr *string
 
 			files, _ := os.ReadDir(sessionDir)
-			if shouldArchiveClip && state.FrameCount >= w.minFrames && len(files) > 0 {
+			if shouldArchiveClip && state.FrameCount >= 1 && len(files) > 0 {
 				// Command: ffmpeg -y -framerate 5 -i /tmp/sessions/ID/%04d.jpg -c:v libx264 -pix_fmt yuv420p /tmp/sessions/ID/clip.mp4
 				cmd := exec.CommandContext(ctx, "ffmpeg", "-y", "-framerate", "5", "-i", inputPattern, "-c:v", "libx264", "-pix_fmt", "yuv420p", localClipPath)
 				if output, err := cmd.CombinedOutput(); err != nil {
@@ -189,6 +189,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 	if err != nil {
 		return nil // Drop if camera ID is invalid
 	}
+	// _ = w.eventRepo.EnsureCameraExists(ctx, camUUID)
 	// ── LOOP OVER INDIVIDUAL DETECTIONS
 	for _, det := range event.Detections {
 
@@ -201,9 +202,17 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		var plateStr string
 		var authStatus string = "unknown"
 		var vehicleSessionID uuid.UUID
+		var gateRole string
+		eventTimestamp := unixToTime(event.Timestamp)
 		if det.LicensePlate != nil && *det.LicensePlate != "" {
 			plateStr = *det.LicensePlate
-			vehicleSessionID, authStatus, _ = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, det.BBox)
+			var err error
+			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp)
+			if err != nil {
+				slog.Error("DB Error processing plate", "plate", plateStr, "err", err)
+			} else {
+				authStatus = "authorized"
+			}
 		}
 
 		//  Remove ClassName from the Redis Key!
@@ -275,7 +284,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		}
 
 		// ── 4. DATABASE SYNC (CREATE OR UPDATE EVENT METADATA) ──
-		if state.FrameCount == w.minFrames {
+		if state.FrameCount == 1 {
 			// slog.Info("🚨 INCIDENT VALIDATED (Threshold met)", "session", state.SessionID, "type", situation)
 
 			// Build Metadata JSON with license_plate
@@ -283,6 +292,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			if plateStr != "" {
 				metadataMap["license_plate"] = plateStr
 				metadataMap["auth_status"] = authStatus
+				metadataMap["gate_role"] = gateRole
 				if vehicleSessionID != uuid.Nil {
 					metadataMap["vehicle_session_id"] = vehicleSessionID.String() // CROSS-TABLE LINK!
 				}
@@ -295,7 +305,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				ClassName:      state.ClassName,
 				Severity:       models.SeverityWarning,
 				Status:         "active",
-				StartedAt:      unixToTime(state.StartedAt),
+				StartedAt:      eventTimestamp,
 				PeakConfidence: state.PeakConfidence,
 				FrameCount:     state.FrameCount,
 				Metadata:       metadataJSON,
@@ -306,13 +316,13 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				slog.Error("create session DB failed", "err", err)
 			}
 
-		} else if state.FrameCount > w.minFrames && plateStr != "" {
+		} else if state.FrameCount > 1 && plateStr != "" {
 			// If we found/improved the plate on Frame 10, UPDATE the existing row's metadata!
 			_ = w.eventRepo.UpdateSessionMetadata(ctx, state.SessionID, plateStr, authStatus, vehicleSessionID)
 		}
 
 		// 5. Write Child Frame data to the TimescaleDB Hypertable
-		if state.FrameCount >= w.minFrames {
+		if state.FrameCount >= 1 {
 			rawDets, _ := json.Marshal(event.Detections)
 			dbFrame := models.DetectionFrame{
 				SessionID:     state.SessionID,

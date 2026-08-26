@@ -1,5 +1,6 @@
 const { useState, useEffect } = React;
- 
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
+
 const CATEGORY_DEFS = window.INCIDENT_TYPES.filter(pair => pair.key != 'person')
 
 const SETTINGS_MENU = [
@@ -126,7 +127,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
     setIsConnecting(true);
 
     try {
-      const response = await fetch('http://localhost:8000/api/cameras/discover', {
+      const response = await fetch(`${API_URL}/api/cameras/discover`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
