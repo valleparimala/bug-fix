@@ -194,12 +194,52 @@ func (h *CameraHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if cam.FPSTarget == 0 {
 		cam.FPSTarget = 5
 	}
+
+	if cam.GateRole == "" {
+		cam.GateRole = "general"
+	}
 	if err := h.repo.Create(r.Context(), &cam); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusCreated)
 	respond(w, cam)
+}
+
+// Allows React UI to update the camera's Gate Role
+func (h *CameraHandler) Update(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	// Decode the incoming updates
+	var updates models.Camera
+	if err := json.NewDecoder(r.Body).Decode(&updates); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	// Fetch the existing camera so we don't accidentally overwrite data
+	existingCam, err := h.repo.Get(r.Context(), id)
+	if err != nil {
+		http.Error(w, "camera not found", http.StatusNotFound)
+		return
+	}
+
+	// Apply updates from the UI
+	if updates.Name != "" {
+		existingCam.Name = updates.Name
+	}
+	if updates.GateRole != "" {
+		existingCam.GateRole = updates.GateRole
+	}
+	// Save changes using the repo.Update method
+	if err := h.repo.Update(r.Context(), existingCam); err != nil {
+		slog.Error("failed to update camera", "id", id, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	respond(w, existingCam)
 }
 
 func (h *CameraHandler) Delete(w http.ResponseWriter, r *http.Request) {

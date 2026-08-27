@@ -24,4 +24,6 @@ SELECT add_retention_policy('detection_frames', INTERVAL '30 days', if_not_exist
 -- Automatically drop stream health metrics older than 30 days
 SELECT add_retention_policy('stream_health', INTERVAL '30 days', if_not_exists => TRUE);
 
+CREATE INDEX IF NOT EXISTS idx_vehicle_sessions_active ON vehicle_sessions (plate_number, session_status, entry_time);
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
 COMMIT;

@@ -2,6 +2,7 @@
    Sentinel-AI — shared UI kit
    ============================================================ */
 const { useState, useEffect, useRef, useMemo } = React;
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
 
 /* ---------- icons ---------- */
 const ICON_PATHS = {
@@ -40,6 +41,9 @@ const ICON_PATHS = {
   download:    '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
   settings:    '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
   pin:         '<path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  car: '<path d="M5 17h14l1-5-2-5H6l-2 5 1 5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/><path d="M6 12h12"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/>',
+  moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
 };
 function Icon({ name, size = 18, stroke = 1.7, fill = 'none', style, ...rest }){
   return (
@@ -55,8 +59,10 @@ function StatusDot({ status }){
   const map = { live:'var(--live)', recording:'var(--fire)', offline:'var(--tx-4)' };
   const c = map[status] || 'var(--tx-3)';
   return <span style={{ width:8, height:8, borderRadius:'50%', background:c, flex:'0 0 auto',
-    boxShadow: status!=='offline' ? `0 0 8px ${c}` : 'none',
-    animation: status==='live' ? 'pulse-dot 2.4s ease-in-out infinite' : 'none',
+    // boxShadow: status!=='offline' ? `0 0 8px ${c}` : 'none',
+    // animation: status==='live' ? 'pulse-dot 2.4s ease-in-out infinite' : 'none',
+    boxShadow:'none',
+    animation:'none',
     display:'inline-block' }} />;
 }
 
@@ -66,23 +72,26 @@ function LiveTag({ status }){
       border:'1px solid var(--line)', padding:'2px 6px', borderRadius:4 }}>OFFLINE</span>);
   if (status === 'recording') return (
     <span className="mono" style={{ display:'inline-flex', alignItems:'center', gap:4, fontSize:10,
-      letterSpacing:'.08em', color:'var(--fire)', fontWeight:600 }}>
+      letterSpacing:'.08em', color:'var(--ac)', fontWeight:600 , background:'rgba(49,95,145,.08)', border:'1px solid rgba(49,95,145,.15)', padding:'3px 7px', borderRadius:5}}>
       <Icon name="rec" size={9} fill="var(--fire)" stroke="0" style={{animation:'blink 1.4s step-end infinite'}}/>REC</span>);
   return (
-    <span className="mono" style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:10,
-      letterSpacing:'.1em', color:'var(--live)', fontWeight:600 }}>
+    <span className="mono" style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:9.5,
+      letterSpacing:'.04em', color:'var(--live)', fontWeight:600 }}>
       <StatusDot status="live"/>LIVE</span>);
 }
 
 function TypeBadge({ type, size = 'md', withLabel = true }){
-  const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[type]) || window.TYPE_BY_KEY['unknown']; 
+  // Resolve 'car', 'truck', 'bus', 'motorcycle' to the 'vehicle' style
+  const resolvedType = window.resolveIncidentKey ? window.resolveIncidentKey(type) : type;
+  const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[resolvedType]) || window.TYPE_BY_KEY['vehicle'] || window.TYPE_BY_KEY['unknown']; 
   if (!t) return null;
   const s = size === 'sm';
   return (
     <span style={{ display:'inline-flex', alignItems:'center', gap:6,
       padding: s ? '2px 7px' : '3px 9px', borderRadius:999, fontSize: s?10.5:12, fontWeight:600,
-      color:t.hex, background:`${t.hex}1a`, border:`1px solid ${t.hex}40`, whiteSpace:'nowrap' }}>
-      <span style={{ fontSize: s ? 11 : 13, lineHeight: 1, display: 'flex', alignItems: 'center'  }}>{t.emoji}</span>{withLabel && t.short}
+      color:'var(--tx-2)', background:'var(--panel-2)', border:'1px solid var(--line)', whiteSpace:'nowrap' }}>
+      {/* <span style={{ fontSize: s ? 11 : 13, lineHeight: 1, display: 'flex', alignItems: 'center'  }}>{t.emoji}</span>{withLabel && t.short} */}
+      <span style={{ width:6, height:6, borderRadius:'50%', background:t.hex, display:'inline-block'}} />
     </span>);
 }
 
@@ -98,8 +107,8 @@ function SevBadge({ sev }){
       color: c, 
       padding: '2px 6px', 
       borderRadius: 4, 
-      background: c === 'var(--tx-4)' ? 'rgba(255,255,255,0.06)' : `${c}1a`,
-      border: `1px solid ${c}40` 
+      background: c === 'var(--tx-4)' ? 'var(--panel-2)' : `${c}12`,
+      border: `1px solid ${c}25` 
     }}>
       {s.label}
     </span>
@@ -124,7 +133,8 @@ function IconBtn({ icon, label, active, onClick, danger, size = 34, title }){
       color: active ? '#fff' : 'var(--tx-2)',
       background: active ? 'var(--ac)' : 'var(--panel-2)',
       border:`1px solid ${active ? 'var(--ac)' : 'var(--line)'}`,
-      boxShadow: active ? '0 0 0 1px var(--ac), 0 4px 14px var(--ac-glow)' : 'none',
+      // boxShadow: active ? '0 0 0 1px var(--ac), 0 4px 14px var(--ac-glow)' : 'none',
+      boxShadow:'none',
       transition:'all .14s ease' }}
       onMouseEnter={e=>{ if(!active){e.currentTarget.style.background='var(--hover)';e.currentTarget.style.color='var(--tx)';}}}
       onMouseLeave={e=>{ if(!active){e.currentTarget.style.background='var(--panel-2)';e.currentTarget.style.color='var(--tx-2)';}}}>
@@ -160,9 +170,9 @@ function Panel({ title, icon, right, children, pad = 16, style, bodyStyle }){
       {title && (
         <div style={{ display:'flex', alignItems:'center', gap:9, padding:'12px 16px',
           borderBottom:'1px solid var(--line)' }}>
-          {icon && <Icon name={icon} size={15} style={{ color:'var(--ac-2)', flex:'0 0 auto' }}/>}
-          <span className="disp" style={{ fontSize:12.5, fontWeight:600, letterSpacing:'.04em',
-            textTransform:'uppercase', color:'var(--tx-2)', flex:1, minWidth:0, whiteSpace:'nowrap',
+          {icon && <Icon name={icon} size={15} style={{ color:'var(--tx-3)', flex:'0 0 auto' }}/>}
+          <span className="disp" style={{ fontSize:13, fontWeight:600, letterSpacing:'0',
+            textTransform:'none', color:'var(--tx-2)', flex:1, minWidth:0, whiteSpace:'nowrap',
             overflow:'hidden', textOverflow:'ellipsis' }}>{title}</span>
           <div style={{ flex:'0 0 auto' }}>{right}</div>
         </div>)}
@@ -181,37 +191,73 @@ function Reticle({ color, w = 14 }){
   </>);
 }
 
-// FIX 1: BOUNDING BOXES 0-100 PERCENTAGES
+// FIX 1: BOUNDING BOXES 0-100 PERCENTAGES WITH ALPR BANNER
 function DetectionBox({ box, large }){
-  const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[box.type]) || window.TYPE_BY_KEY['unknown'];
-  const c = t.hex;
+  // const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[box.type]) || window.TYPE_BY_KEY['vehicle'] || window.TYPE_BY_KEY['unknown'];
+  // const c = t ? t.hex : '#3B82F6';
   const left = box.x;
   const top = box.y;
   const width = box.w;
   const height = box.h;
+
+  // Extract license plate text
+  const plateText = box.license_plate || box.plate || null;
+
+   // 2. Format the text label (e.g., 'CAR', 'TRUCK', 'BUS')
+  const vehicleType = (box.type || 'VEHICLE').toUpperCase();
+
+  // const c = plateText ? '#4f8068' : '#607d94';
+  const c = '#607d94';
+  // const displayEmoji = plateText ? '📸' : (t ? t.emoji : '🚘');
+
+  // Formatting: e.g. "CAR · AP05JEO" or "TRUCK"
+  // const labelText = plateText 
+  //   ? `${vehicleType} · ${plateText}` 
+  //   : vehicleType;
+
+  const rawConfidence = box.confidence ?? box.conf ?? 0.85;
+
+  const confidence = Math.round(
+    Math.min(1, Math.max(0, rawConfidence)) * 100
+  );
+
+const labelText = plateText
+  ? `${vehicleType} · ${plateText} · ${confidence}%`
+  : `${vehicleType} · ${confidence}%`;
+
   return (
-    <div style={{ position:'absolute', left:left+'%', top:top+'%', width:width+'%', height:height+'%',
-      border:`2px solid ${c}cc`, boxShadow:`0 0 0 1px ${c}33, inset 0 0 18px ${c}22`,
-      borderRadius:2, zIndex: 100, pointerEvents: 'none' }}>
-      {/* <Reticle color={c} w={large?16:11}/> */}
-      {/* <div className="mono" style={{ position:'absolute', top: large?-22:-17, left:-1,
-        display:'flex', alignItems:'center', gap:5, padding: large?'3px 7px':'2px 5px', borderRadius:3,
-        background:c, color:'#0a0e16', fontSize: large?11:9.5, fontWeight:700, letterSpacing:'.03em',
-        whiteSpace:'nowrap' }}>
-        {/* <Icon name={t.icon} size={large?12:10} stroke={2}/> */}
-        {/* {t.short} */}
-        {/* <span style={{ opacity:.7 }}>{Math.round((box.confidence || box.conf || 0.85)*100)}% ID {box.track_id}</span> */}
-         <div style={{ position:'absolute', top: large ? -18 : -14, left: large ? -18 : -14,
-        display:'flex', alignItems:'center', justifyContent: 'center', 
-        width: large ? 36 : 28, height: large ? 36 : 28,
-        borderRadius: '50%', background: c, border: '2px solid #0a0a0a',
-        boxShadow: `0 2px 10px ${c}80` }}>
-        <span style={{ fontSize: large ? 18 : 14, lineHeight: 1 }}>{t.emoji || '❓'}</span>
+    <div style={{ 
+      position:'absolute', left:left+'%', top:top+'%', width:width+'%', height:height+'%',
+      border:`1.5px solid ${c}`, 
+      boxShadow:'none',
+      // boxShadow:`0 0 0 1px ${c}40, inset 0 0 14px ${c}22`,
+      borderRadius:3, zIndex: 100, pointerEvents: 'none', 
+      transition: 'border-color 0.2s ease'
+    }}>
+      {/* High-Tech Industry Standard ALPR Floating Pill */}
+      <div className="mono" style={{ 
+        position: 'absolute', 
+        top: top < 6 ? 3 : (large ? -27 : -22),
+        // top: large ? -27 : -22, left: -1,
+        display: 'flex', alignItems: 'center', 
+        padding: large ? '4px 10px' : '3px 6px',
+        borderRadius: 3,
+        background: 'rgba(22, 27, 32, 0.88)',  color:'#ffffff',
+        fontSize: large ? 11 : 9, fontWeight: 600, 
+        letterSpacing: '0', whiteSpace: 'nowrap',
+        // boxShadow: `0 4px 12px ${c}60`
+        boxShadow:'none'
+      }}>
+        {labelText}
+        {/* <span style={{ fontSize: large ? 14 : 11, lineHeight: 1 }}>{t ? t.emoji : '🚘'}</span>
+        <span>{labelText}</span> */}
       </div>
-    </div>);
+    </div>
+  );
 }
 
-function DetectionOverlay({ camId, large, scanning = true }){
+
+function DetectionOverlay({ camId, large /*, scanning = true */}){
   const [tick, setTick] = React.useState(0);
   React.useEffect(() => {
     const h = () => setTick(t => t + 1);
@@ -226,10 +272,10 @@ function DetectionOverlay({ camId, large, scanning = true }){
   const boxes = window.detectionsFor(camId);
   return (
     <div style={{ position:'absolute', inset:0, pointerEvents:'none', overflow:'hidden', zIndex: 50 }}>
-      {scanning && (
+      {/* {scanning && (
         <div style={{ position:'absolute', left:0, right:0, height:2, top:0,
           background:'linear-gradient(90deg,transparent,var(--live),transparent)', opacity:.55,
-          animation:'scan 4.5s linear infinite' }}/>)}
+          animation:'scan 4.5s linear infinite' }}/>)} */}
       {boxes.map((b,i)=><DetectionBox key={i} box={b} large={large}/>)}
     </div>);
 }
@@ -316,7 +362,7 @@ function CameraDangerTint({ camId, isSpotlight }) {
 }
 
 /* ---------- camera tile ---------- */
-function CameraTile({ cam, onSelect, detect = false, active = false, compact = false, large = false, allowDelete = false }){
+function CameraTile({ cam, onSelect, detect = false, active = false, compact = false, large = false, allowDelete = false ,fit = 'cover' }){
   const [version, setVersion] = React.useState(0);
   const [streamError, setStreamError] = React.useState(false);
   const [isDeleting, setIsDeleting] = React.useState(false)
@@ -338,7 +384,7 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
   const off = cam.status === 'offline';
 
   return (
-    <div className="cam-tile" style={{ position:'relative', width:'100%', height:'100%', borderRadius:8, overflow:'hidden', border:`1px solid ${active ? 'var(--ac)' : 'var(--line)'}`, background:'#0a0a0a' }}>
+    <div className="cam-tile" style={{ position:'relative', width:'100%', height:'100%', borderRadius:8, overflow:'hidden', border: active ?'2px solid var(--ac)' : '1px solid var(--line)', background:'#0a0a0a' , boxShadow:active ? '0 0 0 1px rgba(49,95,145,.08)': 'none',transition:'border-color .15s ease, box-shadow .15s ease'}}>
       
       {/* Interaction Shield */}
       <div 
@@ -347,9 +393,35 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
       />
 
       {off ? (
-        <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--tx-4)', background:'#000' }}>
-          <Icon name="camera" size={22}/><span className="mono" style={{ fontSize:11, marginLeft:8 }}>OFFLINE</span>
-        </div>
+        <div
+            style={{
+              position:'absolute',
+              inset:0,
+
+              display:'flex',
+              flexDirection:'column',
+              alignItems:'center',
+              justifyContent:'center',
+              gap:7,
+
+              color:'#aeb5bc',
+              background:'#20252a'
+            }}
+          >
+            <Icon name="camera" size={22}/>
+
+            <span
+              style={{
+                fontSize:11.5,
+                fontWeight:500
+              }}
+            >
+              Camera Offline
+            </span>
+          </div>
+        // <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--tx-4)', background:'#000' }}>
+        //   <Icon name="camera" size={22}/><span className="mono" style={{ fontSize:11, marginLeft:8 }}>OFFLINE</span>
+        // </div>
       ) : (
         <div style={{ position:'absolute', inset:0 }}>
           {/* Priority 1: Direct Local Video Playback */}
@@ -358,12 +430,12 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
               key={videoSrc}
               src={videoSrc} 
               autoPlay loop muted playsInline 
-              style={{ width:'100%', height:'100%', objectFit:'cover' }} 
+              style={{ width:'100%', height:'100%', objectFit:'fit' }} 
             />
           ) : (!streamError ? (
             /* Priority 2: Real-time Live Stream from Go API */
             <img 
-              src={`http://localhost:8000/api/cameras/${cam.id}/stream`}
+              src={`${API_URL}/api/cameras/${cam.id}/stream`}
               alt={cam.name}
               onError={() => setStreamError(true)}
               style={{ width:'100%', height:'100%', objectFit:'cover' }}
@@ -372,9 +444,29 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
             /* Priority 3: Fallback scene if server stream is unavailable */
             <div style={{ width:'100%', height:'100%', background:'#111' }}>
                <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.4)' }}>
-                  <span className="mono" style={{ fontSize:9, color:'rgba(255,255,255,0.4)', textAlign:'center' }}>
+                  {/* <span className="mono" style={{ fontSize:9, color:'rgba(255,255,255,0.4)', textAlign:'center' }}>
                      Stream Offline
-                  </span>
+                  </span> */}
+                  <div
+                      style={{
+                        display:'flex',
+                        flexDirection:'column',
+                        alignItems:'center',
+                        gap:7,
+                        color:'#b5bcc3'
+                      }}
+                    >
+                      <Icon name="camera" size={20}/>
+
+                      <span
+                        style={{
+                          fontSize:11.5,
+                          fontWeight:500
+                        }}
+                      >
+                        Video unavailable
+                      </span>
+                    </div>
                </div>
             </div>
           ))}
@@ -382,17 +474,86 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
       )}
 
       {/* Standard Overlays (Labels/Status) */}
-      <div style={{ position:'absolute', inset:0, pointerEvents:'none', background:'linear-gradient(180deg,rgba(0,0,0,0.3),transparent,rgba(0,0,0,0.4))' }}/>
-      <div style={{ position:'absolute', top:0, left:0, right:0, display:'flex', padding:9, pointerEvents:'none', zIndex:5 }}>
+        <div
+          style={{
+            position:'absolute',
+            left:0,
+            right:0,
+            bottom:0,
+            height:'38%',
+            pointerEvents:'none',
+
+            background:
+              'linear-gradient(180deg, transparent, rgba(0,0,0,.52))',
+
+            zIndex:4
+          }}
+        />
+        <div
+  style={{
+    position:'absolute',
+    left:10,
+    bottom:9,
+
+    display:'flex',
+    alignItems:'center',
+    gap:7,
+
+    maxWidth:'70%',
+
+    padding:'5px 8px',
+
+    borderRadius:5,
+
+    background:'rgba(20,24,28,.78)',
+    backdropFilter:'blur(3px)',
+
+    zIndex:8,
+    pointerEvents:'none'
+  }}
+>
+
+  <span
+    style={{
+      width:7,
+      height:7,
+      borderRadius:'50%',
+
+      background:
+        cam.status === 'offline'
+          ? '#8c96a0'
+          : '#3ca66b',
+
+      flex:'0 0 auto'
+    }}
+  />
+
+      <span
+        style={{
+          color:'#fff',
+          fontSize:11.5,
+          fontWeight:600,
+
+          overflow:'hidden',
+          textOverflow:'ellipsis',
+          whiteSpace:'nowrap'
+        }}
+      >
+        {cam.name || 'Camera'}
+      </span>
+
+    </div>
+      {/* <div style={{ position:'absolute', inset:0, pointerEvents:'none', background:'linear-gradient(180deg,rgba(0,0,0,0.3),transparent,rgba(0,0,0,0.4))' }}/> */}
+      {/* <div style={{ position:'absolute', top:0, left:0, right:0, display:'flex', padding:9, pointerEvents:'none', zIndex:5 }}>
         <StatusDot status={cam.status}/>
         <span style={{ fontSize:12, fontWeight:600, color:'#fff', marginLeft:8 }}>{cam.name}</span>
-      </div>
+      </div> */}
 
       {/* Dynamic Upper-Right Container for ID and Delete Action */}
       <div style={{ position:'absolute', top:9, right:9, display:'flex', alignItems:'center', gap:8, zIndex:15 }}>
-        <span className="mono" style={{ fontSize:10, color:'rgb(255, 255, 255)', pointerEvents:'none', textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>
+        {/* <span className="mono" style={{ fontSize:10, color:'rgb(255, 255, 255)', pointerEvents:'none', textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>
           {cam.id.substring(0,8)}
-        </span>
+        </span> */}
         
         {/* Delete Button */}
         {allowDelete && (
@@ -401,7 +562,7 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
               e.stopPropagation(); // Prevent opening the spotlight view
               if (confirm(`Are you sure you want to permanently delete camera "${cam.name}"?`)) {
                 setIsDeleting(true);
-                fetch(`http://localhost:8000/api/cameras/${cam.id}`, { method: 'DELETE' })
+                fetch(`${API_URL}/api/cameras/${cam.id}`, { method: 'DELETE' })
                 .then(() => {
                   if (window.loadDBCameras) {
                     window.loadDBCameras(); } // Refresh grid instantly
@@ -418,17 +579,22 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
             width: 22,
             height: 22,
             borderRadius: 4,
-            background: 'rgba(239, 68, 68, 0.2)', // Translucent red
-            border: '1px solid rgba(239, 68, 68, 0.4)',
-            color: '#f87171',
+            // background:'rgba(30,35,40,.70)',
+            // border:'1px solid rgba(255,255,255,.18)',
+            background:'rgba(20,24,28,.68)',
+            border:'1px solid rgba(255,255,255,.12)',
+            color:'#ffffff',
+            // background: 'rgba(239, 68, 68, 0.2)', // Translucent red
+            // border: '1px solid rgba(239, 68, 68, 0.4)',
+            // color: '#f87171',
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             transition: 'background 0.15s'
           }}
-          onMouseEnter={e => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.6)'}
-          onMouseLeave={e => e.currentTarget.style.background = 'rgba(239, 68, 68, 0.2)'}
+          onMouseEnter={e => e.currentTarget.style.background = 'rgba(178,83,83,.85)'}
+          onMouseLeave={e => e.currentTarget.style.background = 'rgba(30,35,40,.70)'}
         >
           <Icon name="x" size={11} stroke={2.5} />
         </button>
@@ -452,11 +618,11 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
         }}>
           {/* Re-uses your flashing RED indicator dot */}
           <Icon name="rec" size={24} fill="var(--fire)" stroke="0" style={{ animation: 'blink 1.4s step-end infinite' }} />
-          <span className="mono" style={{ fontSize: 10, fontWeight: 700, color: '#f87171', letterSpacing: '.12em' }}>DELETING...</span>
+          <span className="mono" style={{ fontSize: 10, fontWeight: 700, color:'#ffffff', letterSpacing: '.12em' }}>DELETING...</span>
         </div>
       )}
-      {detect && !off && <CameraDangerTint camId={cam.id} isSpotlight={large} />}
-      {detect &&!off && <ActiveDetectionPill camId={cam.id} />}
+      {/* {detect && !off && <CameraDangerTint camId={cam.id} isSpotlight={large} />}
+      {detect &&!off && <ActiveDetectionPill camId={cam.id} />} */}
 
     </div>);
 }

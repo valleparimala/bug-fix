@@ -26,9 +26,10 @@ import (
 type SituationLabel string
 
 const (
-	SituationVehicleDetected SituationLabel = "vehicle_detected"
-	SituationPlateRecognized SituationLabel = "plate_recognized"
-	SituationUnauthorized    SituationLabel = "unauthorized_vehicle"
+	SituationVehicleDetected     SituationLabel = "vehicle_detected"
+	SituationPlateRecognized     SituationLabel = "plate_recognized"
+	SituationAuthorizedVehicle   SituationLabel = "authorized_vehicle"
+	SituationUnauthorizedVehicle SituationLabel = "unauthorized_vehicle"
 )
 
 type Severity string
@@ -48,10 +49,11 @@ type BBox struct {
 }
 
 type Detection struct {
-	ClassName  string  `json:"class_name"`
-	Confidence float64 `json:"confidence"`
-	BBox       BBox    `json:"bbox"`
-	TrackID    *int    `json:"track_id,omitempty"`
+	ClassName    string  `json:"class_name"`
+	Confidence   float64 `json:"confidence"`
+	BBox         BBox    `json:"bbox"`
+	TrackID      *int    `json:"track_id,omitempty"`
+	LicensePlate *string `json:"license_plate,omitempty"`
 }
 
 type IdentityDecision struct {
@@ -62,18 +64,17 @@ type IdentityDecision struct {
 
 // DetectionEvent is the canonical message published to RabbitMQ after inference.
 type DetectionEvent struct {
-	EventID      uuid.UUID         `json:"event_id"`
-	CameraID     string            `json:"camera_id"`
-	Timestamp    float64           `json:"timestamp"`
-	FPSActual    *float64          `json:"fps_actual,omitempty"`
-	Detections   []Detection       `json:"detections"`
-	Situations   []SituationLabel  `json:"situations"`
-	Identity     *IdentityDecision `json:"identity,omitempty"`
-	FramePath    *string           `json:"frame_path,omitempty"`
-	ClipPath     *string           `json:"clip_path,omitempty"`
-	FrameData    string            `json:"frame_data,omitempty"` // receive Base64 bytes
-	IsAlert      bool              `json:"is_alert"`
-	LicensePlate *string           `json:"license_plate,omitempty"`
+	EventID    uuid.UUID         `json:"event_id"`
+	CameraID   string            `json:"camera_id"`
+	Timestamp  float64           `json:"timestamp"`
+	FPSActual  *float64          `json:"fps_actual,omitempty"`
+	Detections []Detection       `json:"detections"`
+	Situations []SituationLabel  `json:"situations"`
+	Identity   *IdentityDecision `json:"identity,omitempty"`
+	FramePath  *string           `json:"frame_path,omitempty"`
+	ClipPath   *string           `json:"clip_path,omitempty"`
+	FrameData  string            `json:"frame_data,omitempty"` // receive Base64 bytes
+	IsAlert    bool              `json:"is_alert"`
 }
 
 // FrameMessage is published by the ingestion service to RabbitMQ.
@@ -95,6 +96,7 @@ type Camera struct {
 	Location  string    `json:"location" db:"location"`
 	Status    string    `json:"status" db:"status"`
 	FPSTarget int       `json:"fps_target" db:"fps_target"`
+	GateRole  string    `json:"gate_role" db:"gate_role"`
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt time.Time `json:"updated_at" db:"updated_at"`
 }
@@ -214,4 +216,14 @@ type StatsResult struct {
 	Total      int            `json:"total"`
 	Critical   int            `json:"critical"`
 	ByCategory map[string]int `json:"by_category"`
+}
+type VehicleSession struct {
+	ID              uuid.UUID  `json:"id"`
+	LicensePlate    string     `json:"license_plate"`
+	EntryTime       time.Time  `json:"entry_time"`
+	ExitTime        *time.Time `json:"exit_time,omitempty"`
+	EntryCameraID   *uuid.UUID `json:"entry_camera_id,omitempty"`
+	ExitCameraID    *uuid.UUID `json:"exit_camera_id,omitempty"`
+	DurationSeconds int64      `json:"duration_seconds"`
+	Status          string     `json:"status"`
 }

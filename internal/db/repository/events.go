@@ -2,14 +2,23 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/hanyaa/sentinel-ai/internal/models"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type Point struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
 type EventRepo struct {
 	db *pgxpool.Pool
 }
@@ -168,10 +177,20 @@ func (r *EventRepo) GetStats(ctx context.Context) (*models.StatsResult, error) {
 // CreateSession inserts a new active parent session record
 func (r *EventRepo) CreateSession(ctx context.Context, s *models.EventSession) error {
 	return r.db.QueryRow(ctx, `
-		INSERT INTO event_sessions (session_id, camera_id, class_name, severity, status, started_at, peak_confidence, frame_count, thumbnail_key)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO event_sessions (
+			session_id, camera_id, class_name, severity, 
+			status, started_at, peak_confidence, frame_count, 
+			thumbnail_key, metadata
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (session_id) DO UPDATE SET
+			metadata = EXCLUDED.metadata,
+			peak_confidence = GREATEST(event_sessions.peak_confidence, EXCLUDED.peak_confidence),
+			frame_count = EXCLUDED.frame_count
 		RETURNING created_at`,
-		s.SessionID, s.CameraID, s.ClassName, s.Severity, s.Status, s.StartedAt, s.PeakConfidence, s.FrameCount, s.ThumbnailKey).
+		s.SessionID, s.CameraID, s.ClassName, s.Severity,
+		s.Status, s.StartedAt, s.PeakConfidence, s.FrameCount,
+		s.ThumbnailKey, s.Metadata).
 		Scan(&s.CreatedAt)
 }
 
@@ -210,3 +229,271 @@ func (r *EventRepo) GetClipKey(ctx context.Context, sessionID uuid.UUID) (string
 	}
 	return *key, nil
 }
+
+var nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+
+// ProcessLicensePlate executes a thread-safe, optimized plate event pipeline
+func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time) (uuid.UUID, string, error) {
+	// 1. Sanitize OCR Noise
+	plate := strings.ToUpper(nonAlphanumeric.ReplaceAllString(rawPlate, ""))
+	if len(plate) < 4 {
+		return uuid.Nil, "ignored", nil
+	}
+	// 2. Determine Gate Role
+	var gateRole string
+	_ = r.db.QueryRow(ctx, `SELECT COALESCE(gate_role, 'general') FROM cameras WHERE id = $1`, cameraID).Scan(&gateRole)
+	// 3. Initiate Transaction to prevent frame-burst race conditions
+	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return uuid.Nil, "error", err
+	}
+	defer tx.Rollback(ctx)
+	var sessionID uuid.UUID
+
+	switch gateRole {
+	// EXIT GATE LOGIC
+	case "exit":
+		err = tx.QueryRow(ctx, `
+			UPDATE vehicle_sessions 
+			SET session_status = 'CLOSED', exit_time = $1, exit_camera_id = $2, updated_at = NOW() 
+			WHERE id = (
+				SELECT id FROM vehicle_sessions 
+				WHERE session_status = 'OPEN' 
+				  AND (plate_number = $3::text OR levenshtein(plate_number, $3::text) <= 2)
+				ORDER BY entry_time DESC LIMIT 1
+				FOR UPDATE SKIP LOCKED
+			)
+			RETURNING id`, capturedAt, cameraID, plate).Scan(&sessionID)
+
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Vehicle exiting without a recorded entry
+			err = tx.QueryRow(ctx, `
+				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, exit_camera_id, exit_time, session_status, updated_at) 
+				VALUES ($1, $2, 'unregistered_exit', $3, $4, 'CLOSED', NOW())
+				RETURNING id`, vehicleType, plate, cameraID, capturedAt).Scan(&sessionID)
+		}
+
+	//  ENTRY & GENERAL GATE LOGIC
+	case "entry", "general":
+		var existingPlate string
+		err = tx.QueryRow(ctx, `
+			SELECT id, plate_number FROM vehicle_sessions 
+			WHERE session_status = 'OPEN' 
+			  AND entry_time > $1::timestamptz - INTERVAL '12 hours' 
+			  AND (
+			      (entry_camera_id = $2 AND plate_number = $3::text AND updated_at > $1::timestamptz - INTERVAL '30 seconds')
+			      OR levenshtein(plate_number, $3::text) <= 2
+			  )
+			ORDER BY entry_time DESC LIMIT 1
+			FOR UPDATE SKIP LOCKED
+		`, capturedAt, cameraID, plate).Scan(&sessionID, &existingPlate)
+
+		if err == nil {
+			// UPDATE existing row with the longer/better plate string AND bump updated_at
+			bestPlate := existingPlate
+			if len(plate) > len(existingPlate) {
+				bestPlate = plate
+			}
+			_, err = tx.Exec(ctx, `
+				UPDATE vehicle_sessions 
+				SET plate_number = $1, updated_at = NOW() 
+				WHERE id = $2`,
+				bestPlate, sessionID)
+		} else {
+			// INSERT NEW SESSION
+			err = tx.QueryRow(ctx, `
+				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, updated_at) 
+				VALUES ($1, $2, 'authorized', $3, $4, 'OPEN', NOW())
+				RETURNING id`, vehicleType, plate, cameraID, capturedAt).Scan(&sessionID)
+		}
+	}
+
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, "error", err
+	}
+
+	_ = tx.Commit(ctx)
+	return sessionID, gateRole, nil
+}
+
+// UpdateSessionMetadata safely updates the JSONB metadata column for late plate reads
+func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UUID, plate string, authStatus string, vehicleSessionID uuid.UUID) error {
+	metadataMap := map[string]interface{}{
+		"license_plate": plate,
+		"auth_status":   authStatus,
+	}
+
+	if vehicleSessionID != uuid.Nil {
+		metadataMap["vehicle_session_id"] = vehicleSessionID.String()
+	}
+
+	metadataJSON, err := json.Marshal(metadataMap)
+	if err != nil {
+		return err
+	}
+
+	_, err = r.db.Exec(ctx, `
+		UPDATE event_sessions 
+		SET metadata = $1
+		WHERE session_id = $2`,
+		metadataJSON, sessionID)
+
+	return err
+}
+
+// ListVehicleSessions returns all vehicle entry/exit logs
+func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSession, error) {
+	query := `SELECT id,plate_number,entry_time,exit_time,entry_camera_id,exit_camera_id,
+			session_status,
+			CASE
+				WHEN exit_time IS NOT NULL THEN EXTRACT(EPOCH FROM (exit_time - entry_time))::bigint
+				ELSE 0
+			END AS duration_seconds
+		FROM vehicle_sessions
+		ORDER BY entry_time DESC
+	`
+	rows, err := r.db.Query(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	// Initialize as empty slice (not nil) so JSON serializes to [] instead of null
+	sessions := make([]models.VehicleSession, 0)
+
+	for rows.Next() {
+		var session models.VehicleSession
+		err := rows.Scan(
+			&session.ID,
+			&session.LicensePlate,
+			&session.EntryTime,
+			&session.ExitTime,
+			&session.EntryCameraID,
+			&session.ExitCameraID,
+			&session.Status,
+			&session.DurationSeconds,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		sessions = append(sessions, session)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return sessions, nil
+}
+
+// // levenshtein calculates the edit distance between two strings (Flicker Issue Fuzzy Match)
+// func levenshtein(s1, s2 string) int {
+// 	lenS1 := len(s1)
+// 	lenS2 := len(s2)
+// 	matrix := make([][]int, lenS1+1)
+// 	for i := range matrix {
+// 		matrix[i] = make([]int, lenS2+1)
+// 		matrix[i][0] = i
+// 	}
+// 	for j := 0; j <= lenS2; j++ {
+// 		matrix[0][j] = j
+// 	}
+// 	for i := 1; i <= lenS1; i++ {
+// 		for j := 1; j <= lenS2; j++ {
+// 			cost := 0
+// 			if s1[i-1] != s2[j-1] {
+// 				cost = 1
+// 			}
+// 			minCost := matrix[i-1][j] + 1
+// 			if matrix[i][j-1]+1 < minCost {
+// 				minCost = matrix[i][j-1] + 1
+// 			}
+// 			if matrix[i-1][j-1]+cost < minCost {
+// 				minCost = matrix[i-1][j-1] + cost
+// 			}
+// 			matrix[i][j] = minCost
+// 		}
+// 	}
+// 	return matrix[lenS1][lenS2]
+// }
+
+// // isPointInPolygon uses the Ray-Casting algorithm to check if a car is inside a drawn zone
+// func isPointInPolygon(point Point, polygon []Point) bool {
+// 	inside := false
+// 	j := len(polygon) - 1
+// 	for i := 0; i < len(polygon); i++ {
+// 		if (polygon[i].Y > point.Y) != (polygon[j].Y > point.Y) &&
+// 			point.X < (polygon[j].X-polygon[i].X)*(point.Y-polygon[i].Y)/(polygon[j].Y-polygon[i].Y)+polygon[i].X {
+// 			inside = !inside
+// 		}
+// 		j = i
+// 	}
+// 	return inside
+// }
+
+// // ProcessLicensePlate with True Polygon Spatial Math
+// func (r *EventRepo) ProcessLicensePlate(ctx context.Context, plate string, cameraID uuid.UUID, carBox models.BBox) (string, error) {
+// 	// 1. Calculate the Center of the Car
+// 	carCenter := Point{
+// 		X: float64(carBox.X) + (float64(carBox.W) / 2.0),
+// 		Y: float64(carBox.Y) + (float64(carBox.H) / 2.0),
+// 	}
+
+// 	// 2. Fetch ALL zones drawn for this specific camera
+// 	rows, err := r.db.Query(ctx, "SELECT id, zone_type, polygon FROM zones WHERE camera_id = $1", cameraID)
+// 	if err != nil {
+// 		return "UNAUTHORIZED", err
+// 	}
+// 	defer rows.Close()
+
+// 	var activeZoneType string
+// 	var activeZoneID *uuid.UUID
+
+// 	// 3. SPATIAL CHECK: Loop through the zones and see which one the car is physically inside!
+// 	for rows.Next() {
+// 		var zID uuid.UUID
+// 		var zType string
+// 		var polyBytes []byte
+
+// 		if err := rows.Scan(&zID, &zType, &polyBytes); err == nil {
+// 			var polygon []Point
+// 			// Convert JSONB polygon array into Go Points
+// 			if err := json.Unmarshal(polyBytes, &polygon); err == nil {
+// 				// If the car's center is inside this polygon, we found our zone!
+// 				if isPointInPolygon(carCenter, polygon) {
+// 					activeZoneType = zType
+// 					activeZoneID = &zID
+// 					break
+// 				}
+// 			}
+// 		}
+// 	}
+
+// 	// 4. Check Authorization Registry
+// 	var authStatus string
+// 	err = r.db.QueryRow(ctx, "SELECT status FROM vehicle_registry WHERE plate_number = $1", plate).Scan(&authStatus)
+// 	if err != nil {
+// 		authStatus = "UNAUTHORIZED"
+// 	} else {
+// 		authStatus = "AUTHORIZED"
+// 	}
+
+// 	// 5. The State Machine (Only triggers if the car is ACTUALLY inside a drawn box!)
+// 	switch activeZoneType {
+// 	case "entry_gate":
+// 		var exists bool
+// 		_ = r.db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM vehicle_sessions WHERE plate_text = $1 AND status = 'OPEN')", plate).Scan(&exists)
+// 		if !exists {
+// 			_, _ = r.db.Exec(ctx, `INSERT INTO vehicle_sessions (camera_id, zone_id, plate_text, authorization_status, status, entry_time) VALUES ($1, $2, $3, $4, 'OPEN', NOW())`, cameraID, activeZoneID, plate, authStatus)
+// 		}
+// 	case "exit_gate":
+// 		var sessionID uuid.UUID
+// 		var entryTime time.Time
+// 		err = r.db.QueryRow(ctx, "SELECT id, entry_time FROM vehicle_sessions WHERE plate_text = $1 AND status = 'OPEN' ORDER BY entry_time DESC LIMIT 1", plate).Scan(&sessionID, &entryTime)
+// 		if err == nil {
+// 			durationSecs := time.Since(entryTime).Seconds()
+// 			_, _ = r.db.Exec(ctx, `UPDATE vehicle_sessions SET status = 'CLOSED', exit_time = NOW(), duration_secs = $1 WHERE id = $2`, durationSecs, sessionID)
+// 		}
+// 	}
+
+// 	return authStatus, nil
+// }

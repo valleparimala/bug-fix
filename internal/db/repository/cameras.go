@@ -52,14 +52,32 @@ func (r *CameraRepo) Get(ctx context.Context, id uuid.UUID) (*models.Camera, err
 }
 
 func (r *CameraRepo) Create(ctx context.Context, c *models.Camera) error {
+
+	if c.GateRole == "" {
+		c.GateRole = "general"
+	}
 	return r.db.QueryRow(ctx, `
-		INSERT INTO cameras (name, rtsp_url, location, status, fps_target)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO cameras (name, rtsp_url, location, status, fps_target, gate_role)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING id, created_at, updated_at`,
-		c.Name, c.RTSPURL, c.Location, c.Status, c.FPSTarget).
+		c.Name, c.RTSPURL, c.Location, c.Status, c.FPSTarget, c.GateRole).
 		Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
 }
 
+// Update allows admins to edit the camera configuration from the React Dashboard
+func (r *CameraRepo) Update(ctx context.Context, c *models.Camera) error {
+	if c.GateRole == "" {
+		c.GateRole = "general"
+	}
+
+	_, err := r.db.Exec(ctx, `
+		UPDATE cameras SET name = $1, rtsp_url = $2, location = $3, fps_target = $4, gate_role = $5, 
+        updated_at = now() 
+		WHERE id = $6`,
+		c.Name, c.RTSPURL, c.Location, c.FPSTarget, c.GateRole, c.ID)
+
+	return err
+}
 func (r *CameraRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {
 	_, err := r.db.Exec(ctx,
 		`UPDATE cameras SET status = $1, updated_at = now() WHERE id = $2`, status, id)

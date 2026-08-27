@@ -1,331 +1,2294 @@
-/* ============================================================
-   Tab 4 — Notifications (Clean Integrated Version)
-   ============================================================ */
+const API_URL = window.BACKEND_URL || "http://localhost:8000";
+(() => {
 
-const TIME_BUCKETS = [
-  { value:'all',   label:'All day',    test:()=>true },
-  { value:'night', label:'Night',      test:h=>h<6 },
-  { value:'morn',  label:'Morning',    test:h=>h>=6&&h<12 },
-  { value:'noon',  label:'Afternoon',  test:h=>h>=12&&h<18 },
-  { value:'eve',   label:'Evening',    test:h=>h>=18 },
-];
+  const {
+    useState,
+    useEffect,
+    useMemo,
+    useRef
+  } = React;
 
-function ChannelChips({ channels }){
-  if (!channels || channels.length === 0) return null;
-  return (
-    <div style={{ display:'flex', gap:4 }}>
-      {channels.map(c=>(
-        <span key={c} className="mono" style={{ fontSize:9, letterSpacing:'.03em', padding:'2px 5px',
-          borderRadius:4, color:'var(--ac-2)', background:'rgba(59,130,246,.12)',
-          border:'1px solid rgba(59,130,246,.25)' }}>{c.toUpperCase()}</span>))}
-    </div>);
-}
+  function getCamera(notification) {
 
-function FilterChecks({ selected, onToggle }){
-  const activeTypes = window.INCIDENT_TYPES.filter(t => (window.ACTIVE_CATEGORIES || []).includes(t.key));
-  return (
-    <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
-      {activeTypes.map(t=>{
-        const on = selected.includes(t.key);
-        
-        const emoji = t.emoji;
+    const x =
+      notification?.inc || {};
 
-        return (
-          <button key={t.key} onClick={()=>onToggle(t.key)} style={{ display:'flex', alignItems:'center',
-            gap:10, padding:'7px 9px', borderRadius:7, background: on?'var(--panel-2)':'transparent',
-            border:`1px solid ${on?t.hex+'55':'var(--line)'}`, textAlign:'left' }}>
-            <span style={{ width:16, height:16, borderRadius:5, flex:'0 0 auto', display:'flex',
-              alignItems:'center', justifyContent:'center', background: on?t.hex:'transparent',
-              border:`1.5px solid ${on?t.hex:'var(--tx-4)'}` }}>
-              {on && <Icon name="check" size={11} stroke={3} style={{ color:'#0a0e16' }}/>}</span>
-            <span style={{ fontSize: 14, lineHeight: 1, display: 'flex', alignItems: 'center' }}>{emoji}</span>
-            <span style={{ fontSize:12.5, color: on?'var(--tx)':'var(--tx-3)' }}>{t.label}</span>
-          </button>);
-      })}
-    </div>);
-}
+    const cameras =
+      window.CAMERAS || [];
 
-function NotifDetail({ n, onClose, onAck }){
-  if(!n) return null;
-  const x = n.inc || {}; 
-  const isRead = n.read;
-  const camerasList = window.CAMERAS || [];
-  const cam = camerasList.find(c => c.id === x.camId) || { name: 'Camera', location: 'General', id: x.camId, status: 'live' };
 
-  // Securely Fetch Pre-signed S3 URL from Go API
-  const [clipUrl, setClipUrl] = React.useState(null);
-  // const clipUrl = x.ClipPath
-  // let finalUrl = clipUrl;
-  // if (finalUrl && finalUrl.includes('//minio:9000')) {
-  //         finalUrl = finalUrl.replace('//minio:9000', '//localhost:9000');
-  //       }
-  const [loading, setLoading] = React.useState(true);
+    return (
+      cameras.find(
+        camera =>
+          String(camera.id) ===
+          String(x.camId)
+      ) || {
+        id: x.camId || '',
+        name: x.camId || 'Camera',
+        location: ''
+      }
+    );
+  }
 
-  React.useEffect(() => {
-    setLoading(true);
-    fetch(`http://localhost:8000/api/events/${n.id}/clip`)
-      .then(res => {
-        if (!res.ok) throw new Error();
-        return res.json();
-      })
-      .then(data => {
-        setClipUrl(data.clip_url);
-        setLoading(false);
-      })
-      .catch(() => {
-        setClipUrl(null);
-        setLoading(false);
-      });
-  }, [n.id]);
 
-  return (
-    <div style={{ position:'absolute', top:0, right:0, bottom:0, width:360, zIndex:40,
-      background:'var(--panel)', borderLeft:'1px solid var(--line-strong)', boxShadow:'-12px 0 40px rgba(0,0,0,.4)',
-      display:'flex', flexDirection:'column' }}>
-      
-      {/* HEADER */}
-      <div style={{ display:'flex', alignItems:'center', gap:10, padding:'13px 16px', borderBottom:'1px solid var(--line)' }}>
-        <TypeBadge type={x.type}/>
-        <SevBadge sev={x.sev}/>
-        <button onClick={onClose} style={{ marginLeft:'auto', color:'var(--tx-3)' }}><Icon name="x" size={18}/></button>
-      </div>
+  function getConfidence(notification) {
 
-      <div style={{ flex:1, overflowY:'auto', padding:16, display:'flex', flexDirection:'column', gap:16 }}>
-        
-        {/* VIDEO SNAPSHOT AREA */}
-        <div style={{ position:'relative', aspectRatio:'16/9', borderRadius:9, overflow:'hidden', border: '1px solid var(--line)', background: '#0a0a0a' }}>
-          
-          {/* HTML5 Secured Video Stream Player */}
-          {loading ? (
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--tx-3)', fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
-              Retrieving secure video stream...
-            </div>
-          ) : clipUrl ? (
-            <video 
-              src={clipUrl} 
-              autoPlay 
-              loop 
-              muted 
-              playsInline
-              controls
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }} 
-            />
-          ) : (
-            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--tx-4)', fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
-              Video clip unavailable
-            </div>
-          )}
-          
-          {/* SNIPPET BADGE */}
-          <div style={{ position: 'absolute', top: 8, left: 8, background: 'rgba(239, 68, 68, 0.85)', color: '#fff', fontSize: 9, padding: '3px 6px', borderRadius: 4, fontWeight: 700, letterSpacing: '.05em', backdropFilter: 'blur(4px)', zIndex: 15 }}>
-            <span style={{ display:'inline-block', width:6, height:6, borderRadius:'50%', background:'#fff', marginRight:5, animation:'blink 1.5s infinite' }}></span>
-            SNIPPET
-          </div>
+    const value =
+      Number(
+        notification?.inc?.conf
+      );
 
-          {/* OVERLAY CONTROLS */}
-          {/* <div style={{ position:'absolute', bottom:0, left:0, right:0, background:'linear-gradient(to top, rgba(0,0,0,0.9), transparent)', padding:'30px 12px 10px', display:'flex', alignItems:'center', gap:12, zIndex: 10 }}>
-            <button style={{ width:28, height:28, borderRadius:'50%', background:'var(--ac)', color:'#fff', display:'flex', alignItems:'center', justifyContent:'center', border:'none', cursor:'pointer' }}>
-              <Icon name="play" size={14} fill="#fff" />
-            </button>
-            <div style={{ flex:1, height:4, background:'rgba(255,255,255,0.3)', borderRadius:2, position:'relative' }}>
-              <div style={{ width:'40%', height:'100%', background:'var(--ac)', borderRadius:2 }}>
-                <div style={{ position:'absolute', left:'40%', top:-3, width:10, height:10, borderRadius:'50%', background:'#fff', transform:'translateX(-50%)' }}></div>
-              </div>
-            </div>
-            <span className="mono" style={{ fontSize:10, color:'#fff', fontWeight:600 }}>-00:08</span>
-          </div> */}
-        </div>
 
-        {/* TEXT TITLES */}
-        <div>
-          <div style={{ fontSize:15, fontWeight:600, marginBottom:3 }}>{x.note}</div>
-          <div className="mono" style={{ fontSize:11.5, color:'var(--tx-4)' }}>{n.id} · trigger {x.id}</div>
-        </div>
+    if (!Number.isFinite(value)) {
+      return null;
+    }
 
-        {/* DETAILS GRID */}
-        <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:13 }}>
-          {[
-            ['Camera', cam.name],
-            ['Zone', cam.location || 'General'],
-            ['Detected', typeof fmtTimeS === 'function' ? fmtTimeS(x.ts) : 'Recently'],
-            ['Date', typeof fmtDate === 'function' ? fmtDate(x.ts) : 'Today'],
-            ['Confidence', `${Math.round((x.conf || 0.85) * 100)}%`],
-            ['Sensor', cam.id.substring(0,8)]
-          ].map(([k,v])=>(
-            <div key={k}>
-              <div style={{ fontSize:10, letterSpacing:'.06em', textTransform:'uppercase', color:'var(--tx-4)', marginBottom:3 }}>{k}</div>
-              <div style={{ fontSize:13, color:'var(--tx)', fontWeight:500 }}>{v}</div>
-            </div>
-          ))}
-        </div>
 
-        {/* STATUS INFO */}
-        <div style={{ padding:13, borderRadius:9, background:'var(--panel-2)', border:'1px solid var(--line)', display:'flex', flexDirection:'column', gap:11 }}>
-          <div className="disp" style={{ fontSize:11, fontWeight:600, letterSpacing:'.05em', textTransform:'uppercase', color:'var(--tx-3)' }}>Notification</div>
-          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between' }}>
-            <span style={{ fontSize:12, color:'var(--tx-3)' }}>Status</span>
-            <span style={{ display:'inline-flex', alignItems:'center', gap:6, fontSize:11, fontWeight:600, color: 'var(--ok)' }}>
-              <Icon name="check" size={12}/>Logged</span>
-          </div>
-        </div>
+    if (value <= 1) {
+      return Math.round(
+        value * 100
+      );
+    }
 
-        {/* ACKNOWLEDGE BUTTON */}
-        <button 
-          onClick={() => onAck(n)} 
-          disabled={isRead} 
-          style={{ height:42, borderRadius:9, fontWeight:600, fontSize:13.5,
-            color: isRead ? 'var(--tx-3)' : '#fff', 
-            background: isRead ? 'var(--panel-2)' : 'var(--ac)',
-            border: `1px solid ${isRead ? 'var(--line)' : 'var(--ac)'}`, 
-            transition: 'all 0.2s ease',
-            boxShadow: isRead ? 'none' : '0 4px 16px var(--ac-glow)', 
-            cursor: isRead ? 'default' : 'pointer',
-            display:'flex', alignItems:'center', justifyContent:'center', gap:8 
-          }}>
-          <Icon name="check" size={16}/>
-          {isRead ? 'Acknowledged' : 'Acknowledge incident'}
-        </button>
-      </div>
-    </div>);
-}
 
-function NotifRow({ n, active, onClick }){
-  const x = n.inc; 
-  const cam = (window.CAMERAS || []).find(c=>c.id===x.camId) || { name: 'Network Stream', id: x.camId };
-  
-  const isUnread = !n.read;
-  const confidencePercent = Math.round((x.conf || 0.85) * 100);
-  const rowStyle = {
-    display:'flex', alignItems:'center', gap:13, width:'100%', textAlign:'left',
-    padding:'11px 14px', borderRadius:9, transition:'all .2s ease', cursor:'pointer',
-    background: active ? 'var(--panel-3)' : (isUnread ? 'rgba(239, 68, 68, 0.05)' : 'var(--panel)'),
-    border: `1px solid ${active ? 'var(--ac)' : (isUnread ? 'rgba(239, 68, 68, 0.3)' : 'var(--line)')}`,
-    boxShadow: isUnread && !active ? 'inset 4px 0 0 var(--fire), 0 0 15px rgba(239, 68, 68, 0.1)' : 'none'
-  };
+    return Math.round(value);
+  }
 
-  return (
-    <button 
-      onClick={onClick} style={rowStyle} onMouseEnter={e=>{ if(!active){e.currentTarget.style.background=isUnread?'rgba(239, 68, 68, 0.1)':'var(--panel-2)';}}}
-      onMouseLeave={e=>{ if(!active){e.currentTarget.style.background=isUnread?'rgba(239, 68, 68, 0.05)':'var(--panel)';}}}>
-      <span style={{ width: 8, height: 8, borderRadius:'50%', flex:'0 0 auto',background: isUnread ? 'var(--fire)' : 'transparent', 
-        boxShadow: isUnread ? '0 0 8px var(--fire)' : 'none',animation: isUnread ? 'pulse-dot 1.5s infinite' : 'none'}}/>
 
-      <TypeBadge type={x.type} size="m" withLabel={false}/>
-      
-      <div style={{ minWidth:0, flex:'0 0 196px' }}>
-        <span className="mono" style={{ fontSize: 14, fontWeight: 700, color: 'var(--ac-2)', background: 'rgba(59, 130, 246, 0.15)', padding: '1px 4px', borderRadius: 3, border: '1px solid rgba(59, 130, 246, 0.2)' }}>
-            {confidencePercent}%
+  function getNotificationTitle(notification) {
+
+    const x =
+      notification?.inc || {};
+
+
+    if (x.note) {
+      return String(x.note);
+    }
+
+
+    if (x.type) {
+
+      const label =
+        String(x.type)
+          .replaceAll('_', ' ')
+          .trim()
+          .toUpperCase();
+
+
+      if (
+        label.endsWith('DETECTED')
+      ) {
+        return label;
+      }
+
+
+      return `${label} DETECTED`;
+    }
+
+
+    return 'DETECTION';
+  }
+
+
+  function safeText(value) {
+
+    if (
+      value === undefined ||
+      value === null
+    ) {
+      return '';
+    }
+
+    return String(value);
+  }
+
+
+  function normalizeSeverity(value) {
+
+    return String(
+      value || ''
+    )
+      .trim()
+      .toLowerCase();
+  }
+
+
+  function formatTime(value) {
+
+    if (!value) {
+      return '—';
+    }
+
+
+    const date =
+      new Date(value);
+
+
+    if (
+      Number.isNaN(
+        date.getTime()
+      )
+    ) {
+      return '—';
+    }
+
+
+    return date.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+  }
+
+
+  function formatDateTime(value) {
+
+    if (!value) {
+      return '—';
+    }
+
+
+    const date =
+      new Date(value);
+
+
+    if (
+      Number.isNaN(
+        date.getTime()
+      )
+    ) {
+      return '—';
+    }
+
+
+    return date.toLocaleString([], {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit'
+    });
+  }
+
+
+  function relativeTime(value) {
+
+    if (!value) {
+      return '';
+    }
+
+
+    /*
+      Reuse your application's existing
+      relative-time helper when available.
+    */
+
+    if (
+      typeof window.relTime ===
+      'function'
+    ) {
+      return window.relTime(value);
+    }
+
+
+    const date =
+      new Date(value);
+
+
+    if (
+      Number.isNaN(
+        date.getTime()
+      )
+    ) {
+      return '';
+    }
+
+
+    const seconds =
+      Math.max(
+        0,
+        Math.floor(
+          (
+            Date.now() -
+            date.getTime()
+          ) / 1000
+        )
+      );
+
+
+    if (seconds < 60) {
+      return `${seconds}s ago`;
+    }
+
+
+    const minutes =
+      Math.floor(
+        seconds / 60
+      );
+
+
+    if (minutes < 60) {
+      return `${minutes}m ago`;
+    }
+
+
+    const hours =
+      Math.floor(
+        minutes / 60
+      );
+
+
+    if (hours < 24) {
+      return `${hours}h ago`;
+    }
+
+
+    const days =
+      Math.floor(
+        hours / 24
+      );
+
+
+    return `${days}d ago`;
+  }
+
+
+  function toInputDate(value) {
+
+    if (!value) {
+      return '';
+    }
+
+
+    const date =
+      new Date(value);
+
+
+    if (
+      Number.isNaN(
+        date.getTime()
+      )
+    ) {
+      return '';
+    }
+
+
+    const year =
+      date.getFullYear();
+
+    const month =
+      String(
+        date.getMonth() + 1
+      ).padStart(2, '0');
+
+    const day =
+      String(
+        date.getDate()
+      ).padStart(2, '0');
+
+
+    return `${year}-${month}-${day}`;
+  }
+
+
+  function formatSelectedDate(value) {
+
+    if (!value) {
+      return 'All Dates';
+    }
+
+
+    const date =
+      new Date(
+        `${value}T00:00:00`
+      );
+
+
+    if (
+      Number.isNaN(
+        date.getTime()
+      )
+    ) {
+      return 'All Dates';
+    }
+
+
+    return date.toLocaleDateString([], {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+  }
+
+
+  function getSnapshot(notification) {
+
+    const x =
+      notification?.inc || {};
+
+
+    return (
+      x.snapshot_url ||
+      x.snapshotUrl ||
+      x.image_url ||
+      x.imageUrl ||
+      x.frame_url ||
+      x.frameUrl ||
+      x.thumbnail_url ||
+      x.thumbnailUrl ||
+      notification.snapshot_url ||
+      notification.snapshotUrl ||
+      notification.image_url ||
+      notification.imageUrl ||
+      null
+    );
+  }
+
+
+  /* ============================================================
+     SEVERITY BADGE
+     ============================================================ */
+
+  function NotificationSeverity({
+    severity
+  }) {
+
+    const value =
+      normalizeSeverity(
+        severity
+      );
+
+
+    let color =
+      'var(--tx-3)';
+
+    let background =
+      'var(--panel-2)';
+
+    let border =
+      'var(--line)';
+
+
+    if (
+      value === 'critical' ||
+      value === 'high'
+    ) {
+
+      color =
+        'var(--fire)';
+
+      background =
+        'rgba(178,83,83,.08)';
+
+      border =
+        'rgba(178,83,83,.18)';
+    }
+
+    else if (
+      value === 'medium'
+    ) {
+
+      color =
+        '#a46b1b';
+
+      background =
+        'rgba(164,107,27,.08)';
+
+      border =
+        'rgba(164,107,27,.18)';
+    }
+
+    else if (
+      value === 'low'
+    ) {
+
+      color =
+        'var(--ac)';
+
+      background =
+        'rgba(49,95,145,.08)';
+
+      border =
+        'rgba(49,95,145,.16)';
+    }
+
+
+    return (
+
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+
+          gap: 6,
+
+          padding: '5px 9px',
+
+          borderRadius: 999,
+
+          background,
+
+          border:
+            `1px solid ${border}`,
+
+          color,
+
+          fontSize: 10.5,
+
+          fontWeight: 650,
+
+          whiteSpace: 'nowrap',
+
+          textTransform: 'capitalize'
+        }}
+      >
+
+        <span
+          style={{
+            width: 6,
+            height: 6,
+
+            borderRadius: '50%',
+
+            background: color
+          }}
+        />
+
+
+        {
+          value
+            ? value.charAt(0).toUpperCase() +
+              value.slice(1)
+            : 'Unknown'
+        }
+
+      </span>
+    );
+  }
+
+
+  /* ============================================================
+     STATUS
+     ============================================================ */
+
+  function NotificationStatus({
+    read
+  }) {
+
+    return (
+
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+
+          gap: 6,
+
+          color:
+            read
+              ? 'var(--tx-3)'
+              : 'var(--ok)',
+
+          fontSize: 11.5,
+
+          fontWeight: 600
+        }}
+      >
+
+        <span
+          style={{
+            width: 7,
+            height: 7,
+
+            borderRadius: '50%',
+
+            background:
+              read
+                ? 'var(--tx-4)'
+                : 'var(--ok)'
+          }}
+        />
+
+
+        {
+          read
+            ? 'Read'
+            : 'New'
+        }
+
+      </span>
+    );
+  }
+
+
+  /* ============================================================
+     DETAIL ROW
+     ============================================================ */
+
+  function NotificationDetailRow({
+    label,
+    value
+  }) {
+
+    return (
+
+      <div
+        style={{
+          display: 'grid',
+
+          gridTemplateColumns:
+            '100px 1fr',
+
+          gap: 14,
+
+          alignItems: 'start',
+
+          padding: '11px 0'
+        }}
+      >
+
+        <span
+          style={{
+            color: 'var(--tx-3)',
+
+            fontSize: 11.5
+          }}
+        >
+          {label}
         </span>
+
+
+        <span
+          style={{
+            color: 'var(--tx)',
+
+            fontSize: 12,
+
+            fontWeight: 500,
+
+            lineHeight: 1.45,
+
+            textAlign: 'right',
+
+            overflowWrap: 'anywhere'
+          }}
+        >
+          {value || '—'}
+        </span>
+
       </div>
-      
-      <div style={{ minWidth:0, flex:'0 0 196px' }}>
-        <div style={{ fontSize:13, fontWeight:600, color: isUnread ? '#fff' : 'var(--tx)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{x.note}</div>
-        <div className="mono" style={{ fontSize:10.5, color:'var(--tx-4)' }}>{n.id.substring(0,8)}</div>
-      </div>
-      
-      <div style={{ display:'flex', alignItems:'center', gap:7, minWidth:0, flex:1 }}>
-        <Icon name="camera" size={13} style={{ color:'var(--tx-4)' }}/>
-        <span style={{ fontSize:12.5, color:'var(--tx-2)', overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{cam.name}</span>
-      </div>
-      
-      <div style={{ textAlign:'right', flex:'0 0 auto', width:78 }}>
-        <div className="mono" style={{ fontSize:12, color:'var(--tx)' }}>{fmtTime(x.ts)}</div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6, marginTop: 2 }}>
-            <div className="mono" style={{ fontSize:10, color: isUnread ? 'var(--fire)' : 'var(--tx-4)' }}>
-                {window.relTime ? window.relTime(x.ts) : 'Just now'}
-            </div>
+    );
+  }
+
+
+  /* ============================================================
+     NOTIFICATION ROW
+     ============================================================ */
+
+  function NotifRow({
+    n,
+    active,
+    onClick
+  }) {
+
+    const x =
+      n?.inc || {};
+
+    const camera =
+      getCamera(n);
+
+    const confidence =
+      getConfidence(n);
+
+    const unread =
+      !n.read;
+
+
+    return (
+
+      <button
+        type="button"
+
+        onClick={onClick}
+
+        style={{
+          width: '100%',
+
+          display: 'grid',
+
+          gridTemplateColumns:
+            '8px 36px 58px minmax(190px,1.4fr) minmax(150px,.9fr) 100px 96px 18px',
+
+          gap: 12,
+
+          alignItems: 'center',
+
+          padding: '14px 16px',
+
+          background:
+            active
+              ? 'rgba(49,95,145,.055)'
+              : 'var(--panel)',
+
+          border:
+            active
+              ? '1px solid var(--ac)'
+              : '1px solid var(--line)',
+
+          borderRadius: 9,
+
+          textAlign: 'left',
+
+          cursor: 'pointer',
+
+          transition:
+            'background .15s ease, border-color .15s ease'
+        }}
+      >
+
+
+        {/* UNREAD INDICATOR */}
+
+        <span
+          style={{
+            width: 7,
+            height: 7,
+
+            borderRadius: '50%',
+
+            background:
+              unread
+                ? 'var(--fire)'
+                : 'transparent'
+          }}
+        />
+
+
+        {/* DETECTION ICON */}
+
+        <div
+          style={{
+            width: 32,
+            height: 32,
+
+            display: 'flex',
+
+            alignItems: 'center',
+
+            justifyContent: 'center'
+          }}
+        >
+
+          <TypeBadge
+            type={x.type}
+
+            size="m"
+
+            withLabel={false}
+          />
+
         </div>
-      </div>
-      
-      <SevBadge sev={x.sev}/>
-    </button>);
-}
 
-function Notifications({ list = [], onAcknowledge }){
-  const [allDays, setAllDays] = useState(false);
-  const [day, setDay] = useState(NOW);
-  const [types, setTypes] = useState(window.INCIDENT_TYPES.map(t => t.key)); 
-  const [camId, setCamId] = useState('all');
-  const [sel, setSel] = useState(null);
 
-  const camOpts = [{value:'all',label:'All cameras'}, ...(window.CAMERAS || []).map(c=>({value:c.id,label:c.name}))];
+        {/* CONFIDENCE */}
 
-  const filtered = useMemo(()=> (list || []).filter(n=>{
-    const x = n.inc;
-    if(!allDays && !sameDay(x.ts, day)) return false;
-    const resolvedType = window.resolveIncidentKey(x.type);
-    const activeCats = window.ACTIVE_CATEGORIES || [];
-    if (!activeCats.includes(resolvedType)) return false;
-    if(!types.includes(resolvedType)) return false;
-    if(camId!=='all' && x.camId!==camId) return false;
-    return true;
-  }),[list, allDays, day, types, camId, window.ACTIVE_CATEGORIES]);
+        <span
+          className="mono"
 
-  const ack = n => { 
-    if (onAcknowledge) onAcknowledge(n.id); 
-    setSel({...n, read: true}); 
-  };
+          style={{
+            justifySelf: 'start',
 
-  return (
-    <div style={{ position:'relative', height:'100%', display:'flex', flexDirection:'column', padding:'16px 20px 18px', gap:14 }}>
-      <div style={{ display:'flex', alignItems:'center', gap:12 }}>
-          <h2 className="disp" style={{ margin:0, fontSize:17 }}>Notifications Log ({filtered.length})</h2>
-          <span style={{ fontSize:12, color:'var(--tx-3)' }}>AI Live Feed Active</span>
-      </div>
+            padding: '4px 6px',
 
-      <div style={{ display:'grid', gridTemplateColumns:'258px 1fr', gap:14, flex:1, minHeight:0 }}>
-        {/* SIDEBAR */}
-        <div style={{ display:'flex', flexDirection:'column', gap:12, overflowY:'auto', minHeight: 0, paddingBottom: 50, paddingRight: 4 }}>
-          <Panel title="Date" icon="calendar" pad={14} style={{ flexShrink: 0 }}>
-            <Calendar selected={day} onPick={d=>{ setDay(d); setAllDays(false); }}/>
-          </Panel>
-          
-          <Panel title="Incident Type" icon="filter" pad={14} style={{ flexShrink: 0 }}>
-            <FilterChecks selected={types} onToggle={k => setTypes(t=>t.includes(k)?t.filter(x=>x!==k):[...t,k])}/>
-          </Panel>
-          <Panel title="Camera Source" icon="camera" pad={14} style={{ flexShrink: 0 }}>
-            {/*DROPDOWN */}
-            <div style={{ position: 'relative' }}>
-              <select 
-                value={camId} 
-                onChange={(e) => setCamId(e.target.value)}
-                style={{ 
-                  width: '100%', appearance: 'none', background: 'var(--panel-2)', 
-                  border: '1px solid var(--line)', color: 'var(--tx)', 
-                  padding: '9px 12px', borderRadius: 8, fontSize: 13, cursor: 'pointer',
-                  fontWeight: 500, outline: 'none'
+            borderRadius: 5,
+
+            background:
+              'rgba(49,95,145,.08)',
+
+            border:
+              '1px solid rgba(49,95,145,.14)',
+
+            color: 'var(--ac)',
+
+            fontSize: 11,
+
+            fontWeight: 700
+          }}
+        >
+
+          {
+            confidence !== null
+              ? `${confidence}%`
+              : '—'
+          }
+
+        </span>
+
+
+        {/* DETECTION NAME */}
+
+        <div
+          style={{
+            minWidth: 0
+          }}
+        >
+
+          <div
+            style={{
+              color: 'var(--tx)',
+
+              fontSize: 13,
+
+              fontWeight: 700,
+
+              whiteSpace: 'nowrap',
+
+              overflow: 'hidden',
+
+              textOverflow: 'ellipsis',
+
+              textTransform: 'uppercase'
+            }}
+          >
+            {
+              getNotificationTitle(n)
+            }
+          </div>
+
+
+          {/* EXISTING EVENT ID */}
+
+          <div
+            className="mono"
+
+            style={{
+              marginTop: 3,
+
+              color: 'var(--tx-4)',
+
+              fontSize: 10.5
+            }}
+          >
+            {
+              safeText(
+                n.id
+              ).substring(0, 8)
+            }
+          </div>
+
+        </div>
+
+
+        {/* CAMERA / VIDEO SOURCE */}
+
+        <div
+          style={{
+            minWidth: 0,
+
+            display: 'flex',
+
+            alignItems: 'center',
+
+            gap: 7
+          }}
+        >
+
+          <Icon
+            name="camera"
+
+            size={13}
+
+            style={{
+              flexShrink: 0,
+
+              color: 'var(--tx-3)'
+            }}
+          />
+
+
+          <span
+            style={{
+              color: 'var(--tx-2)',
+
+              fontSize: 12,
+
+              whiteSpace: 'nowrap',
+
+              overflow: 'hidden',
+
+              textOverflow: 'ellipsis'
+            }}
+          >
+            {camera.name}
+          </span>
+
+        </div>
+
+
+        {/* TIME */}
+
+        <div
+          style={{
+            textAlign: 'right'
+          }}
+        >
+
+          <div
+            className="mono"
+
+            style={{
+              color: 'var(--tx)',
+
+              fontSize: 11.5
+            }}
+          >
+            {
+              formatTime(
+                x.ts
+              )
+            }
+          </div>
+
+
+          <div
+            style={{
+              marginTop: 3,
+
+              color:
+                unread
+                  ? 'var(--fire)'
+                  : 'var(--tx-4)',
+
+              fontSize: 10
+            }}
+          >
+            {
+              relativeTime(
+                x.ts
+              )
+            }
+          </div>
+
+        </div>
+
+
+        {/* SEVERITY */}
+
+        <NotificationSeverity
+          severity={x.sev}
+        />
+
+
+        {/* DETAILS ARROW */}
+
+        <Icon
+          name="chevright"
+
+          size={15}
+
+          style={{
+            color: 'var(--tx-3)'
+          }}
+        />
+
+      </button>
+    );
+  }
+
+
+  /* ============================================================
+     NOTIFICATION DETAILS
+
+     Data remains based on the same n.inc notification object.
+
+     Existing clip fetching logic remains in this component,
+     but playback is not shown in the UI.
+     ============================================================ */
+
+  function NotifDetail({
+    n,
+    onClose
+  }) {
+
+    if (!n) {
+      return null;
+    }
+
+
+    const x =
+      n.inc || {};
+
+    const camera =
+      getCamera(n);
+
+    const snapshot =
+      getSnapshot(n);
+
+
+    /*
+      KEEP EXISTING CLIP FETCH LOGIC.
+
+      This is intentionally retained from your original file so
+      existing backend integration is not removed.
+
+      It is NOT displayed as a playback player in this new UI.
+    */
+
+    const [
+      clipUrl,
+      setClipUrl
+    ] = useState(null);
+
+
+    const [
+      loading,
+      setLoading
+    ] = useState(true);
+
+
+    useEffect(() => {
+
+      setLoading(true);
+
+
+      fetch(
+        `${API_URL}/api/events/${n.id}/clip`
+      )
+
+        .then(response => {
+
+          if (!response.ok) {
+            throw new Error();
+          }
+
+          return response.json();
+        })
+
+        .then(data => {
+
+          setClipUrl(
+            data.clip_url
+          );
+
+          setLoading(false);
+        })
+
+        .catch(() => {
+
+          setClipUrl(null);
+
+          setLoading(false);
+        });
+
+    }, [n.id]);
+
+
+    return (
+
+      <div
+        style={{
+          background:
+            'var(--panel)',
+
+          border:
+            '1px solid var(--line)',
+
+          borderRadius: 9,
+
+          boxShadow:
+            'var(--shadow-sm)',
+
+          overflow: 'hidden'
+        }}
+      >
+
+
+        {/* HEADER */}
+
+        <div
+          style={{
+            minHeight: 58,
+
+            display: 'flex',
+
+            alignItems: 'center',
+
+            padding: '0 18px',
+
+            borderBottom:
+              '1px solid var(--line-soft)'
+          }}
+        >
+
+          <span
+            style={{
+              color: 'var(--tx)',
+
+              fontSize: 15,
+
+              fontWeight: 650
+            }}
+          >
+            Notification Details
+          </span>
+
+
+          <button
+            type="button"
+
+            onClick={onClose}
+
+            style={{
+              marginLeft: 'auto',
+
+              width: 30,
+              height: 30,
+
+              display: 'flex',
+
+              alignItems: 'center',
+
+              justifyContent: 'center',
+
+              padding: 0,
+
+              background: 'transparent',
+
+              border: 'none',
+
+              color: 'var(--tx-3)',
+
+              cursor: 'pointer'
+            }}
+          >
+
+            <Icon
+              name="x"
+              size={17}
+            />
+
+          </button>
+
+        </div>
+
+
+        {/* CONTENT */}
+
+        <div
+          style={{
+            padding: '18px'
+          }}
+        >
+
+
+          {/* ALERT TYPE */}
+
+          <div
+            style={{
+              display: 'grid',
+
+              gridTemplateColumns:
+                '100px 1fr',
+
+              gap: 14,
+
+              alignItems: 'center',
+
+              padding: '11px 0'
+            }}
+          >
+
+            <span
+              style={{
+                color: 'var(--tx-3)',
+
+                fontSize: 11.5
+              }}
+            >
+              Alert Type
+            </span>
+
+
+            <div
+              style={{
+                display: 'flex',
+
+                justifyContent: 'flex-end'
+              }}
+            >
+
+              <NotificationSeverity
+                severity={x.sev}
+              />
+
+            </div>
+
+          </div>
+
+
+          {/* CAMERA */}
+
+          <NotificationDetailRow
+            label="Camera"
+            value={camera.name}
+          />
+
+
+          {/* LOCATION ONLY IF REAL LOCATION EXISTS */}
+
+          {camera.location && (
+
+            <NotificationDetailRow
+              label="Location"
+              value={camera.location}
+            />
+
+          )}
+
+
+          {/* TIME */}
+
+          <NotificationDetailRow
+            label="Time"
+
+            value={
+              formatDateTime(
+                x.ts
+              )
+            }
+          />
+
+
+          {/* STATUS */}
+
+          <div
+            style={{
+              display: 'grid',
+
+              gridTemplateColumns:
+                '100px 1fr',
+
+              gap: 14,
+
+              alignItems: 'center',
+
+              padding: '11px 0'
+            }}
+          >
+
+            <span
+              style={{
+                color: 'var(--tx-3)',
+
+                fontSize: 11.5
+              }}
+            >
+              Status
+            </span>
+
+
+            <div
+              style={{
+                display: 'flex',
+
+                justifyContent: 'flex-end'
+              }}
+            >
+
+              <NotificationStatus
+                read={n.read}
+              />
+
+            </div>
+
+          </div>
+
+
+          {/* SEPARATOR */}
+
+          <div
+            style={{
+              height: 1,
+
+              margin:
+                '11px 0 17px',
+
+              background:
+                'var(--line)'
+            }}
+          />
+
+
+          {/* SUMMARY */}
+
+          <div
+            style={{
+              display: 'grid',
+
+              gridTemplateColumns:
+                '100px 1fr',
+
+              gap: 14,
+
+              alignItems: 'start'
+            }}
+          >
+
+            <span
+              style={{
+                color: 'var(--tx-3)',
+
+                fontSize: 11.5
+              }}
+            >
+              Summary
+            </span>
+
+
+            <span
+              style={{
+                color: 'var(--tx)',
+
+                fontSize: 12.5,
+
+                lineHeight: 1.55
+              }}
+            >
+              {
+                getNotificationTitle(n)
+              }
+            </span>
+
+          </div>
+
+
+          {/* SNAPSHOT */}
+
+          {snapshot && (
+
+            <div
+              style={{
+                marginTop: 22
+              }}
+            >
+
+              <div
+                style={{
+                  marginBottom: 9,
+
+                  color: 'var(--tx-3)',
+
+                  fontSize: 11.5
                 }}
               >
-                {camOpts.map(opt => (
-                  <option key={opt.value} value={opt.value} style={{ background: '#0a0e16', color: '#fff' }}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <Icon name="chevdown" size={15} style={{ position: 'absolute', right: 12, top: 10, color: 'var(--tx-3)', pointerEvents: 'none' }}/>
-            </div>
-          </Panel>
-        </div>
+                Snapshot
+              </div>
 
-        {/* LIST */}
-        <div style={{ display:'flex', flexDirection:'column', gap:8, overflowY:'auto' }}>
-          {filtered.length===0 ? (
-            <div style={{ textAlign:'center', color:'var(--tx-4)', marginTop:100 }}>
-              <Icon name="bell" size={32}/><p>Listening for detections...</p>
+
+              <img
+                src={snapshot}
+
+                alt="Detection snapshot"
+
+                style={{
+                  width: '100%',
+
+                  display: 'block',
+
+                  maxHeight: 280,
+
+                  objectFit: 'contain',
+
+                  background:
+                    'var(--panel-2)',
+
+                  border:
+                    '1px solid var(--line)',
+
+                  borderRadius: 8
+                }}
+              />
+
             </div>
-          ) : (
-            filtered.map(n=>(<NotifRow key={n.id} n={n} active={sel&&sel.id===n.id} onClick={()=>setSel(n)}/>))
+
           )}
+
         </div>
+
       </div>
-      {sel && <NotifDetail n={sel} onClose={()=>setSel(null)} onAck={ack}/>}
-    </div>);
-}
+    );
+  }
 
-function tabBtn(on){
-  return { padding:'7px 12px', borderRadius:7, fontSize:12, fontWeight:600,
-    color: on?'#fff':'var(--tx-3)', background: on?'var(--ac)':'var(--panel-2)',
-    border:`1px solid ${on?'var(--ac)':'var(--line)'}`, cursor:'pointer', flex:'0 0 auto' };
-}
 
-Object.assign(window, { Notifications, NotifRow, NotifDetail });
+  /* ============================================================
+     MAIN NOTIFICATIONS COMPONENT
+
+     Keeps the original real:
+       list
+       date filtering
+       active category filtering
+       camera filtering
+       type filtering
+     ============================================================ */
+
+  function Notifications({
+    list = []
+  }) {
+
+    /*
+      Original state behavior retained.
+    */
+
+    const [
+      allDays,
+      setAllDays
+    ] = useState(false);
+
+
+    const [
+      day,
+      setDay
+    ] = useState(
+      typeof NOW !==
+        'undefined'
+        ? NOW
+        : new Date()
+    );
+
+
+    const [
+      types,
+      setTypes
+    ] = useState(
+      window.INCIDENT_TYPES
+        ? window.INCIDENT_TYPES.map(
+            type => type.key
+          )
+        : []
+    );
+
+
+    const [
+      camId,
+      setCamId
+    ] = useState('all');
+
+
+    const [
+      selectedId,
+      setSelectedId
+    ] = useState(null);
+
+
+    /*
+      New UI-only filters.
+    */
+
+    const [
+      severityFilter,
+      setSeverityFilter
+    ] = useState('all');
+
+
+    const [
+      search,
+      setSearch
+    ] = useState('');
+
+
+    const [
+      selectedDate,
+      setSelectedDate
+    ] = useState('');
+
+
+    const dateInputRef =
+      useRef(null);
+
+
+    /* ==========================================================
+       ORIGINAL FILTER LOGIC PRESERVED
+       ========================================================== */
+
+    const filtered =
+      useMemo(() => {
+
+        const query =
+          search
+            .trim()
+            .toLowerCase();
+
+
+        return (
+          list || []
+        )
+
+          .filter(notification => {
+
+            const x =
+              notification.inc;
+
+
+            if (!x) {
+              return false;
+            }
+
+
+            /* ORIGINAL DATE LOGIC */
+
+            if (
+              !allDays &&
+              typeof sameDay ===
+                'function' &&
+              !sameDay(
+                x.ts,
+                day
+              )
+            ) {
+              return false;
+            }
+
+
+            /* ORIGINAL INCIDENT TYPE LOGIC */
+
+            const resolvedType =
+              typeof window.resolveIncidentKey ===
+                'function'
+                ? window.resolveIncidentKey(
+                    x.type
+                  )
+                : x.type;
+
+
+            const activeCategories =
+              window.ACTIVE_CATEGORIES ||
+              [];
+
+
+            if (
+              activeCategories.length >
+                0 &&
+              !activeCategories.includes(
+                resolvedType
+              )
+            ) {
+              return false;
+            }
+
+
+            if (
+              types.length > 0 &&
+              !types.includes(
+                resolvedType
+              )
+            ) {
+              return false;
+            }
+
+
+            /* ORIGINAL CAMERA FILTER */
+
+            if (
+              camId !==
+                'all' &&
+              x.camId !==
+                camId
+            ) {
+              return false;
+            }
+
+
+            /* NEW SINGLE DATE UI */
+
+            if (
+              selectedDate &&
+              toInputDate(
+                x.ts
+              ) !==
+                selectedDate
+            ) {
+              return false;
+            }
+
+
+            /* SEVERITY UI FILTER */
+
+            if (
+              severityFilter !==
+                'all' &&
+              normalizeSeverity(
+                x.sev
+              ) !==
+                severityFilter
+            ) {
+              return false;
+            }
+
+
+            /* SEARCH UI */
+
+            if (query) {
+
+              const camera =
+                getCamera(
+                  notification
+                );
+
+
+              const confidence =
+                getConfidence(
+                  notification
+                );
+
+
+              const searchable =
+                [
+
+                  getNotificationTitle(
+                    notification
+                  ),
+
+                  notification.id,
+
+                  camera.name,
+
+                  camera.location,
+
+                  x.type,
+
+                  x.note,
+
+                  x.sev,
+
+                  confidence
+
+                ]
+                  .map(
+                    safeText
+                  )
+                  .join(' ')
+                  .toLowerCase();
+
+
+              if (
+                !searchable.includes(
+                  query
+                )
+              ) {
+                return false;
+              }
+            }
+
+
+            return true;
+          })
+
+
+          /* newest first */
+
+          .sort(
+            (a, b) => {
+
+              const first =
+                new Date(
+                  a?.inc?.ts || 0
+                ).getTime();
+
+              const second =
+                new Date(
+                  b?.inc?.ts || 0
+                ).getTime();
+
+
+              return (
+                second -
+                first
+              );
+            }
+          );
+
+      }, [
+        list,
+        allDays,
+        day,
+        types,
+        camId,
+        selectedDate,
+        severityFilter,
+        search,
+        window.ACTIVE_CATEGORIES
+      ]);
+
+
+    /* ==========================================================
+       SELECTED NOTIFICATION
+       ========================================================== */
+
+    const selected =
+      (list || []).find(
+        notification =>
+          notification.id ===
+          selectedId
+      ) || null;
+
+
+    useEffect(() => {
+
+      if (!selectedId) {
+        return;
+      }
+
+
+      const exists =
+        filtered.some(
+          notification =>
+            notification.id ===
+            selectedId
+        );
+
+
+      if (!exists) {
+        setSelectedId(null);
+      }
+
+    }, [
+      filtered,
+      selectedId
+    ]);
+
+
+    /* ==========================================================
+       DATE PICKER
+       ========================================================== */
+
+    const openDatePicker = () => {
+
+      const input =
+        dateInputRef.current;
+
+
+      if (!input) {
+        return;
+      }
+
+
+      if (
+        typeof input.showPicker ===
+        'function'
+      ) {
+
+        input.showPicker();
+
+      }
+
+      else {
+
+        input.focus();
+
+        input.click();
+      }
+    };
+
+
+    /* ==========================================================
+       RENDER
+       ========================================================== */
+
+    return (
+
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+
+          boxSizing:
+            'border-box',
+
+          padding:
+            '30px 32px',
+
+          overflowY: 'auto',
+
+          background:
+            'var(--bg-0)'
+        }}
+      >
+
+
+        {/* ====================================================
+            HEADER
+            ==================================================== */}
+
+        <div
+          style={{
+            marginBottom: 24
+          }}
+        >
+
+          <h1
+            style={{
+              margin: 0,
+
+              color: 'var(--tx)',
+
+              fontSize: 27,
+
+              fontWeight: 700
+            }}
+          >
+            Notifications
+          </h1>
+
+
+          <p
+            style={{
+              margin:
+                '6px 0 0',
+
+              color:
+                'var(--tx-3)',
+
+              fontSize: 13
+            }}
+          >
+            Review and manage important alerts.
+          </p>
+
+        </div>
+
+
+        {/* ====================================================
+            MAIN AREA
+            ==================================================== */}
+
+        <div
+          style={{
+            display: 'grid',
+
+            gridTemplateColumns:
+              selected
+                ? 'minmax(0, 1fr) 360px'
+                : 'minmax(0, 1fr)',
+
+            gap: 16,
+
+            alignItems:
+              'start'
+          }}
+        >
+
+
+          {/* LEFT */}
+
+          <div
+            style={{
+              minWidth: 0
+            }}
+          >
+
+
+            {/* FILTER BAR */}
+
+            <div
+              style={{
+                display: 'grid',
+
+                gridTemplateColumns:
+                  '220px 200px minmax(250px,1fr)',
+
+                gap: 10,
+
+                marginBottom: 16
+              }}
+            >
+
+
+              {/* DATE */}
+
+              <div
+                style={{
+                  position: 'relative'
+                }}
+              >
+
+                <button
+                  type="button"
+
+                  onClick={
+                    openDatePicker
+                  }
+
+                  style={{
+                    width: '100%',
+                    height: 42,
+
+                    padding:
+                      '0 13px',
+
+                    display: 'flex',
+
+                    alignItems:
+                      'center',
+
+                    gap: 9,
+
+                    background:
+                      'var(--panel)',
+
+                    border:
+                      '1px solid var(--line)',
+
+                    borderRadius: 7,
+
+                    color:
+                      'var(--tx-2)',
+
+                    cursor: 'pointer'
+                  }}
+                >
+
+                  <Icon
+                    name="calendar"
+
+                    size={16}
+
+                    style={{
+                      color:
+                        'var(--tx-3)'
+                    }}
+                  />
+
+
+                  <span
+                    style={{
+                      fontSize: 12.5,
+
+                      fontWeight: 500
+                    }}
+                  >
+                    {
+                      formatSelectedDate(
+                        selectedDate
+                      )
+                    }
+                  </span>
+
+
+                  <Icon
+                    name="chevdown"
+
+                    size={14}
+
+                    style={{
+                      marginLeft:
+                        'auto',
+
+                      color:
+                        'var(--tx-3)'
+                    }}
+                  />
+
+                </button>
+
+
+                <input
+                  ref={dateInputRef}
+
+                  type="date"
+
+                  value={
+                    selectedDate
+                  }
+
+                  onChange={
+                    event => {
+
+                      const value =
+                        event.target.value;
+
+
+                      setSelectedDate(
+                        value
+                      );
+
+
+                      setSelectedId(
+                        null
+                      );
+
+
+                      if (value) {
+
+                        const picked =
+                          new Date(
+                            `${value}T00:00:00`
+                          );
+
+
+                        setDay(picked);
+
+                        setAllDays(
+                          false
+                        );
+                      }
+
+                      else {
+
+                        setAllDays(
+                          true
+                        );
+                      }
+                    }
+                  }
+
+                  style={{
+                    position:
+                      'absolute',
+
+                    width: 1,
+                    height: 1,
+
+                    opacity: 0,
+
+                    pointerEvents:
+                      'none'
+                  }}
+                />
+
+              </div>
+
+
+              {/* SEVERITY */}
+
+              <select
+                value={
+                  severityFilter
+                }
+
+                onChange={
+                  event => {
+
+                    setSeverityFilter(
+                      event.target.value
+                    );
+
+                    setSelectedId(
+                      null
+                    );
+                  }
+                }
+
+                style={{
+                  height: 42,
+
+                  padding:
+                    '0 13px',
+
+                  background:
+                    'var(--panel)',
+
+                  border:
+                    '1px solid var(--line)',
+
+                  borderRadius: 7,
+
+                  color:
+                    'var(--tx-2)',
+
+                  fontSize: 12.5,
+
+                  outline: 'none',
+
+                  cursor: 'pointer'
+                }}
+              >
+
+                <option value="all">
+                  All Severities
+                </option>
+
+                <option value="critical">
+                  Critical
+                </option>
+
+                <option value="high">
+                  High
+                </option>
+
+                <option value="medium">
+                  Medium
+                </option>
+
+                <option value="low">
+                  Low
+                </option>
+
+              </select>
+
+
+              {/* SEARCH */}
+
+              <div
+                style={{
+                  height: 42,
+
+                  display: 'flex',
+
+                  alignItems:
+                    'center',
+
+                  gap: 9,
+
+                  padding:
+                    '0 13px',
+
+                  background:
+                    'var(--panel)',
+
+                  border:
+                    '1px solid var(--line)',
+
+                  borderRadius: 7
+                }}
+              >
+
+                <Icon
+                  name="search"
+
+                  size={16}
+
+                  style={{
+                    color:
+                      'var(--tx-3)'
+                  }}
+                />
+
+
+                <input
+                  value={search}
+
+                  onChange={
+                    event =>
+                      setSearch(
+                        event.target.value
+                      )
+                  }
+
+                  placeholder=
+                    "Search notifications..."
+
+                  style={{
+                    flex: 1,
+
+                    minWidth: 0,
+
+                    border: 'none',
+
+                    outline: 'none',
+
+                    background:
+                      'transparent',
+
+                    color:
+                      'var(--tx)',
+
+                    fontSize: 12.5
+                  }}
+                />
+
+              </div>
+
+            </div>
+
+
+            {/* CLEAR DATE */}
+
+            {selectedDate && (
+
+              <div
+                style={{
+                  margin:
+                    '-7px 0 12px'
+                }}
+              >
+
+                <button
+                  type="button"
+
+                  onClick={() => {
+
+                    setSelectedDate('');
+
+                    setSelectedId(null);
+
+                    setAllDays(true);
+
+                  }}
+
+                  style={{
+                    padding: 0,
+
+                    border: 'none',
+
+                    background:
+                      'transparent',
+
+                    color:
+                      'var(--ac)',
+
+                    fontSize: 11,
+
+                    cursor: 'pointer'
+                  }}
+                >
+                  Clear date filter
+                </button>
+
+              </div>
+
+            )}
+
+
+            {/* NOTIFICATION LIST */}
+
+            <div
+              style={{
+                display: 'flex',
+
+                flexDirection:
+                  'column',
+
+                gap: 8
+              }}
+            >
+
+              {
+                filtered.length === 0
+
+                  ? (
+
+                    <div
+                      style={{
+                        minHeight: 420,
+
+                        display: 'flex',
+
+                        flexDirection:
+                          'column',
+
+                        alignItems:
+                          'center',
+
+                        justifyContent:
+                          'center',
+
+                        gap: 9,
+
+                        background:
+                          'var(--panel)',
+
+                        border:
+                          '1px solid var(--line)',
+
+                        borderRadius: 9,
+
+                        color:
+                          'var(--tx-3)'
+                      }}
+                    >
+
+                      <Icon
+                        name="bell"
+
+                        size={27}
+                      />
+
+
+                      <span
+                        style={{
+                          fontSize: 12
+                        }}
+                      >
+                        No notifications found.
+                      </span>
+
+                    </div>
+
+                  )
+
+                  : filtered.map(
+                      notification => (
+
+                        <NotifRow
+
+                          key={
+                            notification.id
+                          }
+
+                          n={
+                            notification
+                          }
+
+                          active={
+                            selectedId ===
+                            notification.id
+                          }
+
+                          onClick={() =>
+                            setSelectedId(
+                              notification.id
+                            )
+                          }
+
+                        />
+
+                      )
+                    )
+              }
+
+            </div>
+
+          </div>
+
+
+          {/* DETAILS — ONLY AFTER CLICK */}
+
+          {selected && (
+
+            <NotifDetail
+
+              n={selected}
+
+              onClose={() =>
+                setSelectedId(
+                  null
+                )
+              }
+
+            />
+
+          )}
+
+        </div>
+
+      </div>
+    );
+  }
+
+
+  /* ============================================================
+     EXPORTS
+     ============================================================ */
+
+  Object.assign(
+    window,
+    {
+      Notifications,
+      NotifRow,
+      NotifDetail
+    }
+  );
+
+})();

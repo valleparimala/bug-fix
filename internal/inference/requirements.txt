@@ -1,3 +1,7 @@
-ultralytics==8.4.77
-opencv-python==8.4.77
-pika==1.4.1
+# --- Core Packages ---
+paddleocr==2.8.1
+pika==1.4.2
+# --- Vision Utilities ---
+opencv-python-headless>=4.8.0
+supervision==0.22.0
+numpy<2.0.0
