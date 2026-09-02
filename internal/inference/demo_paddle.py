@@ -11,10 +11,9 @@ from paddleocr import PaddleOCR
 import supervision as sv
 import re
 # Strict Indian ALPR Pattern: 2 Letters -> 1-2 Digits -> 1-2 Letters -> 4 Digits
-INDIAN_PLATE_PATTERN = re.compile(r"^[A-Z]{2}[0-9]{1,2}[A-Z]{1,2}[0-9]{4}$")
-
+INDIAN_PLATE_PATTERN = re.compile(r"^[A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{4}$")
 # ── 1. CONFIGURATION & ENVIRONMENT ──
-CONF_VEHICLE = float(os.getenv("CONF_VEHICLE", 0.40))
+CONF_VEHICLE = float(os.getenv("CONF_VEHICLE", 0.50))
 CONF_PLATE = float(os.getenv("CONF_PLATE", 0.20))
 
 RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://sentinel:sentinel_dev_password@localhost:5672/?heartbeat=0")
@@ -104,14 +103,14 @@ print("[!] Initializing Stage 3 PaddleOCR (Recognition-Only CRNN)...")
 ocr_engine = PaddleOCR(use_angle_cls=False, lang="en", det=False, rec=True, show_log=False)
 
 print("[!] Initializing Standalone ByteTrack Tracker...")
-# byte_tracker = sv.ByteTrack(track_activation_threshold=CONF_VEHICLE, lost_track_buffer=90, minimum_matching_threshold=0.4, frame_rate=30)
 camera_trackers = {}
 print("🟢 All Native Paddle Engine Nodes Active!")
 
 # ── 4. VOTING & SMOOTHING CACHES ──
 plate_history_cache = {}
 class_history_cache = {}
-published_events_cache = {} # Tracks what we have already sent to RabbitMQ
+published_events_cache = {}
+track_motion_cache = {} 
 
 # COCO Class mapping for PaddleDetection models
 COCO_CLASSES = {1: 'bicycle', 2: 'car', 3: 'motorcycle', 5: 'bus', 7: 'truck'}
@@ -129,26 +128,32 @@ def to_percentage(img_h, img_w, x1, y1, x2, y2):
 def get_smoothed_plate(camera_id, track_id, new_read, ocr_conf):
     unique_id = f"{camera_id}_{track_id}"
     
-    # Initialize with TTL metadata (last_seen)
+    # 1. Initialize the new Scoring Cache
     if unique_id not in plate_history_cache:
-        plate_history_cache[unique_id] = {'buffer': [], 'last_seen': time.time()}
-    
+        plate_history_cache[unique_id] = {'scores': {}, 'locked_plate': None, 'last_seen': time.time()}
     cache = plate_history_cache[unique_id]
     cache['last_seen'] = time.time()
-    
-    # 1. THE REGEX GATE: Only append if it passes pattern & confidence
-    if new_read and ocr_conf >= 0.30:
-        if INDIAN_PLATE_PATTERN.match(new_read):
-            cache['buffer'].append(new_read)
-            
-            # 2. SLIDING WINDOW: Keep only the last 15 valid reads
-            if len(cache['buffer']) > 15:
-                cache['buffer'].pop(0)
 
-    # 3. DYNAMIC VOTING: Always return the mode
-    if cache['buffer']:
-        best_plate = max(set(cache['buffer']), key=cache['buffer'].count)
-        print(f" [CURRENT BEST] Track {track_id} voting for: {best_plate}", flush=True)
+    # 2. If we already locked a clear plate, ignore all new blurry typos!
+    if cache['locked_plate']:
+        return cache['locked_plate']
+    
+    # 3. Add Confidence Score to the dictionary 
+    if new_read and ocr_conf >= 0.35:
+        if INDIAN_PLATE_PATTERN.match(new_read):
+            current_score = cache['scores'].get(new_read, 0.0)
+            cache['scores'][new_read] = current_score + ocr_conf
+
+    # 4. Find the Highest Scoring Plate
+    if cache['scores']:
+        best_plate = max(cache['scores'], key=cache['scores'].get)
+        best_score = cache['scores'][best_plate]
+        
+        # 5.  If accumulated confidence > 2.0 (approx. 3 solid reads)
+        if best_score >= 2.0:
+            cache['locked_plate'] = best_plate
+            print(f" [PLATE LOCKED] Track {track_id} permanently locked to {best_plate} (Score: {best_score:.2f})", flush=True)
+            
         return best_plate
         
     return None
@@ -210,10 +215,9 @@ def process_cascaded_alpr(img, vehicle_bbox, camera_id, track_id):
                 print(f"👀 [OCR READ] Track {track_id}: '{clean_text}' (OCR Conf: {ocr_conf:.2f})", flush=True)
                 return get_smoothed_plate(camera_id, track_id, clean_text, ocr_conf)
         else:
-            print(f"[!] Unrecognized OCR structure: {data}", flush=True)
-            
+            print(f"[!] Unrecognized OCR structure: {data}", flush=True)           
     except Exception as e:
-     print(f"OCR Exception: {e}", flush=True)
+        print(f"[!] OCR Exception for Track {track_id}: {e}", flush=True)
 
     return get_smoothed_plate(camera_id, track_id, None,0.0)
 
@@ -256,6 +260,9 @@ def callback(ch, method, properties, body):
         for k in dead_states: 
             del published_events_cache[k]
 
+        dead_motions = [k for k, v in track_motion_cache.items() if current_time - v.get('last_seen', current_time) > 5.0]
+        for k in dead_motions: del track_motion_cache[k]    
+
 
         if raw_boxes:
             # Filter to COCO Vehicle IDs (1, 2, 3, 5, 7) before tracking
@@ -270,7 +277,7 @@ def callback(ch, method, properties, body):
                 )
                 
                 # 1. NMS Filter to Suppress Overlapping Boxes 
-                sv_detections = sv_detections.with_nms(threshold=0.5)
+                sv_detections = sv_detections.with_nms(threshold=0.3)
 
                 # 2. Bounding Box Size Gate (Drops tiny background noise)
                 valid_indices = []
@@ -293,7 +300,7 @@ def callback(ch, method, properties, body):
                         track_activation_threshold=CONF_VEHICLE, 
                         lost_track_buffer=90, 
                         minimum_matching_threshold=0.4, 
-                        frame_rate=30
+                        frame_rate=5
                     )
                 
                 # Fetch the specific tracker for this video stream and update it
@@ -313,10 +320,28 @@ def callback(ch, method, properties, body):
                     raw_category = get_category(cls_id)
                     pct_x, pct_y, pct_w, pct_h = to_percentage(img_h, img_w, x1, y1, x2, y2)
 
-                    #  If the center of the box is on the far right (> 75% of screen width)
-                    if pct_x > 70:
-                        # Handle the case where the object is on the far right
-                       continue
+                    # ── SPATIAL DISPLACEMENT ENGINE (STATIC OBJECT KILLER) ──
+                    cx = (x1 + x2) / 2.0
+                    cy = (y1 + y2) / 2.0
+                    
+                    unique_id = f"{camera_id}_{track_id}"
+                    
+                    if unique_id not in track_motion_cache:
+                        track_motion_cache[unique_id] = {'origin_cx': cx, 'origin_cy': cy, 'max_disp': 0.0, 'hits': 0, 'last_seen': current_time}
+                    
+                    motion = track_motion_cache[unique_id]
+                    motion['last_seen'] = current_time
+                    motion['hits'] += 1
+                    
+                    # Calculate how far the center has moved from its spawn point
+                    displacement = np.hypot(cx - motion['origin_cx'], cy - motion['origin_cy'])
+                    if displacement > motion['max_disp']:
+                        motion['max_disp'] = displacement
+
+                    #  If it's been on screen for 5 frames but moved less than 30 pixels,
+                    # it is NOT a driving car. It is a toll booth or a parked car. DROP IT.
+                    if motion['hits'] >= 5 and motion['max_disp'] < 30.0:
+                        continue 
 
                     # Class Voting Logic
                     category = raw_category
