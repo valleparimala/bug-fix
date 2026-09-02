@@ -1,0 +1,109 @@
+services:
+
+  rabbitmq:
+    ports: !reset []
+
+    networks:
+      - default
+
+    labels:
+      - traefik.enable=true
+
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-rabbitmq-ui.rule=Host(`${COMPOSE_PROJECT_NAME}-rabbitmq-ui.review.hanyaatech.com`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-rabbitmq-ui.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-rabbitmq-ui.service=${COMPOSE_PROJECT_NAME}-rabbitmq-ui
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-rabbitmq-ui.loadbalancer.server.port=15672
+
+
+  postgres:
+    ports: !reset []
+
+    networks:
+      - default
+
+
+  redis:
+    ports: !reset []
+
+    networks:
+      - default
+
+
+  minio:
+    ports: !reset []
+
+    environment:
+      MINIO_BROWSER_REDIRECT_URL: http://${COMPOSE_PROJECT_NAME}-minio-ui.review.hanyaatech.com
+
+    networks:
+      - default
+
+    labels:
+      - traefik.enable=true
+
+      # MinIO S3 API
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.rule=Host(`${COMPOSE_PROJECT_NAME}-minio.review.hanyaatech.com`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.service=${COMPOSE_PROJECT_NAME}-minio
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-minio.loadbalancer.server.port=9000
+
+      # MinIO Console
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-ui.rule=Host(`${COMPOSE_PROJECT_NAME}-minio-ui.review.hanyaatech.com`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-ui.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-ui.service=${COMPOSE_PROJECT_NAME}-minio-ui
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-minio-ui.loadbalancer.server.port=9001
+
+
+  api:
+    ports: !reset []
+
+    networks:
+      - default
+
+    labels:
+      - traefik.enable=true
+
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-api.rule=Host(`${COMPOSE_PROJECT_NAME}-api.review.hanyaatech.com`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-api.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-api.service=${COMPOSE_PROJECT_NAME}-api
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-api.loadbalancer.server.port=8000
+
+
+  ingestion:
+    networks:
+      - default
+
+
+  archiver:
+    networks:
+      - default
+
+
+  dashboard:
+    ports: !reset []
+
+    networks:
+      - default
+
+    environment:
+      Backend_Url: "http://${COMPOSE_PROJECT_NAME}-api.review.hanyaatech.com"
+
+    labels:
+      - traefik.enable=true
+
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.rule=Host(`${COMPOSE_PROJECT_NAME}-dashboard.review.hanyaatech.com`)
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.entrypoints=web
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-dashboard.service=${COMPOSE_PROJECT_NAME}-dashboard
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}-dashboard.loadbalancer.server.port=80
+
+
+  inference:
+    volumes: !override
+      - ${WEIGHTS_PATH}:/app/weights
+
+    networks:
+      - default
+
+
+networks:
+  default:
