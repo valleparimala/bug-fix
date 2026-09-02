@@ -98,28 +98,32 @@ services:
       replicas: 1    # scale to 20 for 1,000-camera baseline
     restart: unless-stopped
 
-  # inference:
-  #   build:
-  #     context: ../..
-  #     dockerfile: cmd/inference/Dockerfile
-  #   environment:
-  #     # - SIMULATION_MODE=true
-  #     - SIM_EVENT_RATE=1.0
-  #     - RABBITMQ_URL=amqp://sentinel:sentinel_dev_password@rabbitmq:5672/
-  #     - DATABASE_URL=postgres://sentinel:sentinel_dev_password@postgres:5432/sentinel?sslmode=disable
-  #   env_file: ../../.env.example
-  #   depends_on:
-  #     rabbitmq: {condition: service_healthy}
-  #     postgres:  {condition: service_healthy}
-    # Uncomment to attach GPU:
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
-    # restart: unless-stopped
+  inference:
+    build:
+      context: ../../
+      dockerfile: internal/inference/Dockerfile.dev 
+    container_name: sentinel-ai-inference
+    env_file: ../../.env.example
+    environment:
+      - RABBITMQ_URL=amqp://sentinel:sentinel_dev_password@rabbitmq:5672/?heartbeat=0
+      - USE_GPU=1
+    depends_on:
+      rabbitmq: 
+        condition: service_healthy
+    volumes:
+      # Mount weights dynamically so the Docker image stays small
+      - ../../internal/inference/weights:/app/weights
+      # Mount the script so you can edit Python code without rebuilding Docker!
+      - ../../internal/inference/demo_paddle.py:/app/demo_paddle.py
+    # GPU Allocation for RTX 4090
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
 
   # alerting:
   #   build:
