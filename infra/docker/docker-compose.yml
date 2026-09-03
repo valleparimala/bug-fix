@@ -105,10 +105,7 @@ services:
     container_name: sentinel-ai-inference
     env_file: ../../.env.example
     environment:
-      - RABBITMQ_URL=${RABBITMQ_URL}
       - USE_GPU=0
-      - CONF_VEHICLE=${CONF_VEHICLE}
-      - CONF_PLATE=${CONF_PLATE}
     depends_on:
       rabbitmq:
         condition: service_healthy
