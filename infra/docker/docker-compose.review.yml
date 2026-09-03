@@ -100,7 +100,7 @@ services:
   inference:
     volumes: !override
       - ${WEIGHTS_PATH}:/app/weights
-
+    container_name: ${COMPOSE_PROJECT_NAME}-inference
     networks:
       - default
 
