@@ -6,23 +6,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// type SituationLabel string
-
-// const (
-//
-//	SituationFight              SituationLabel = "fight"
-//	SituationFireSmoke          SituationLabel = "fire_smoke"
-//	SituationFall               SituationLabel = "fall"
-//	SituationCrowd              SituationLabel = "crowd"
-//	SituationLoitering          SituationLabel = "loitering"
-//	SituationVehicleIntrusion   SituationLabel = "vehicle_intrusion"
-//	SituationPPEViolation       SituationLabel = "ppe_violation"
-//	SituationEmployeeRecognized SituationLabel = "employee_recognized"
-//	SituationUnknownPerson      SituationLabel = "unknown_person"
-//	SituationRestrictedPerson   SituationLabel = "restricted_person"
-//	SituationFaceMatchLowConf   SituationLabel = "face_match_low_confidence"
-//
-// )
 type SituationLabel string
 
 const (
