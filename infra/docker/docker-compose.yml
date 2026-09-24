@@ -5,8 +5,8 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     ports:
-      - "5672:5672"    # AMQP
-      - "15672:15672"  # Management UI  →  http://localhost:15672
+      - "5672:5672" # AMQP
+      - "15672:15672" # Management UI  →  http://localhost:15672
     environment:
       RABBITMQ_DEFAULT_USER: sentinel
       RABBITMQ_DEFAULT_PASS: sentinel_dev_password
@@ -41,8 +41,8 @@ services:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     ports:
-      - "9000:9000"   # S3 API
-      - "9001:9001"   # Web console  →  http://localhost:9001
+      - "9000:9000" # S3 API
+      - "9001:9001" # Web console  →  http://localhost:9001
     environment:
       MINIO_ROOT_USER: sentinel
       MINIO_ROOT_PASSWORD: sentinel_dev_password
@@ -78,9 +78,9 @@ services:
     ports:
       - "8000:8000"
     depends_on:
-      rabbitmq: {condition: service_healthy}
-      postgres:  {condition: service_healthy}
-      redis:    {condition: service_healthy}
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
     restart: unless-stopped
 
   ingestion:
@@ -91,24 +91,23 @@ services:
     volumes:
       - ../../videos:/videos:ro
     depends_on:
-      rabbitmq: {condition: service_healthy}
-      postgres: {condition: service_healthy}
-      redis:    {condition: service_healthy}
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
     deploy:
-      replicas: 1    # scale to 20 for 1,000-camera baseline
+      replicas: 1 # scale to 20 for 1,000-camera baseline
     restart: unless-stopped
 
   inference:
     build:
       context: ../../
-      dockerfile: internal/inference/Dockerfile.dev 
+      dockerfile: internal/inference/Dockerfile.dev
     container_name: sentinel-ai-inference
     env_file: ../../.env.example
     environment:
-      - RABBITMQ_URL=amqp://sentinel:sentinel_dev_password@rabbitmq:5672/?heartbeat=0
-      - USE_GPU=1
+      - USE_GPU=0
     depends_on:
-      rabbitmq: 
+      rabbitmq:
         condition: service_healthy
     volumes:
       # Mount weights dynamically so the Docker image stays small
@@ -141,9 +140,9 @@ services:
       dockerfile: cmd/archiver/Dockerfile
     env_file: ../../.env.example
     depends_on:
-      rabbitmq: {condition: service_healthy}
-      postgres:  {condition: service_healthy}
-      minio:     {condition: service_healthy}
+      rabbitmq: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
     restart: unless-stopped
 
   dashboard:
@@ -151,7 +150,7 @@ services:
       context: ../..
       dockerfile: frontend/dashboard/Dockerfile
     environment:
-       - Backend_Url=${Backend_Url:-http://localhost:8000}    
+      - Backend_Url=${Backend_Url:-http://localhost:8000}
     ports:
       - "5173:80"
     depends_on:

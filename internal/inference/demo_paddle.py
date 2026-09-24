@@ -15,8 +15,7 @@ INDIAN_PLATE_PATTERN = re.compile(r"^[A-Z]{2}[0-9]{2}[A-Z]{2}[0-9]{4}$")
 # ── 1. CONFIGURATION & ENVIRONMENT ──
 CONF_VEHICLE = float(os.getenv("CONF_VEHICLE", 0.50))
 CONF_PLATE = float(os.getenv("CONF_PLATE", 0.20))
-
-RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://sentinel:sentinel_dev_password@localhost:5672/?heartbeat=0")
+RABBITMQ_URL = os.getenv("RABBITMQ_URL", "amqp://sentinel:sentinel_dev_password@rabbitmq:5672/?heartbeat=0")
 EXCHANGE = "sentinel"
 CONSUME_QUEUE = "inference.frames"
 PUBLISH_KEY = "events.detection"
@@ -36,6 +35,8 @@ class PaddleDetectionEngine:
         else:
             config.disable_gpu()
             config.set_cpu_math_library_num_threads(4)
+            config.enable_mkldnn()        
+            config.enable_memory_optim() 
             
         self.predictor = paddle_infer.create_predictor(config)
         self.input_names = self.predictor.get_input_names()
