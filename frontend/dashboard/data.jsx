@@ -8,15 +8,15 @@ window.VIDEO_REGISTRY = {};
 
 // ─── THE MASTER TAXONOMY REGISTRY (Cleaned up: only baseline categories remain) ───
 window.INCIDENT_TAXONOMY = {
-  person: {
-    label: 'People',
-    short: 'PPL',
-    emoji: '👤',
-    hex: '#468dff', // Electric Blue
-    icon: 'person',
-    severity: 'low',
-    yolo_classes: ['person']
-  },
+  // person: {
+  //   label: 'People',
+  //   short: 'PPL',
+  //   emoji: '👤',
+  //   hex: '#468dff', // Electric Blue
+  //   icon: 'person',
+  //   severity: 'low',
+  //   yolo_classes: ['person']
+  // },
   vehicle: {
     label: 'Vehicles',
     short: 'VEH',
@@ -26,24 +26,24 @@ window.INCIDENT_TAXONOMY = {
     severity: 'medium',
     yolo_classes: ['car', 'truck', 'bus', 'motorcycle', 'bicycle', 'vehicle']
   },
-  animal: {
-    label: 'Animals',
-    short: 'ANM',
-    emoji: '🐾',
-    hex: '#A855F7', // Purple
-    icon: 'zap',
-    severity: 'low',
-    yolo_classes: ['bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe', 'animal']
-  },
-  crowd: {
-    label: 'Crowd Detected',
-    short: 'CRW',
-    emoji: '👥',
-    hex: '#f755df', // Pink
-    icon: 'person',
-    severity: 'warning',
-    yolo_classes: ['crowd']
-  },
+  // animal: {
+  //   label: 'Animals',
+  //   short: 'ANM',
+  //   emoji: '🐾',
+  //   hex: '#A855F7', // Purple
+  //   icon: 'zap',
+  //   severity: 'low',
+  //   yolo_classes: ['bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe', 'animal']
+  // },
+  // crowd: {
+  //   label: 'Crowd Detected',
+  //   short: 'CRW',
+  //   emoji: '👥',
+  //   hex: '#f755df', // Pink
+  //   icon: 'person',
+  //   severity: 'warning',
+  //   yolo_classes: ['crowd']
+  // },
   unknown: {
     label: 'Unknown Incident',
     short: 'UNK',

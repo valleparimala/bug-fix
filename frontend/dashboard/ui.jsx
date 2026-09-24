@@ -84,35 +84,17 @@ function TypeBadge({ type, size = 'md', withLabel = true }){
   // Resolve 'car', 'truck', 'bus', 'motorcycle' to the 'vehicle' style
   const resolvedType = window.resolveIncidentKey ? window.resolveIncidentKey(type) : type;
   const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[resolvedType]) || window.TYPE_BY_KEY['vehicle'] || window.TYPE_BY_KEY['unknown']; 
-  if (!t) return null;
-  const s = size === 'sm';
+  if (!t) return null; const s = size === 'sm';
   return (
-    <span style={{ display:'inline-flex', alignItems:'center', gap:6,
-      padding: s ? '2px 7px' : '3px 9px', borderRadius:999, fontSize: s?10.5:12, fontWeight:600,
-      color:'var(--tx-2)', background:'var(--panel-2)', border:'1px solid var(--line)', whiteSpace:'nowrap' }}>
+    <span style={{ display:'inline-flex', alignItems:'center', gap:6, padding: s ? '2px 7px' : '3px 9px', borderRadius:999, fontSize: s?10.5:12, fontWeight:600, color:'var(--tx-2)', background:'var(--panel-2)', border:'1px solid var(--line)', whiteSpace:'nowrap' }}>
       {/* <span style={{ fontSize: s ? 11 : 13, lineHeight: 1, display: 'flex', alignItems: 'center'  }}>{t.emoji}</span>{withLabel && t.short} */}
       <span style={{ width:6, height:6, borderRadius:'50%', background:t.hex, display:'inline-block'}} />
-    </span>);
-}
-
-function SevBadge({ sev }){
-  const s = (window.SEVERITY_STYLES && window.SEVERITY_STYLES[sev]) || { label: 'UNKNOWN', color: 'var(--tx-4)' };
-  const c = s.color;
-  
-  return (
-    <span className="mono" style={{ 
-      fontSize: 9.5, 
-      letterSpacing: '.08em', 
-      fontWeight: 700,
-      color: c, 
-      padding: '2px 6px', 
-      borderRadius: 4, 
-      background: c === 'var(--tx-4)' ? 'var(--panel-2)' : `${c}12`,
-      border: `1px solid ${c}25` 
-    }}>
-      {s.label}
     </span>
   );
+}
+function SevBadge({ sev }){
+  const s = (window.SEVERITY_STYLES && window.SEVERITY_STYLES[sev]) || { label: 'UNKNOWN', color: 'var(--tx-4)' }; const c = s.color;
+  return <span className="mono" style={{ fontSize: 9.5, letterSpacing: '.08em', fontWeight: 700, color: c, padding: '2px 6px', borderRadius: 4, background: c === 'var(--tx-4)' ? 'var(--panel-2)' : `${c}12`, border: `1px solid ${c}25` }}>{s.label}</span>;
 }
 
 // function SevBadge({ sev }){
@@ -383,90 +365,29 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
   const videoSrc = window.VIDEO_REGISTRY ? window.VIDEO_REGISTRY[cam.id] : null;
   const off = cam.status === 'offline';
 
-  return (
-    <div className="cam-tile" style={{ position:'relative', width:'100%', height:'100%', borderRadius:8, overflow:'hidden', border: active ?'2px solid var(--ac)' : '1px solid var(--line)', background:'#0a0a0a' , boxShadow:active ? '0 0 0 1px rgba(49,95,145,.08)': 'none',transition:'border-color .15s ease, box-shadow .15s ease'}}>
-      
+   return (
+    <div className="cam-tile" style={{ position:'relative', width:'100%', height:'100%', borderRadius:8, overflow:'hidden', border: active ?'2px solid var(--ac)' : '1px solid var(--line)', background:'#0a0a0a', boxShadow:active ? '0 0 0 1px rgba(49,95,145,.08)': 'none',transition:'border-color .15s ease, box-shadow .15s ease'}}>
       {/* Interaction Shield */}
-      <div 
-        onClick={(e) => { if (onSelect) { e.stopPropagation(); onSelect(cam); } }}
-        style={{ position:'absolute', inset:0, zIndex:10, cursor:'pointer' }} 
-      />
-
+      <div onClick={(e) => { if (onSelect) { e.stopPropagation(); onSelect(cam); } }} style={{ position:'absolute', inset:0, zIndex:10, cursor:'pointer' }} />
       {off ? (
-        <div
-            style={{
-              position:'absolute',
-              inset:0,
-
-              display:'flex',
-              flexDirection:'column',
-              alignItems:'center',
-              justifyContent:'center',
-              gap:7,
-
-              color:'#aeb5bc',
-              background:'#20252a'
-            }}
-          >
-            <Icon name="camera" size={22}/>
-
-            <span
-              style={{
-                fontSize:11.5,
-                fontWeight:500
-              }}
-            >
-              Camera Offline
-            </span>
-          </div>
+        <div style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:7, color:'#aeb5bc', background:'#20252a' }}>
+          <Icon name="camera" size={22}/><span style={{ fontSize:11.5, fontWeight:500 }}>Camera Offline</span>
+        </div>
         // <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--tx-4)', background:'#000' }}>
         //   <Icon name="camera" size={22}/><span className="mono" style={{ fontSize:11, marginLeft:8 }}>OFFLINE</span>
         // </div>
       ) : (
         <div style={{ position:'absolute', inset:0 }}>
           {/* Priority 1: Direct Local Video Playback */}
-          {videoSrc ? (
-            <video 
-              key={videoSrc}
-              src={videoSrc} 
-              autoPlay loop muted playsInline 
-              style={{ width:'100%', height:'100%', objectFit:'fit' }} 
-            />
-          ) : (!streamError ? (
+          {videoSrc ? ( <video key={videoSrc} src={videoSrc} autoPlay loop muted playsInline style={{ width:'100%', height:'100%', objectFit:'fit' }} /> ) : (!streamError ? (
             /* Priority 2: Real-time Live Stream from Go API */
-            <img 
-              src={`${API_URL}/api/cameras/${cam.id}/stream`}
-              alt={cam.name}
-              onError={() => setStreamError(true)}
-              style={{ width:'100%', height:'100%', objectFit:'cover' }}
-            />
+            <img src={`${API_URL}/api/cameras/${cam.id}/stream`} alt={cam.name} onError={() => setStreamError(true)} style={{ width:'100%', height:'100%', objectFit:'cover' }} />
           ) : (
             /* Priority 3: Fallback scene if server stream is unavailable */
             <div style={{ width:'100%', height:'100%', background:'#111' }}>
                <div style={{ position:'absolute', inset:0, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(0,0,0,0.4)' }}>
-                  {/* <span className="mono" style={{ fontSize:9, color:'rgba(255,255,255,0.4)', textAlign:'center' }}>
-                     Stream Offline
-                  </span> */}
-                  <div
-                      style={{
-                        display:'flex',
-                        flexDirection:'column',
-                        alignItems:'center',
-                        gap:7,
-                        color:'#b5bcc3'
-                      }}
-                    >
-                      <Icon name="camera" size={20}/>
-
-                      <span
-                        style={{
-                          fontSize:11.5,
-                          fontWeight:500
-                        }}
-                      >
-                        Video unavailable
-                      </span>
-                    </div>
+                  {/* <span className="mono" style={{ fontSize:9, color:'rgba(255,255,255,0.4)', textAlign:'center' }}>Stream Offline</span> */}
+                  <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:7, color:'#b5bcc3' }}><Icon name="camera" size={20}/><span style={{ fontSize:11.5, fontWeight:500 }}>Video unavailable</span></div>
                </div>
             </div>
           ))}
@@ -474,148 +395,29 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
       )}
 
       {/* Standard Overlays (Labels/Status) */}
-        <div
-          style={{
-            position:'absolute',
-            left:0,
-            right:0,
-            bottom:0,
-            height:'38%',
-            pointerEvents:'none',
-
-            background:
-              'linear-gradient(180deg, transparent, rgba(0,0,0,.52))',
-
-            zIndex:4
-          }}
-        />
-        <div
-  style={{
-    position:'absolute',
-    left:10,
-    bottom:9,
-
-    display:'flex',
-    alignItems:'center',
-    gap:7,
-
-    maxWidth:'70%',
-
-    padding:'5px 8px',
-
-    borderRadius:5,
-
-    background:'rgba(20,24,28,.78)',
-    backdropFilter:'blur(3px)',
-
-    zIndex:8,
-    pointerEvents:'none'
-  }}
->
-
-  <span
-    style={{
-      width:7,
-      height:7,
-      borderRadius:'50%',
-
-      background:
-        cam.status === 'offline'
-          ? '#8c96a0'
-          : '#3ca66b',
-
-      flex:'0 0 auto'
-    }}
-  />
-
-      <span
-        style={{
-          color:'#fff',
-          fontSize:11.5,
-          fontWeight:600,
-
-          overflow:'hidden',
-          textOverflow:'ellipsis',
-          whiteSpace:'nowrap'
-        }}
-      >
-        {cam.name || 'Camera'}
-      </span>
-
-    </div>
+      <div style={{ position:'absolute', left:0, right:0, bottom:0, height:'38%', pointerEvents:'none', background:'linear-gradient(180deg, transparent, rgba(0,0,0,.52))', zIndex:4 }} />
+      <div style={{ position:'absolute', left:10, bottom:9, display:'flex', alignItems:'center', gap:7, maxWidth:'70%', padding:'5px 8px', borderRadius:5, background:'rgba(20,24,28,.78)', backdropFilter:'blur(3px)', zIndex:8, pointerEvents:'none' }}>
+        <span style={{ width:7, height:7, borderRadius:'50%', background: cam.status === 'offline' ? '#8c96a0' : '#3ca66b', flex:'0 0 auto' }} />
+        <span style={{ color:'#fff', fontSize:11.5, fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{cam.name || 'Camera'}</span>
+      </div>
       {/* <div style={{ position:'absolute', inset:0, pointerEvents:'none', background:'linear-gradient(180deg,rgba(0,0,0,0.3),transparent,rgba(0,0,0,0.4))' }}/> */}
-      {/* <div style={{ position:'absolute', top:0, left:0, right:0, display:'flex', padding:9, pointerEvents:'none', zIndex:5 }}>
-        <StatusDot status={cam.status}/>
-        <span style={{ fontSize:12, fontWeight:600, color:'#fff', marginLeft:8 }}>{cam.name}</span>
-      </div> */}
+      {/* <div style={{ position:'absolute', top:0, left:0, right:0, display:'flex', padding:9, pointerEvents:'none', zIndex:5 }}><StatusDot status={cam.status}/><span style={{ fontSize:12, fontWeight:600, color:'#fff', marginLeft:8 }}>{cam.name}</span></div> */}
 
       {/* Dynamic Upper-Right Container for ID and Delete Action */}
       <div style={{ position:'absolute', top:9, right:9, display:'flex', alignItems:'center', gap:8, zIndex:15 }}>
-        {/* <span className="mono" style={{ fontSize:10, color:'rgb(255, 255, 255)', pointerEvents:'none', textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>
-          {cam.id.substring(0,8)}
-        </span> */}
-        
+        {/* <span className="mono" style={{ fontSize:10, color:'rgb(255, 255, 255)', pointerEvents:'none', textShadow: '0 2px 4px rgba(0,0,0,0.8)' }}>{cam.id.substring(0,8)}</span> */}
         {/* Delete Button */}
         {allowDelete && (
-          <button 
-            onClick={(e) => {
-              e.stopPropagation(); // Prevent opening the spotlight view
-              if (confirm(`Are you sure you want to permanently delete camera "${cam.name}"?`)) {
-                setIsDeleting(true);
-                fetch(`${API_URL}/api/cameras/${cam.id}`, { method: 'DELETE' })
-                .then(() => {
-                  if (window.loadDBCameras) {
-                    window.loadDBCameras(); } // Refresh grid instantly
-                    console.log("Successfully deleted camera in DB:", cam.name, " - ", cam.id);
-                })
-                .catch(err => {
-                  console.error("failed deleting camera", err);
-                  setIsDeleting(false);
-                });
-            }
-          }}
-          title="Delete Camera"
-          style={{
-            width: 22,
-            height: 22,
-            borderRadius: 4,
-            // background:'rgba(30,35,40,.70)',
-            // border:'1px solid rgba(255,255,255,.18)',
-            background:'rgba(20,24,28,.68)',
-            border:'1px solid rgba(255,255,255,.12)',
-            color:'#ffffff',
-            // background: 'rgba(239, 68, 68, 0.2)', // Translucent red
-            // border: '1px solid rgba(239, 68, 68, 0.4)',
-            // color: '#f87171',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            transition: 'background 0.15s'
-          }}
-          onMouseEnter={e => e.currentTarget.style.background = 'rgba(178,83,83,.85)'}
-          onMouseLeave={e => e.currentTarget.style.background = 'rgba(30,35,40,.70)'}
-        >
-          <Icon name="x" size={11} stroke={2.5} />
-        </button>
+          <button onClick={(e) => { e.stopPropagation(); /* Prevent opening the spotlight view */ if (confirm(`Are you sure you want to permanently delete camera "${cam.name}"?`)) { setIsDeleting(true); fetch(`${API_URL}/api/cameras/${cam.id}`, { method: 'DELETE' }).then(() => { if (window.loadDBCameras) { window.loadDBCameras(); } /* Refresh grid instantly */ console.log("Successfully deleted camera in DB:", cam.name, " - ", cam.id); }).catch(err => { console.error("failed deleting camera", err); setIsDeleting(false); }); } }} title="Delete Camera" style={{ width: 22, height: 22, borderRadius: 4, /* background:'rgba(30,35,40,.70)', border:'1px solid rgba(255,255,255,.18)', */ background:'rgba(20,24,28,.68)', border:'1px solid rgba(255,255,255,.12)', color:'#ffffff', /* background: 'rgba(239, 68, 68, 0.2)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#f87171', */ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background 0.15s' }} onMouseEnter={e => e.currentTarget.style.background = 'rgba(178,83,83,.85)'} onMouseLeave={e => e.currentTarget.style.background = 'rgba(30,35,40,.70)'}>
+            <Icon name="x" size={11} stroke={2.5} />
+          </button>
         )}
       </div>
 
       {detect && !off && <DetectionOverlay camId={cam.id} large={large} scanning={!compact}/>}
 
       {isDeleting && (
-        <div style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'rgba(5, 5, 10, 0.85)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 8,
-          zIndex: 100 // Covers the stream and buttons instantly
-        }}>
+        <div style={{ position: 'absolute', inset: 0, background: 'rgba(5, 5, 10, 0.85)', backdropFilter: 'blur(4px)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, zIndex: 100 /* Covers the stream and buttons instantly */ }}>
           {/* Re-uses your flashing RED indicator dot */}
           <Icon name="rec" size={24} fill="var(--fire)" stroke="0" style={{ animation: 'blink 1.4s step-end infinite' }} />
           <span className="mono" style={{ fontSize: 10, fontWeight: 700, color:'#ffffff', letterSpacing: '.12em' }}>DELETING...</span>
@@ -623,8 +425,8 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
       )}
       {/* {detect && !off && <CameraDangerTint camId={cam.id} isSpotlight={large} />}
       {detect &&!off && <ActiveDetectionPill camId={cam.id} />} */}
-
-    </div>);
+    </div>
+  );
 }
 
 /* ---------- charts (SVG) ---------- */
