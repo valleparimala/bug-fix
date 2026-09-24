@@ -192,7 +192,7 @@ CREATE TABLE IF NOT EXISTS vehicle_sessions (
     exit_camera_id UUID REFERENCES cameras(id) ON DELETE SET NULL,
     entry_zone_id UUID,
     exit_zone_id UUID,
-    entry_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    entry_time TIMESTAMPTZ ,
     exit_time TIMESTAMPTZ,
     session_status TEXT NOT NULL DEFAULT 'OPEN',
     entry_image TEXT,

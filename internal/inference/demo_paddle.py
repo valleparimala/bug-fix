@@ -584,6 +584,7 @@ def callback(ch, method, properties, body):
                 if not state:
                     continue
 
+                det["first_seen"] = state.first_seen
                 has_plate = "license_plate" in det
                 time_alive = current_time - state.first_seen
 

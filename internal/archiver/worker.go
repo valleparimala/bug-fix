@@ -8,9 +8,10 @@ import (
 	// "errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
-	"path/filepath"
+
+	// "os"
+	// "os/exec"
+	// "path/filepath"
 	"strings"
 	"time"
 
@@ -42,6 +43,7 @@ type SessionState struct {
 	LastSeenAt     float64   `json:"last_seen_at"`
 	FrameCount     int       `json:"frame_count"`
 	PeakConfidence float64   `json:"peak_confidence"`
+	SnapshotURL    *string   `json:"snapshot_url"`
 }
 
 func NewWorker(consumer *rabbitmq.Consumer, eventRepo *repository.EventRepo,
@@ -71,7 +73,6 @@ func (w *Worker) Run(ctx context.Context) error {
 }
 
 func (w *Worker) listenForExpirations(ctx context.Context) {
-	// Subscribe safely across all database indexes to prevent missed channels
 	pubsub := w.rdb.PSubscribe(ctx, "__keyevent@*__:expired")
 	defer pubsub.Close()
 
@@ -86,7 +87,6 @@ func (w *Worker) listenForExpirations(ctx context.Context) {
 			if !ok {
 				return
 			}
-			// Expiry payload is the key name (e.g., "session:camID:crowd")
 			key := msg.Payload
 			if !strings.HasPrefix(key, "session:") {
 				continue
@@ -98,10 +98,9 @@ func (w *Worker) listenForExpirations(ctx context.Context) {
 			cameraIDStr, uniqueIdentifier := parts[1], parts[2]
 			metaKey := fmt.Sprintf("session_meta:%s:%s", cameraIDStr, uniqueIdentifier)
 
-			// Fetch the shadow metadata (still alive!)
 			metaJSON, err := w.rdb.Get(ctx, metaKey).Result()
 			if err != nil {
-				continue // Already closed or deleted
+				continue // Already closed or cleaned up
 			}
 
 			var state SessionState
@@ -110,72 +109,30 @@ func (w *Worker) listenForExpirations(ctx context.Context) {
 				continue
 			}
 
+			//Discard sessions with insufficient frames
+			// if state.FrameCount < w.minFrames {
+			// 	slog.Debug("discarding flicker session", "session", state.SessionID, "frames", state.FrameCount)
+			// 	w.rdb.Del(ctx, metaKey)
+			// 	continue // Exit cleanly, skip Postgres update
+			// }
+
 			endedAt := unixToTime(state.LastSeenAt)
 			duration := state.LastSeenAt - state.StartedAt
 			if duration < 0 {
 				duration = 0
 			}
 
-			// Compile the MP4 Video Clip via FFmpeg ───
-			sessionDir := fmt.Sprintf("/tmp/sessions/%s", state.SessionID.String())
-
-			// if state.FrameCount < w.minFrames {
-			// 	slog.Debug("discarding flicker session", "session", state.SessionID, "frames", state.FrameCount)
-			// 	_ = os.RemoveAll(sessionDir)
-			// 	w.rdb.Del(ctx, metaKey)
-			// 	continue // Exit here, do not hit Postgres or RabbitMQ
-			// }
-
-			// Calculate the expired session's severity
-			severity := classifySeverity([]models.SituationLabel{models.SituationLabel(state.ClassName)})
-
-			// Decide if this session meets the .env severity threshold for S3 video archiving
-			shouldArchiveClip := severityPriority(severity) >= getMinArchivePriority()
-
-			inputPattern := filepath.Join(sessionDir, "%04d.jpg")
-			localClipPath := filepath.Join(sessionDir, "clip.mp4")
-
-			var clipKeyPtr *string
-
-			files, _ := os.ReadDir(sessionDir)
-			if shouldArchiveClip && state.FrameCount >= 1 && len(files) > 0 {
-				// Command: ffmpeg -y -framerate 5 -i /tmp/sessions/ID/%04d.jpg -c:v libx264 -pix_fmt yuv420p /tmp/sessions/ID/clip.mp4
-				cmd := exec.CommandContext(ctx, "ffmpeg", "-y", "-framerate", "5", "-i", inputPattern, "-c:v", "libx264", "-pix_fmt", "yuv420p", localClipPath)
-				if output, err := cmd.CombinedOutput(); err != nil {
-					slog.Error("ffmpeg compilation failed", "session", state.SessionID, "err", err, "output", string(output))
-				} else {
-					slog.Info("ffmpeg video compilation succeeded", "session", state.SessionID)
-
-					// Open compiled video file
-					file, err := os.Open(localClipPath)
-					if err == nil {
-						defer file.Close()
-						fileInfo, _ := file.Stat()
-
-						// Upload the MP4 video to MinIO clips bucket
-						minioURL, uploadErr := w.minio.UploadClip(ctx, state.SessionID.String(), cameraIDStr, file, fileInfo.Size())
-						if uploadErr == nil {
-							slog.Info("📹 VIDEO CLIP GENERATED & SAVED", "url", minioURL)
-							clipKeyPtr = &minioURL
-						} else {
-							slog.Error("failed to upload compiled clip to MinIO", "session", state.SessionID, "err", uploadErr)
-						}
-					}
-				}
-			}
-
-			// Clean up local temp directory to protect disk space
-			_ = os.RemoveAll(sessionDir)
+			// Clean up shadow metadata key
 			w.rdb.Del(ctx, metaKey)
 
-			// Update Postgres atomically (Single SQL Execution is highly resilient)
-			err = w.eventRepo.UpdateSession(ctx, state.SessionID, endedAt, duration, state.PeakConfidence, state.FrameCount, clipKeyPtr)
+			// Update Postgres to mark session closed
+			err = w.eventRepo.UpdateSession(ctx, state.SessionID, endedAt, duration, state.PeakConfidence, state.FrameCount, nil)
 			if err != nil {
 				slog.Error("failed to close expired session in database", "session", state.SessionID, "err", err)
 				continue
 			}
 
-			slog.Info("🚨 AI INCIDENT CLOSED & ARCHIVED", "session_id", state.SessionID, "type", state.ClassName, "duration_seconds", duration, "frames", state.FrameCount)
+			slog.Info("AI INCIDENT CLOSED", "session_id", state.SessionID, "type", state.ClassName, "duration_s", duration, "frames", state.FrameCount)
 		}
 	}
 }
@@ -189,112 +146,133 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 	if err != nil {
 		return nil // Drop if camera ID is invalid
 	}
-	// _ = w.eventRepo.EnsureCameraExists(ctx, camUUID)
-	// ── LOOP OVER INDIVIDUAL DETECTIONS
+
 	for _, det := range event.Detections {
 
-		isVehicle := det.ClassName == "car" || det.ClassName == "truck" || det.ClassName == "bus" || det.ClassName == "motorcycle"
-		if !isVehicle || det.TrackID == nil {
-			continue // Skip non-vehicles or objects without a tracker ID
+		isVehicle := det.ClassName == "car" || det.ClassName == "suv" || det.ClassName == "van" ||
+			det.ClassName == "bus" || det.ClassName == "motorcycle" || det.ClassName == "truck" ||
+			det.ClassName == "pickup_truck" || det.ClassName == "heavy_truck" || det.ClassName == "auto_rickshaw" ||
+			det.ClassName == "ambulance" || det.ClassName == "fire_truck"
+
+		if !isVehicle {
+			continue //
 		}
 
-		// ── 1. ALPR LOGIC: Process License Plates & Gate Ledger
-		var plateStr string
-		var authStatus string = "unknown"
-		var vehicleSessionID uuid.UUID
-		var gateRole string
-		eventTimestamp := unixToTime(event.Timestamp)
-		if det.LicensePlate != nil && *det.LicensePlate != "" {
-			plateStr = *det.LicensePlate
-			var err error
-			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp)
-			if err != nil {
-				slog.Error("DB Error processing plate", "plate", plateStr, "err", err)
-			} else {
-				authStatus = "authorized"
-			}
+		// 1 RESOLVE STABLE IDENTITY ──
+		var uniqueIdentifier string
+		if det.StableVehicleID != nil && *det.StableVehicleID != "" {
+			uniqueIdentifier = fmt.Sprintf("stable_%s", *det.StableVehicleID)
+		} else if det.TrackID != nil {
+			uniqueIdentifier = fmt.Sprintf("track_%d", *det.TrackID)
+		} else {
+			continue // Drop invalid detections with no identifier
 		}
 
-		//  Remove ClassName from the Redis Key!
-		// If the AI flips from "car" to "bus", the key stays "track_12". No more duplicates!
-		uniqueIdentifier := fmt.Sprintf("track_%d", *det.TrackID)
-		// 4-part key: session:CAM1:car:track_12
 		sessionKey := fmt.Sprintf("session:%s:%s", event.CameraID, uniqueIdentifier)
 		metaKey := fmt.Sprintf("session_meta:%s:%s", event.CameraID, uniqueIdentifier)
 
-		// State Machine Transition
-		exists, _ := w.rdb.Exists(ctx, sessionKey).Result()
+		// 2(Race Prevention) ──
+		wasNew, err := w.rdb.SetNX(ctx, sessionKey, "", 15*time.Second).Result()
+		if err != nil {
+			slog.Error("redis setnx failed", "err", err)
+			continue
+		}
+		if !wasNew {
+			w.rdb.Expire(ctx, sessionKey, 15*time.Second) // Refresh sliding window
+		}
+
+		//3. STATE MACHINE & MINIO UPLOAD ──
 		var state SessionState
 		var seqNum int
 
-		if exists == 0 {
-			// --- TRANSITION: START ---
-			slog.Info("🚨 AI INCIDENT DETECTED (START)", "camera", event.CameraID, "track", uniqueIdentifier)
+		if wasNew {
 
+			var trueStartTime float64
+			if det.FirstSeen != nil {
+				trueStartTime = *det.FirstSeen
+			} else {
+				trueStartTime = event.Timestamp
+			}
+
+			slog.Info("AI INCIDENT DETECTED (START)", "camera", event.CameraID, "id", uniqueIdentifier)
 			state = SessionState{
-				// Always generate a fresh UUID for video clips so Postgres never crashes!
 				SessionID:      uuid.New(),
 				CameraID:       event.CameraID,
 				ClassName:      det.ClassName,
-				StartedAt:      event.Timestamp,
+				StartedAt:      trueStartTime,
 				LastSeenAt:     event.Timestamp,
 				FrameCount:     1,
 				PeakConfidence: det.Confidence,
 			}
 			seqNum = 1
 
+			// UPLOAD IMAGE ON FRAME 1 AND SAVE TO STATE
+			if event.FrameData != "" {
+				imgBytes, decErr := base64.StdEncoding.DecodeString(event.FrameData)
+				if decErr == nil {
+					url, uploadErr := w.minio.UploadFrame(ctx, event.CameraID, state.SessionID.String(), 1, imgBytes)
+					if uploadErr == nil {
+						state.SnapshotURL = &url // Save URL into Redis state!
+					} else {
+						slog.Error("minio snapshot upload failed", "err", uploadErr)
+					}
+				}
+			}
 		} else {
-			// --- TRANSITION: UPDATE ---
+			// Fetch existing state from Redis
 			metaJSON, err := w.rdb.Get(ctx, metaKey).Result()
-			if err != nil {
-				continue // Metadata missing (race condition/corruption), ignore
-			}
+			if err != nil { continue }
+			if err := json.Unmarshal([]byte(metaJSON), &state); err != nil { continue }
 
-			if err := json.Unmarshal([]byte(metaJSON), &state); err != nil {
-				continue
-			}
-
-			// Update state values
 			state.FrameCount++
 			state.LastSeenAt = event.Timestamp
 			if det.Confidence > state.PeakConfidence {
 				state.PeakConfidence = det.Confidence
 			}
-			// Update ClassName dynamically if the AI changed its mind from Car to Bus!
 			state.ClassName = det.ClassName
 			seqNum = state.FrameCount
 		}
 
-		// Update Redis timers (15 seconds for Gate Hysteresis)
-		stateJSON, _ := json.Marshal(state)
-		w.rdb.Set(ctx, metaKey, stateJSON, 1*time.Hour) // Shadow metadata lives for 1 hour
-		w.rdb.Set(ctx, sessionKey, "", 15*time.Second)  // Active indicator lives for 15 seconds
+		// ── 4. ALPR LOGIC: Process License Plates & Gate Ledger ──
+		var plateStr string
+		var authStatus string = "unknown"
+		var vehicleSessionID uuid.UUID
+		var gateRole string
+		eventTimestamp := unixToTime(event.Timestamp)
 
-		// Write frame JPEG to local disk buffer for FFmpeg ───
-		sessionDir := fmt.Sprintf("/tmp/sessions/%s", state.SessionID.String())
-		_ = os.MkdirAll(sessionDir, 0755)
-		framePath := fmt.Sprintf("%s/%04d.jpg", sessionDir, seqNum)
+		// if det.LicensePlate == nil || *det.LicensePlate == "" {
+		// 	slog.Warn("Received vehicle detection with NO LICENSE PLATE", "camera", event.CameraID, "track", uniqueIdentifier)
+		// } else {
+		// 	slog.Info("Received vehicle with plate", "plate", *det.LicensePlate)
+		// }
 
-		// Properly translate the Base64 text string back into real image pixels
-		imgBytes, err := base64.StdEncoding.DecodeString(event.FrameData)
-		if err == nil {
-			_ = os.WriteFile(framePath, imgBytes, 0644) // Writes actual image binary
-		} else {
-			slog.Error("Failed to decode base64 image from YOLO", "err", err)
+
+		if det.LicensePlate != nil && *det.LicensePlate != "" {
+			plateStr = *det.LicensePlate
+			var err error
+
+			// PASS state.SnapshotURL! It exists safely whether this is Frame 1 or Frame 50!
+			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp, state.SnapshotURL)
+
+			if err != nil {
+				slog.Error("DB Error processing plate", "plate", plateStr, "err", err)
+			} else if vehicleSessionID != uuid.Nil{
+				authStatus = "authorized"
+			}
 		}
 
-		// ── 4. DATABASE SYNC (CREATE OR UPDATE EVENT METADATA) ──
-		if state.FrameCount == 1 {
-			// slog.Info("🚨 INCIDENT VALIDATED (Threshold met)", "session", state.SessionID, "type", situation)
+		// Save updated state back to Redis (1 Hour TTL)
+		stateJSON, _ := json.Marshal(state)
+		w.rdb.Set(ctx, metaKey, stateJSON, 1*time.Hour)
 
-			// Build Metadata JSON with license_plate
+		if wasNew {
 			metadataMap := map[string]interface{}{}
 			if plateStr != "" {
 				metadataMap["license_plate"] = plateStr
 				metadataMap["auth_status"] = authStatus
 				metadataMap["gate_role"] = gateRole
 				if vehicleSessionID != uuid.Nil {
-					metadataMap["vehicle_session_id"] = vehicleSessionID.String() // CROSS-TABLE LINK!
+					metadataMap["vehicle_session_id"] = vehicleSessionID.String()
 				}
 			}
 			metadataJSON, _ := json.Marshal(metadataMap)
@@ -305,40 +283,36 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				ClassName:      state.ClassName,
 				Severity:       models.SeverityWarning,
 				Status:         "active",
-				StartedAt:      eventTimestamp,
+				StartedAt:      unixToTime(state.StartedAt),
 				PeakConfidence: state.PeakConfidence,
-				FrameCount:     state.FrameCount,
+				FrameCount:     1,
+				ThumbnailKey:   state.SnapshotURL, // Attach image to AI Event
+				ClipKey:        state.SnapshotURL,
 				Metadata:       metadataJSON,
 			}
 
-			// Insert Row
 			if err := w.eventRepo.CreateSession(ctx, &dbSession); err != nil {
 				slog.Error("create session DB failed", "err", err)
 			}
-
-		} else if state.FrameCount > 1 && plateStr != "" {
-			// If we found/improved the plate on Frame 10, UPDATE the existing row's metadata!
+		} else if !wasNew && plateStr != "" {
 			_ = w.eventRepo.UpdateSessionMetadata(ctx, state.SessionID, plateStr, authStatus, vehicleSessionID)
 		}
 
-		// 5. Write Child Frame data to the TimescaleDB Hypertable
-		if state.FrameCount >= 1 {
-			rawDets, _ := json.Marshal(event.Detections)
-			dbFrame := models.DetectionFrame{
-				SessionID:     state.SessionID,
-				CameraID:      camUUID,
-				CapturedAt:    unixToTime(event.Timestamp),
-				SequenceNum:   seqNum,
-				BBoxX:         float64(det.BBox.X),
-				BBoxY:         float64(det.BBox.Y),
-				BBoxW:         float64(det.BBox.W),
-				BBoxH:         float64(det.BBox.H),
-				Confidence:    det.Confidence,
-				RawDetections: rawDets,
-			}
-			_ = w.eventRepo.CreateFrame(ctx, &dbFrame)
+		// 6. TIME-SERIES HYPERTABLE INSERT ──
+		rawDets, _ := json.Marshal(event.Detections)
+		dbFrame := models.DetectionFrame{
+			SessionID:     state.SessionID,
+			CameraID:      camUUID,
+			CapturedAt:    eventTimestamp,
+			SequenceNum:   seqNum,
+			BBoxX:         float64(det.BBox.X),
+			BBoxY:         float64(det.BBox.Y),
+			BBoxW:         float64(det.BBox.W),
+			BBoxH:         float64(det.BBox.H),
+			Confidence:    det.Confidence,
+			RawDetections: rawDets,
 		}
-		// }
+		_ = w.eventRepo.CreateFrame(ctx, &dbFrame)
 	}
 	return nil
 }

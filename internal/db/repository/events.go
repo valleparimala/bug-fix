@@ -102,13 +102,13 @@ func (r *EventRepo) Create(ctx context.Context, e *models.Event) error {
 func (r *EventRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {
 	if status == "acknowledged" || status == "closed" {
 		_, err := r.db.Exec(ctx, `
-			UPDATE event_sessions 
-			SET metadata = jsonb_set(
-				COALESCE(metadata, '{}'::jsonb), 
+			UPDATE event_sessions
+			SET status = $1,metadata = jsonb_set(
+				COALESCE(metadata, '{}'::jsonb),
 				'{acknowledged}', 'true'::jsonb
 			)
-			WHERE session_id = $1
-		`, id)
+			WHERE session_id = $2
+		`,status, id)
 		if err != nil {
 			return fmt.Errorf("failed to update status: %w", err)
 		}
@@ -140,7 +140,7 @@ func (r *EventRepo) GetStats(ctx context.Context) (*models.StatsResult, error) {
 
 	// 1. Query totals and critical events using the database severity index
 	err := r.db.QueryRow(ctx, `
-		SELECT COUNT(*), COALESCE(COUNT(*) FILTER (WHERE severity = 'critical'), 0) 
+		SELECT COUNT(*), COALESCE(COUNT(*) FILTER (WHERE severity = 'critical'), 0)
 		FROM event_sessions`).
 		Scan(&total, &critical)
 	if err != nil {
@@ -149,8 +149,8 @@ func (r *EventRepo) GetStats(ctx context.Context) (*models.StatsResult, error) {
 
 	// 2. Query counts grouped dynamically by category (class_name)
 	rows, err := r.db.Query(ctx, `
-		SELECT class_name, COUNT(*) 
-		FROM event_sessions 
+		SELECT class_name, COUNT(*)
+		FROM event_sessions
 		GROUP BY class_name`)
 	if err != nil {
 		return nil, fmt.Errorf("query category stats: %w", err)
@@ -178,8 +178,8 @@ func (r *EventRepo) GetStats(ctx context.Context) (*models.StatsResult, error) {
 func (r *EventRepo) CreateSession(ctx context.Context, s *models.EventSession) error {
 	return r.db.QueryRow(ctx, `
 		INSERT INTO event_sessions (
-			session_id, camera_id, class_name, severity, 
-			status, started_at, peak_confidence, frame_count, 
+			session_id, camera_id, class_name, severity,
+			status, started_at, peak_confidence, frame_count,
 			thumbnail_key, metadata
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -197,7 +197,7 @@ func (r *EventRepo) CreateSession(ctx context.Context, s *models.EventSession) e
 // UpdateSession closes a session, calculating its final duration on expiration, and links the S3 clip_key atomically
 func (r *EventRepo) UpdateSession(ctx context.Context, sessionID uuid.UUID, endedAt time.Time, duration float64, peakConf float64, count int, clipKey *string) error {
 	_, err := r.db.Exec(ctx, `
-		UPDATE event_sessions 
+		UPDATE event_sessions
 		SET status = 'closed', ended_at = $1, duration_seconds = $2, peak_confidence = $3, frame_count = $4, clip_key = $5
 		WHERE session_id = $6`,
 		endedAt, duration, peakConf, count, clipKey, sessionID)
@@ -233,7 +233,7 @@ func (r *EventRepo) GetClipKey(ctx context.Context, sessionID uuid.UUID) (string
 var nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)
 
 // ProcessLicensePlate executes a thread-safe, optimized plate event pipeline
-func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time) (uuid.UUID, string, error) {
+func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time,imageURL *string,) (uuid.UUID, string, error) {
 	// 1. Sanitize OCR Noise
 	plate := strings.ToUpper(nonAlphanumeric.ReplaceAllString(rawPlate, ""))
 	if len(plate) < 4 {
@@ -254,35 +254,55 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 	// EXIT GATE LOGIC
 	case "exit":
 		err = tx.QueryRow(ctx, `
-			UPDATE vehicle_sessions 
-			SET session_status = 'CLOSED', exit_time = $1, exit_camera_id = $2, updated_at = NOW() 
+			UPDATE vehicle_sessions
+			SET session_status = 'CLOSED', exit_time = $1, exit_camera_id = $2,  exit_image = $3, updated_at = NOW()
 			WHERE id = (
-				SELECT id FROM vehicle_sessions 
-				WHERE session_status = 'OPEN' 
-				  AND (plate_number = $3::text OR levenshtein(plate_number, $3::text) <= 2)
+				SELECT id FROM vehicle_sessions
+				WHERE session_status = 'OPEN'
+				  AND (plate_number = $4::text OR levenshtein(plate_number, $4::text) <= 2)
 				ORDER BY entry_time DESC LIMIT 1
 				FOR UPDATE SKIP LOCKED
 			)
-			RETURNING id`, capturedAt, cameraID, plate).Scan(&sessionID)
+			RETURNING id`, capturedAt, cameraID,imageURL, plate).Scan(&sessionID)
 
 		if errors.Is(err, pgx.ErrNoRows) {
-			// Vehicle exiting without a recorded entry
+			// 1. Check if we already logged this orphan exit in the last 30 seconds
 			err = tx.QueryRow(ctx, `
-				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, exit_camera_id, exit_time, session_status, updated_at) 
-				VALUES ($1, $2, 'unregistered_exit', $3, $4, 'CLOSED', NOW())
-				RETURNING id`, vehicleType, plate, cameraID, capturedAt).Scan(&sessionID)
+				SELECT id FROM vehicle_sessions
+				WHERE session_status = 'ORPHAN_EXIT'
+				  AND exit_camera_id = $2
+				  AND plate_number = $3::text
+				  AND updated_at > $1::timestamptz - INTERVAL '30 seconds'
+				ORDER BY exit_time DESC LIMIT 1
+				FOR UPDATE SKIP LOCKED`,
+				capturedAt, cameraID, plate).Scan(&sessionID)
+
+			if err == nil {
+				// 2. Already logged! Just refresh timestamp, DO NOT insert duplicate row
+				_, err = tx.Exec(ctx, `
+					UPDATE vehicle_sessions
+					SET exit_time = $1, exit_image = COALESCE(exit_image, $2), updated_at = NOW()
+					WHERE id = $3`,
+					capturedAt, imageURL, sessionID)
+			} else if errors.Is(err, pgx.ErrNoRows) {
+				// 3. Brand new orphan: INSERT once with entry_time = NULL
+				err = tx.QueryRow(ctx, `
+					INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, exit_camera_id, exit_time, entry_time, session_status, exit_image, updated_at)
+					VALUES ($1, $2, 'unregistered_exit', $3, $4, NULL, 'ORPHAN_EXIT', $5, NOW())
+					RETURNING id`, vehicleType, plate, cameraID, capturedAt, imageURL).Scan(&sessionID)
+			}
 		}
 
-	//  ENTRY & GENERAL GATE LOGIC
-	case "entry", "general":
+	//  ENTRY
+	case "entry":
 		var existingPlate string
 		err = tx.QueryRow(ctx, `
-			SELECT id, plate_number FROM vehicle_sessions 
-			WHERE session_status = 'OPEN' 
-			  AND entry_time > $1::timestamptz - INTERVAL '12 hours' 
+			SELECT id, plate_number FROM vehicle_sessions
+			WHERE session_status = 'OPEN'
+			  AND entry_camera_id = $2
 			  AND (
-			      (entry_camera_id = $2 AND plate_number = $3::text AND updated_at > $1::timestamptz - INTERVAL '30 seconds')
-			      OR levenshtein(plate_number, $3::text) <= 2
+			      (plate_number = $3::text AND updated_at > $1::timestamptz - INTERVAL '30 seconds')
+	              OR (entry_time > $1::timestamptz - INTERVAL '10 minutes' AND levenshtein(plate_number, $3::text) <= 2)
 			  )
 			ORDER BY entry_time DESC LIMIT 1
 			FOR UPDATE SKIP LOCKED
@@ -295,17 +315,37 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 				bestPlate = plate
 			}
 			_, err = tx.Exec(ctx, `
-				UPDATE vehicle_sessions 
-				SET plate_number = $1, updated_at = NOW() 
+				UPDATE vehicle_sessions
+				SET plate_number = $1, entry_image = COALESCE(entry_image, $3), updated_at = NOW()
 				WHERE id = $2`,
-				bestPlate, sessionID)
+				bestPlate, sessionID, imageURL)
 		} else {
 			// INSERT NEW SESSION
 			err = tx.QueryRow(ctx, `
-				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, updated_at) 
-				VALUES ($1, $2, 'authorized', $3, $4, 'OPEN', NOW())
-				RETURNING id`, vehicleType, plate, cameraID, capturedAt).Scan(&sessionID)
+				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status,entry_image, updated_at)
+				VALUES ($1, $2, 'authorized', $3, $4, 'OPEN', $5, NOW())
+				RETURNING id`, vehicleType, plate, cameraID, capturedAt, imageURL).Scan(&sessionID)
 		}
+
+	case "general":
+		err = tx.QueryRow(ctx, `
+			SELECT id FROM vehicle_sessions
+			WHERE session_status = 'OPEN'
+			  AND (
+			      plate_number = $2::text
+			      OR (entry_time > $1::timestamptz - INTERVAL '10 minutes' AND levenshtein(plate_number, $2::text) <= 2)
+			  )
+			ORDER BY entry_time DESC LIMIT 1
+			FOR UPDATE SKIP LOCKED`,
+			capturedAt, plate).Scan(&sessionID)
+
+		if err == nil {
+			_, err = tx.Exec(ctx, `UPDATE vehicle_sessions SET updated_at = NOW() WHERE id = $1`, sessionID)
+		}
+
+	default:
+		err = fmt.Errorf("unrecognized camera gate_role %q for camera %s", gateRole, cameraID)
+
 	}
 
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -333,7 +373,7 @@ func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UU
 	}
 
 	_, err = r.db.Exec(ctx, `
-		UPDATE event_sessions 
+		UPDATE event_sessions
 		SET metadata = $1
 		WHERE session_id = $2`,
 		metadataJSON, sessionID)
@@ -344,13 +384,17 @@ func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UU
 // ListVehicleSessions returns all vehicle entry/exit logs
 func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSession, error) {
 	query := `SELECT id,plate_number,entry_time,exit_time,entry_camera_id,exit_camera_id,
-			session_status,
-			CASE
-				WHEN exit_time IS NOT NULL THEN EXTRACT(EPOCH FROM (exit_time - entry_time))::bigint
-				ELSE 0
-			END AS duration_seconds
+			session_status,entry_image, exit_image,
+			COALESCE(
+				CASE
+					WHEN exit_time IS NOT NULL AND entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (exit_time - entry_time))::bigint
+					WHEN entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (NOW() - entry_time))::bigint
+					ELSE 0
+				END,
+				0
+			) AS duration_seconds
 		FROM vehicle_sessions
-		ORDER BY entry_time DESC
+		ORDER BY created_at DESC
 	`
 	rows, err := r.db.Query(ctx, query)
 	if err != nil {
@@ -371,6 +415,8 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSe
 			&session.EntryCameraID,
 			&session.ExitCameraID,
 			&session.Status,
+			&session.EntryImage,
+			&session.ExitImage,
 			&session.DurationSeconds,
 		)
 		if err != nil {

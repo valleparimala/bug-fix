@@ -36,7 +36,9 @@ type Detection struct {
 	Confidence   float64 `json:"confidence"`
 	BBox         BBox    `json:"bbox"`
 	TrackID      *int    `json:"track_id,omitempty"`
+	StableVehicleID *string `json:"stable_vehicle_id,omitempty"`
 	LicensePlate *string `json:"license_plate,omitempty"`
+	FirstSeen       *float64 `json:"first_seen,omitempty"`
 }
 
 type IdentityDecision struct {
@@ -203,10 +205,12 @@ type StatsResult struct {
 type VehicleSession struct {
 	ID              uuid.UUID  `json:"id"`
 	LicensePlate    string     `json:"license_plate"`
-	EntryTime       time.Time  `json:"entry_time"`
+	EntryTime       *time.Time `json:"entry_time,omitempty"`
 	ExitTime        *time.Time `json:"exit_time,omitempty"`
 	EntryCameraID   *uuid.UUID `json:"entry_camera_id,omitempty"`
 	ExitCameraID    *uuid.UUID `json:"exit_camera_id,omitempty"`
+	EntryImage      *string    `json:"entry_image,omitempty"`
+	ExitImage       *string    `json:"exit_image,omitempty"`
 	DurationSeconds int64      `json:"duration_seconds"`
 	Status          string     `json:"status"`
 }
