@@ -67,6 +67,10 @@ type Config struct {
 	ClipRetentionDays  int
 	FrameRetentionDays int
 
+	// Sweeper
+	SweepIntervalHours  int
+	ProlongedAfterHours int	
+
 	// Simulation — set SIMULATION_MODE=true to run without real cameras or GPU.
 	// SimulationMode bool
 	// SimCameraCount int
@@ -125,6 +129,9 @@ func Load() *Config {
 
 		ClipRetentionDays:  getInt("CLIP_RETENTION_DAYS", 30),
 		FrameRetentionDays: getInt("FRAME_RETENTION_DAYS", 7),
+
+		SweepIntervalHours:  getInt("SWEEP_INTERVAL_HOURS", 1),
+		ProlongedAfterHours: getInt("PROLONGED_AFTER_HOURS", 24),
 
 		// SimulationMode: getBool("SIMULATION_MODE", false),
 		// SimCameraCount: getInt("SIM_CAMERA_COUNT", 16),

@@ -91,3 +91,9 @@ func (r *CameraRepo) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	return err
 }
+// SoftDelete marks a camera as deleted without breaking foreign keys
+func (r *CameraRepo) SoftDelete(ctx context.Context, id uuid.UUID) error {
+	_, err := r.db.Exec(ctx,
+		`UPDATE cameras SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1`, id)
+	return err
+}

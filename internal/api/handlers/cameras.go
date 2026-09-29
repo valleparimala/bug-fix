@@ -257,8 +257,8 @@ func (h *CameraHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Delete(r.Context(), id); err != nil {
-		slog.Error("failed to delete camera from database", "id", id, "err", err)
+	if err := h.repo.SoftDelete(r.Context(), id); err != nil {
+		slog.Error("failed to soft delete camera from database", "id", id, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

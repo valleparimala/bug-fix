@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hanyaa/sentinel-ai/internal/broker/rabbitmq"
+	"github.com/hanyaa/sentinel-ai/internal/config"
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
 	"github.com/hanyaa/sentinel-ai/internal/models"
 	minioclient "github.com/hanyaa/sentinel-ai/internal/storage/minio"
@@ -68,6 +69,7 @@ func (w *Worker) Run(ctx context.Context) error {
 
 	// Start background thread to catch expired event sessions
 	go w.listenForExpirations(ctx)
+	go w.startProlongedSweeper(ctx)
 
 	return w.consumer.Consume(ctx, w.queue, rabbitmq.RoutingKeyEvents, "archiver-worker", 8, w.handle)
 }
@@ -315,4 +317,32 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		_ = w.eventRepo.CreateFrame(ctx, &dbFrame)
 	}
 	return nil
+}
+
+func (w *Worker) startProlongedSweeper(ctx context.Context) {
+	cfg := config.Load()
+	sweepInterval := time.Duration(cfg.SweepIntervalHours) * time.Hour
+	prolongedAfter := time.Duration(cfg.ProlongedAfterHours) * time.Hour
+
+	sweep := func() {
+		n, err := w.eventRepo.SweepProlongedSessions(ctx, prolongedAfter)
+		if err != nil {
+			slog.Error("failed to sweep prolonged sessions", "err", err)
+			return
+		}
+		if n > 0 {
+			slog.Info("swept prolonged vehicles", "count", n, "threshold_hours", cfg.ProlongedAfterHours)
+		}
+	}
+	sweep()
+	ticker := time.NewTicker(sweepInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			sweep()
+		}
+	}
 }
