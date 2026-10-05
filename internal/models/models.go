@@ -204,11 +204,15 @@ type StatsResult struct {
 }
 type VehicleSession struct {
 	ID              uuid.UUID  `json:"id"`
+	VehicleType     *string    `json:"vehicle_type,omitempty"`
 	LicensePlate    string     `json:"license_plate"`
+	AuthorizationStatus *string    `json:"authorization_status,omitempty"`
 	EntryTime       *time.Time `json:"entry_time,omitempty"`
 	ExitTime        *time.Time `json:"exit_time,omitempty"`
 	EntryCameraID   *uuid.UUID `json:"entry_camera_id,omitempty"`
 	ExitCameraID    *uuid.UUID `json:"exit_camera_id,omitempty"`
+	EntryCameraName *string    `json:"entry_camera_name,omitempty"`
+	ExitCameraName  *string    `json:"exit_camera_name,omitempty"`
 	EntryImage      *string    `json:"entry_image,omitempty"`
 	ExitImage       *string    `json:"exit_image,omitempty"`
 	DurationSeconds int64      `json:"duration_seconds"`

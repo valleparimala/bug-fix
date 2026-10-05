@@ -399,50 +399,32 @@ func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UU
 
 // ListVehicleSessions returns all vehicle entry/exit logs
 func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSession, error) {
-	query := `SELECT id,plate_number,entry_time,exit_time,entry_camera_id,exit_camera_id,
-			session_status,entry_image, exit_image,
-			COALESCE(
-				CASE
-					WHEN exit_time IS NOT NULL AND entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (exit_time - entry_time))::bigint
-					WHEN entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (NOW() - entry_time))::bigint
+	query := `SELECT v.id,v.vehicle_type, v.plate_number,v.authorization_status,  v.entry_time, v.exit_time, v.entry_camera_id, v.exit_camera_id, 
+			c1.name AS entry_camera_name, c2.name AS exit_camera_name,
+			v.session_status, v.entry_image, v.exit_image,
+			COALESCE(CASE WHEN v.exit_time IS NOT NULL AND v.entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (v.exit_time - v.entry_time))::bigint
+					WHEN v.entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (NOW() - v.entry_time))::bigint
 					ELSE 0
-				END,
-				0
+				END, 0
 			) AS duration_seconds
-		FROM vehicle_sessions
-		ORDER BY created_at DESC
+		FROM vehicle_sessions v
+		LEFT JOIN cameras c1 ON c1.id = v.entry_camera_id
+		LEFT JOIN cameras c2 ON c2.id = v.exit_camera_id
+		ORDER BY v.created_at DESC
 	`
 	rows, err := r.db.Query(ctx, query)
-	if err != nil {
-		return nil, err
-	}
+	if err != nil { return nil, err }
 	defer rows.Close()
 
-	// Initialize as empty slice (not nil) so JSON serializes to [] instead of null
 	sessions := make([]models.VehicleSession, 0)
-
 	for rows.Next() {
-		var session models.VehicleSession
+		var s models.VehicleSession
 		err := rows.Scan(
-			&session.ID,
-			&session.LicensePlate,
-			&session.EntryTime,
-			&session.ExitTime,
-			&session.EntryCameraID,
-			&session.ExitCameraID,
-			&session.Status,
-			&session.EntryImage,
-			&session.ExitImage,
-			&session.DurationSeconds,
+			&s.ID,&s.VehicleType, &s.LicensePlate,&s.AuthorizationStatus, &s.EntryTime, &s.ExitTime, 
+			&s.EntryCameraID, &s.ExitCameraID, &s.EntryCameraName, &s.ExitCameraName,
+			&s.Status, &s.EntryImage, &s.ExitImage, &s.DurationSeconds,
 		)
-		if err != nil {
-			return nil, err
-		}
-
-		sessions = append(sessions, session)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+		if err == nil { sessions = append(sessions, s) }
 	}
 	return sessions, nil
 }

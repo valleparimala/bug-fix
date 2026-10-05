@@ -72,17 +72,17 @@ func (h *EventHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// into a direct link the browser can play from Port 9000.
-	for i := range events {
-		if events[i].ClipPath != nil && *events[i].ClipPath != "" {
-			s3Path := *events[i].ClipPath
-			const prefix = "s3://sentinel-clips/"
-			objectPath := strings.TrimPrefix(s3Path, prefix)
-			// 2. Construct the direct MinIO access URL
-			// This transforms s3://sentinel-clips/clips/... into http://localhost:9000/sentinel-clips/clips/...
-			directURL := fmt.Sprintf("http://localhost:9000/sentinel-clips/%s", objectPath)
-			events[i].ClipPath = &directURL
-		}
-	}
+	// for i := range events {
+	// 	if events[i].ClipPath != nil && *events[i].ClipPath != "" {
+	// 		s3Path := *events[i].ClipPath
+	// 		const prefix = "s3://sentinel-clips/"
+	// 		objectPath := strings.TrimPrefix(s3Path, prefix)
+	// 		// 2. Construct the direct MinIO access URL
+	// 		// This transforms s3://sentinel-clips/clips/... into http://localhost:9000/sentinel-clips/clips/...
+	// 		directURL := fmt.Sprintf("http://localhost:9000/sentinel-clips/%s", objectPath)
+	// 		events[i].ClipPath = &directURL
+	// 	}
+	// }
 
 	respond(w, map[string]any{"items": events, "total": len(events)})
 }
@@ -181,6 +181,27 @@ func (h *EventHandler) ListVehicleSessions(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "Failed to retrieve vehicle sessions", http.StatusInternalServerError)
 		return
 	}
+	const prefix = "s3://sentinel-frames/"
+	for i := range sessions {
+		if sessions[i].EntryImage != nil && *sessions[i].EntryImage != "" {
+			objectPath := strings.TrimPrefix(*sessions[i].EntryImage, prefix)
+			presignedURL, err := h.minioClient.PresignedURL(r.Context(), "sentinel-frames", objectPath)
+			if err == nil {
+				sessions[i].EntryImage = &presignedURL
+			} else {
+				slog.Error("failed to presign entry image", "err", err, "path", objectPath)
+			}
+		}
+		if sessions[i].ExitImage != nil && *sessions[i].ExitImage != "" {
+			objectPath := strings.TrimPrefix(*sessions[i].ExitImage, prefix)
+			presignedURL, err := h.minioClient.PresignedURL(r.Context(), "sentinel-frames", objectPath)
+			if err == nil {
+				sessions[i].ExitImage = &presignedURL
+			} else {
+				slog.Error("failed to presign exit image", "err", err, "path", objectPath)
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(sessions)
+	json.NewEncoder(w).Encode(sessions)
 }

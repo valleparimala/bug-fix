@@ -191,6 +191,9 @@ function App(){
   React.useEffect(() => {
     const loadVehicleSessions = () => { fetch(`${API_URL}/api/vehicle-sessions`).then(res => { if (!res.ok) throw new Error(`Vehicle sessions API returned ${res.status}`); return res.json(); }).then(data => setVehicleSessions(Array.isArray(data) ? data : (data.items || []))).catch(err => console.error("Failed to load vehicle sessions:", err)); };
     loadVehicleSessions();
+    const interval = setInterval(loadVehicleSessions, 3000); // Poll every 3 seconds
+
+    return () => clearInterval(interval)
   }, []);
 
   // --- FIX: BOUNDING BOXES & WEBSOCKET ---
