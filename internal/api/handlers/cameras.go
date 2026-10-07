@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -256,8 +257,8 @@ func (h *CameraHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.repo.Delete(r.Context(), id); err != nil {
-		slog.Error("failed to delete camera from database", "id", id, "err", err)
+	if err := h.repo.SoftDelete(r.Context(), id); err != nil {
+		slog.Error("failed to soft delete camera from database", "id", id, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -342,7 +343,16 @@ func (h *CameraHandler) Stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Connection", "close")
 
+	w.WriteHeader(http.StatusOK)
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+
 	slog.Info("client connected to live camera stream", "camera", cameraIDStr)
+
+	const frameTimeout = 5 * time.Second
+	timer := time.NewTimer(frameTimeout)
+	defer timer.Stop()
 
 	// 6. Write stream loop
 	for {
@@ -350,21 +360,30 @@ func (h *CameraHandler) Stream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			slog.Info("client disconnected from camera stream", "camera", cameraIDStr)
 			return
+
+		case <-timer.C:
+			slog.Warn("no frames received within timeout, closing stream", "camera", cameraIDStr)
+			return
+
 		case d, ok := <-deliveries:
 			if !ok {
 				slog.Warn("stream queue channel closed", "camera", cameraIDStr)
 				return
 			}
 
+			// A frame arrived! Safely reset the 5-second countdown timer.
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(frameTimeout)
+
 			var msg models.FrameMessage
 			if err := json.Unmarshal(d.Body, &msg); err != nil {
 				continue
 			}
-
-			// Filter frames meant only for this camera ID
-			// if msg.CameraID != cameraIDStr {
-			// 	continue
-			// }
 
 			// Write JPEG boundary header
 			_, err = fmt.Fprintf(w, "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(msg.FrameData))

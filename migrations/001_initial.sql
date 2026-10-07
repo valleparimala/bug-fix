@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS cameras (
                            CHECK (status IN ('active','inactive','error')),
     fps_target INT         NOT NULL DEFAULT 5,
     gate_role VARCHAR(20) DEFAULT 'none',
+    deleted_at TIMESTAMPTZ DEFAULT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -53,7 +54,7 @@ CREATE TABLE IF NOT EXISTS event_sessions (
     session_id        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     camera_id         UUID NOT NULL REFERENCES cameras(id) ON DELETE CASCADE,
     class_name        TEXT NOT NULL,
-    severity          TEXT NOT NULL DEFAULT 'warning' 
+    severity          TEXT NOT NULL DEFAULT 'warning'
                       CHECK (severity IN ('low', 'warning', 'critical')),
     status            TEXT NOT NULL DEFAULT 'active'  -- active | cooling_down | closed
                       CHECK (status IN ('active', 'cooling_down', 'closed')),
@@ -167,7 +168,7 @@ CREATE TABLE IF NOT EXISTS system_settings (
 );
 
 INSERT INTO system_settings (id, config) VALUES (
-    1, 
+    1,
     '{
         "CONF_BASE": 0.5,
         "CONF_PPE": 0.4,
@@ -192,7 +193,7 @@ CREATE TABLE IF NOT EXISTS vehicle_sessions (
     exit_camera_id UUID REFERENCES cameras(id) ON DELETE SET NULL,
     entry_zone_id UUID,
     exit_zone_id UUID,
-    entry_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    entry_time TIMESTAMPTZ ,
     exit_time TIMESTAMPTZ,
     session_status TEXT NOT NULL DEFAULT 'OPEN',
     entry_image TEXT,

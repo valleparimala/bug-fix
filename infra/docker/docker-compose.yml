@@ -101,7 +101,7 @@ services:
   inference:
     build:
       context: ../../
-      dockerfile: internal/inference/Dockerfile.dev
+      dockerfile: internal/inference/Dockerfile.cpu
     container_name: sentinel-ai-inference
     env_file: ../../.env.example
     environment:

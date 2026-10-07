@@ -19,8 +19,8 @@ func NewCameraRepo(db *pgxpool.Pool) *CameraRepo {
 
 func (r *CameraRepo) List(ctx context.Context) ([]models.Camera, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, name, rtsp_url, location, status, fps_target, created_at, updated_at
-		FROM cameras ORDER BY name`)
+		SELECT id, name, rtsp_url, location, status, fps_target,gate_role, created_at, updated_at
+		FROM cameras WHERE deleted_at IS NULL ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list cameras: %w", err)
 	}
@@ -29,10 +29,12 @@ func (r *CameraRepo) List(ctx context.Context) ([]models.Camera, error) {
 	var cams []models.Camera
 	for rows.Next() {
 		var c models.Camera
+		var gateRole *string
 		if err := rows.Scan(&c.ID, &c.Name, &c.RTSPURL, &c.Location, &c.Status,
-			&c.FPSTarget, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			&c.FPSTarget, &gateRole, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
+		if gateRole != nil {c.GateRole = *gateRole} else {c.GateRole = "general"}
 		cams = append(cams, c)
 	}
 	return cams, rows.Err()
@@ -40,14 +42,16 @@ func (r *CameraRepo) List(ctx context.Context) ([]models.Camera, error) {
 
 func (r *CameraRepo) Get(ctx context.Context, id uuid.UUID) (*models.Camera, error) {
 	var c models.Camera
+	var gateRole *string
 	err := r.db.QueryRow(ctx, `
-		SELECT id, name, rtsp_url, location, status, fps_target, created_at, updated_at
-		FROM cameras WHERE id = $1`, id).
+		SELECT id, name, rtsp_url, location, status, fps_target,gate_role, created_at, updated_at
+		FROM cameras WHERE id = $1 AND deleted_at IS NULL`, id).
 		Scan(&c.ID, &c.Name, &c.RTSPURL, &c.Location, &c.Status,
-			&c.FPSTarget, &c.CreatedAt, &c.UpdatedAt)
+			&c.FPSTarget, &gateRole, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get camera: %w", err)
 	}
+	if gateRole != nil { c.GateRole = *gateRole } else { c.GateRole = "general" }
 	return &c, nil
 }
 
@@ -71,23 +75,29 @@ func (r *CameraRepo) Update(ctx context.Context, c *models.Camera) error {
 	}
 
 	_, err := r.db.Exec(ctx, `
-		UPDATE cameras SET name = $1, rtsp_url = $2, location = $3, fps_target = $4, gate_role = $5, 
-        updated_at = now() 
-		WHERE id = $6`,
+		UPDATE cameras SET name = $1, rtsp_url = $2, location = $3, fps_target = $4, gate_role = $5,
+        updated_at = now()
+		WHERE id = $6 AND deleted_at IS NULL`,
 		c.Name, c.RTSPURL, c.Location, c.FPSTarget, c.GateRole, c.ID)
 
 	return err
 }
 func (r *CameraRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {
 	_, err := r.db.Exec(ctx,
-		`UPDATE cameras SET status = $1, updated_at = now() WHERE id = $2`, status, id)
+		`UPDATE cameras SET status = $1, updated_at = now() WHERE id = $2 AND deleted_at IS NULL`, status, id)
 	return err
 }
 
 func (r *CameraRepo) Delete(ctx context.Context, id uuid.UUID) error {
-	_, err := r.db.Exec(ctx, `DELETE FROM cameras WHERE id = $1`, id)
+	_, err := r.db.Exec(ctx, `DELETE FROM cameras WHERE id = $1 AND deleted_at IS NULL`, id)
 	if err != nil {
 		return fmt.Errorf("delete master camera: %w", err)
 	}
+	return err
+}
+// SoftDelete marks a camera as deleted without breaking foreign keys
+func (r *CameraRepo) SoftDelete(ctx context.Context, id uuid.UUID) error {
+	_, err := r.db.Exec(ctx,
+		`UPDATE cameras SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL`, id)
 	return err
 }

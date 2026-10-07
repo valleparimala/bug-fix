@@ -6,23 +6,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// type SituationLabel string
-
-// const (
-//
-//	SituationFight              SituationLabel = "fight"
-//	SituationFireSmoke          SituationLabel = "fire_smoke"
-//	SituationFall               SituationLabel = "fall"
-//	SituationCrowd              SituationLabel = "crowd"
-//	SituationLoitering          SituationLabel = "loitering"
-//	SituationVehicleIntrusion   SituationLabel = "vehicle_intrusion"
-//	SituationPPEViolation       SituationLabel = "ppe_violation"
-//	SituationEmployeeRecognized SituationLabel = "employee_recognized"
-//	SituationUnknownPerson      SituationLabel = "unknown_person"
-//	SituationRestrictedPerson   SituationLabel = "restricted_person"
-//	SituationFaceMatchLowConf   SituationLabel = "face_match_low_confidence"
-//
-// )
 type SituationLabel string
 
 const (
@@ -53,7 +36,9 @@ type Detection struct {
 	Confidence   float64 `json:"confidence"`
 	BBox         BBox    `json:"bbox"`
 	TrackID      *int    `json:"track_id,omitempty"`
+	StableVehicleID *string `json:"stable_vehicle_id,omitempty"`
 	LicensePlate *string `json:"license_plate,omitempty"`
+	FirstSeen       *float64 `json:"first_seen,omitempty"`
 }
 
 type IdentityDecision struct {
@@ -219,11 +204,17 @@ type StatsResult struct {
 }
 type VehicleSession struct {
 	ID              uuid.UUID  `json:"id"`
+	VehicleType     *string    `json:"vehicle_type,omitempty"`
 	LicensePlate    string     `json:"license_plate"`
-	EntryTime       time.Time  `json:"entry_time"`
+	AuthorizationStatus *string    `json:"authorization_status,omitempty"`
+	EntryTime       *time.Time `json:"entry_time,omitempty"`
 	ExitTime        *time.Time `json:"exit_time,omitempty"`
 	EntryCameraID   *uuid.UUID `json:"entry_camera_id,omitempty"`
 	ExitCameraID    *uuid.UUID `json:"exit_camera_id,omitempty"`
+	EntryCameraName *string    `json:"entry_camera_name,omitempty"`
+	ExitCameraName  *string    `json:"exit_camera_name,omitempty"`
+	EntryImage      *string    `json:"entry_image,omitempty"`
+	ExitImage       *string    `json:"exit_image,omitempty"`
 	DurationSeconds int64      `json:"duration_seconds"`
 	Status          string     `json:"status"`
 }
