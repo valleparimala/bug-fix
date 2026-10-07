@@ -38,7 +38,8 @@ services:
     restart: unless-stopped
 
   minio:
-    image: quay.io/minio/minio
+    build:
+      context: ./minio
     command: server /data --console-address ":9001"
     ports:
       - "9000:9000" # S3 API
