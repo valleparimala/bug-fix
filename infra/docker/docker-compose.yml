@@ -73,7 +73,7 @@ services:
     build:
       context: ../..
       dockerfile: cmd/api/Dockerfile
-    env_file: ../../.env
+    env_file: ../../.env.example
     volumes:
       - ../../videos:/videos
     ports:
@@ -88,7 +88,7 @@ services:
     build:
       context: ../..
       dockerfile: cmd/ingestion/Dockerfile
-    env_file: ../../.env
+    env_file: ../../.env.example
     volumes:
       - ../../videos:/videos:ro
     depends_on:
@@ -102,9 +102,11 @@ services:
   inference:
     build:
       context: ../../
-      dockerfile: internal/inference/Dockerfile.dev
+      dockerfile: internal/inference/Dockerfile.cpu
     container_name: sentinel-ai-inference
-    env_file: ../../.env
+    env_file: ../../.env.example
+    environment:
+      - USE_GPU=0
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -114,20 +116,20 @@ services:
       # Mount the script so you can edit Python code without rebuilding Docker!
       - ../../internal/inference/demo_paddle.py:/app/demo_paddle.py
     # GPU Allocation for RTX 4090
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
-    restart: unless-stopped
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    # restart: unless-stopped
 
   # alerting:
   #   build:
   #     context: ../..
   #     dockerfile: cmd/alerting/Dockerfile
-  #   env_file: ../../.env
+  #   env_file: ../../.env.example
   #   depends_on:
   #     rabbitmq: {condition: service_healthy}
   #     postgres:  {condition: service_healthy}
@@ -137,7 +139,7 @@ services:
     build:
       context: ../..
       dockerfile: cmd/archiver/Dockerfile
-    env_file: ../../.env
+    env_file: ../../.env.example
     depends_on:
       rabbitmq: { condition: service_healthy }
       postgres: { condition: service_healthy }

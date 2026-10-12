@@ -65,7 +65,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
           .then(data => { if (mounted) setVehicleSessions(Array.isArray(data) ? data : (data.items || [])); })
           .catch(err => console.error('Unable to load vehicle sessions:', err));
       };
-      
+
       loadVehicleSessions();
       const timer = setInterval(loadVehicleSessions, 5000);
       return () => { mounted = false; clearInterval(timer); };
@@ -138,7 +138,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
               LIVE OVERVIEW
               ====================================================== */}
           <div style={{ background:'var(--panel)', border:'1px solid var(--line)', borderRadius:10, padding:16, boxShadow:'var(--shadow-md)' }}>
-            
+
             {/* Header */}
             <div style={{ display:'flex', alignItems:'center', marginBottom:14 }}>
               <span style={{ fontSize:14, fontWeight:650, color:'var(--tx)' }}>Live Overview</span>

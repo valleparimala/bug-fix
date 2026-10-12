@@ -252,6 +252,8 @@ class PaddleDetectionEngine:
         else:
             config.disable_gpu()
             config.set_cpu_math_library_num_threads(cpu_threads)
+            config.enable_mkldnn()
+            config.enable_memory_optim()
 
         self.predictor = paddle_infer.create_predictor(config)
         self.input_names = self.predictor.get_input_names()

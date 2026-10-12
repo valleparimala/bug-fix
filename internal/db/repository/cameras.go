@@ -75,8 +75,8 @@ func (r *CameraRepo) Update(ctx context.Context, c *models.Camera) error {
 	}
 
 	_, err := r.db.Exec(ctx, `
-		UPDATE cameras SET name = $1, rtsp_url = $2, location = $3, fps_target = $4, gate_role = $5, 
-        updated_at = now() 
+		UPDATE cameras SET name = $1, rtsp_url = $2, location = $3, fps_target = $4, gate_role = $5,
+        updated_at = now()
 		WHERE id = $6 AND deleted_at IS NULL`,
 		c.Name, c.RTSPURL, c.Location, c.FPSTarget, c.GateRole, c.ID)
 

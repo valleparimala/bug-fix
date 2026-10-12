@@ -399,7 +399,7 @@ func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UU
 
 // ListVehicleSessions returns all vehicle entry/exit logs
 func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSession, error) {
-	query := `SELECT v.id,v.vehicle_type, v.plate_number,v.authorization_status,  v.entry_time, v.exit_time, v.entry_camera_id, v.exit_camera_id, 
+	query := `SELECT v.id,v.vehicle_type, v.plate_number,v.authorization_status,  v.entry_time, v.exit_time, v.entry_camera_id, v.exit_camera_id,
 			c1.name AS entry_camera_name, c2.name AS exit_camera_name,
 			v.session_status, v.entry_image, v.exit_image,
 			COALESCE(CASE WHEN v.exit_time IS NOT NULL AND v.entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (v.exit_time - v.entry_time))::bigint
@@ -420,7 +420,7 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSe
 	for rows.Next() {
 		var s models.VehicleSession
 		err := rows.Scan(
-			&s.ID,&s.VehicleType, &s.LicensePlate,&s.AuthorizationStatus, &s.EntryTime, &s.ExitTime, 
+			&s.ID,&s.VehicleType, &s.LicensePlate,&s.AuthorizationStatus, &s.EntryTime, &s.ExitTime,
 			&s.EntryCameraID, &s.ExitCameraID, &s.EntryCameraName, &s.ExitCameraName,
 			&s.Status, &s.EntryImage, &s.ExitImage, &s.DurationSeconds,
 		)
@@ -432,10 +432,10 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSe
 func (r *EventRepo) SweepProlongedSessions(ctx context.Context, maxDuration time.Duration) (int64, error) {
 	cutoffTime := time.Now().Add(-maxDuration)
 	result, err := r.db.Exec(ctx, `
-		UPDATE vehicle_sessions 
-		SET session_status = 'PROLONGED', updated_at = NOW() 
-		WHERE session_status = 'OPEN' 
-		  AND entry_time IS NOT NULL 
+		UPDATE vehicle_sessions
+		SET session_status = 'PROLONGED', updated_at = NOW()
+		WHERE session_status = 'OPEN'
+		  AND entry_time IS NOT NULL
 		  AND entry_time < $1`,
 		cutoffTime)
 	if err != nil {

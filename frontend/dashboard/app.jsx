@@ -100,18 +100,18 @@ function App(){
         { sn: 2, id: 'NVR-001', name: 'Back Loading Dock', channel: '02' }
       ];
   });
- 
+
   // 3. Save to localStorage whenever they change
   React.useEffect(() => {
     window.ACTIVE_CATEGORIES = activeCategories;
     localStorage.setItem('sentinel_active_categories', JSON.stringify(activeCategories));
     window.dispatchEvent(new Event('ai-update'));
   }, [activeCategories]);
- 
+
   React.useEffect(() => {
     localStorage.setItem('sentinel_nvr_devices', JSON.stringify(nvrDevices));
   }, [nvrDevices]);
-  const [cameras, setCameras] = React.useState([]); 
+  const [cameras, setCameras] = React.useState([]);
   const [realNotifications, setRealNotifications] = React.useState([]);
   const [vehicleSessions, setVehicleSessions] = React.useState([]);
   const [toast, setToast] = React.useState(null);
@@ -133,7 +133,7 @@ function App(){
   React.useEffect(() => { localStorage.setItem('sentinel_tab_fixed', tab); }, [tab]);
 
   const handleAcknowledge = (id) => {
-    setRealNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n)); // Optimistic UI Update 
+    setRealNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n)); // Optimistic UI Update
     fetch(`${API_URL}/api/events/${id}/acknowledge`, { method: 'POST', headers: { 'Content-Type': 'application/json' } }).then(res => { if (!res.ok) console.error("Failed to acknowledge in database."); }).catch(e => console.error("API Connection Error", e));
   };
 
@@ -141,7 +141,7 @@ function App(){
   const loadHistory = ( filters={} ) => {
 
     const params = new URLSearchParams();
-    
+
     params.set('limit', filters.limit || 50000);
     // Only append parameters to the network request if they are actually populated
     if (filters.camera_id)  params.set('camera_id', filters.camera_id);
@@ -171,12 +171,12 @@ function App(){
             read: isAcked ,
             inc: {
               ts: new Date(evt.occurred_at || evt.started_at || Date.now()),
-              type: (evt.class_name || evt.event_type || 'vehicle').toLowerCase(), 
+              type: (evt.class_name || evt.event_type || 'vehicle').toLowerCase(),
               camId: evt.camera_id,
-              
+
               // ── ADD THE PLATE STRING TO THE NOTIFICATION TEXT HERE ──
               note: `${(evt.event_type || evt.class_name || 'Vehicle').toUpperCase()} DETECTED${plateStr}`,
-              
+
               sev: isAcked ? 'low' : (status === 'active' ? 'critical' : 'medium'),
               status: status,
               conf: evt.confidence || evt.peak_confidence || 0.85,
@@ -201,7 +201,7 @@ function App(){
     if (!window.REAL_TIME_BOXES) window.REAL_TIME_BOXES = {};
     const wsUrl = API_URL.replace(/^http/, 'ws');
     const socket = new WebSocket(`${wsUrl}/ws/events`);
-    
+
     socket.onopen = () => console.log("🟢 WebSocket Connected successfully to Sentinel API!");
     socket.onerror = (error) => console.error("❌ WebSocket Error occurred:", error);
     socket.onclose = (event) => console.log("🔴 Try refresh, WebSocket Disconnected:", event);
@@ -210,7 +210,7 @@ function App(){
         const data = JSON.parse(event.data);
         if (!window.SENTINEL_LIVE) window.SENTINEL_LIVE = { status: 'live', liveEvents: [] };
         window.SENTINEL_LIVE.liveEvents = [data, ...window.SENTINEL_LIVE.liveEvents].slice(0, 200);
-        
+
         // Map Python BBox to UI BBox
         window.REAL_TIME_BOXES[data.camera_id] = {
           timestamp: Date.now(),

@@ -69,7 +69,7 @@ type Config struct {
 
 	// Sweeper
 	SweepIntervalHours  int
-	ProlongedAfterHours int	
+	ProlongedAfterHours int
 
 	// Simulation — set SIMULATION_MODE=true to run without real cameras or GPU.
 	// SimulationMode bool

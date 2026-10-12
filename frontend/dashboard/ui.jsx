@@ -83,7 +83,7 @@ function LiveTag({ status }){
 function TypeBadge({ type, size = 'md', withLabel = true }){
   // Resolve 'car', 'truck', 'bus', 'motorcycle' to the 'vehicle' style
   const resolvedType = window.resolveIncidentKey ? window.resolveIncidentKey(type) : type;
-  const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[resolvedType]) || window.TYPE_BY_KEY['vehicle'] || window.TYPE_BY_KEY['unknown']; 
+  const t = (window.TYPE_BY_KEY && window.TYPE_BY_KEY[resolvedType]) || window.TYPE_BY_KEY['vehicle'] || window.TYPE_BY_KEY['unknown'];
   if (!t) return null; const s = size === 'sm';
   return (
     <span style={{ display:'inline-flex', alignItems:'center', gap:6, padding: s ? '2px 7px' : '3px 9px', borderRadius:999, fontSize: s?10.5:12, fontWeight:600, color:'var(--tx-2)', background:'var(--panel-2)', border:'1px solid var(--line)', whiteSpace:'nowrap' }}>
@@ -193,8 +193,8 @@ function DetectionBox({ box, large }){
   // const displayEmoji = plateText ? '📸' : (t ? t.emoji : '🚘');
 
   // Formatting: e.g. "CAR · AP05JEO" or "TRUCK"
-  // const labelText = plateText 
-  //   ? `${vehicleType} · ${plateText}` 
+  // const labelText = plateText
+  //   ? `${vehicleType} · ${plateText}`
   //   : vehicleType;
 
   const rawConfidence = box.confidence ?? box.conf ?? 0.85;
@@ -208,24 +208,24 @@ const labelText = plateText
   : `${vehicleType} · ${confidence}%`;
 
   return (
-    <div style={{ 
+    <div style={{
       position:'absolute', left:left+'%', top:top+'%', width:width+'%', height:height+'%',
-      border:`1.5px solid ${c}`, 
+      border:`1.5px solid ${c}`,
       boxShadow:'none',
       // boxShadow:`0 0 0 1px ${c}40, inset 0 0 14px ${c}22`,
-      borderRadius:3, zIndex: 100, pointerEvents: 'none', 
+      borderRadius:3, zIndex: 100, pointerEvents: 'none',
       transition: 'border-color 0.2s ease'
     }}>
       {/* High-Tech Industry Standard ALPR Floating Pill */}
-      <div className="mono" style={{ 
-        position: 'absolute', 
+      <div className="mono" style={{
+        position: 'absolute',
         top: top < 6 ? 3 : (large ? -27 : -22),
         // top: large ? -27 : -22, left: -1,
-        display: 'flex', alignItems: 'center', 
+        display: 'flex', alignItems: 'center',
         padding: large ? '4px 10px' : '3px 6px',
         borderRadius: 3,
         background: 'rgba(22, 27, 32, 0.88)',  color:'#ffffff',
-        fontSize: large ? 11 : 9, fontWeight: 600, 
+        fontSize: large ? 11 : 9, fontWeight: 600,
         letterSpacing: '0', whiteSpace: 'nowrap',
         // boxShadow: `0 4px 12px ${c}60`
         boxShadow:'none'
@@ -264,13 +264,13 @@ function DetectionOverlay({ camId, large /*, scanning = true */}){
 
 /* ---------- live detection status pill (Bottom Left of Camera) ---------- */
 const SEVERITY_RANK = {
-  'fire': 100, 'fight': 90, 'violence': 90, 'smoke': 80, 'ppe': 70, 'ppe-violation': 70, 
+  'fire': 100, 'fight': 90, 'violence': 90, 'smoke': 80, 'ppe': 70, 'ppe-violation': 70,
   'crowd': 60, 'person': 50, 'vehicle': 40, 'animal': 30, 'unknown': 0
 };
 
 function ActiveDetectionPill({ camId }) {
   const [tick, setTick] = React.useState(0);
-  
+
   React.useEffect(() => {
     const h = () => setTick(t => t + 1);
     window.addEventListener('ai-update', h);
@@ -312,7 +312,7 @@ function ActiveDetectionPill({ camId }) {
 
 function CameraDangerTint({ camId, isSpotlight }) {
   const [tick, setTick] = React.useState(0);
-  
+
   React.useEffect(() => {
     const h = () => setTick(t => t + 1);
     window.addEventListener('ai-update', h);
@@ -325,7 +325,7 @@ function CameraDangerTint({ camId, isSpotlight }) {
   const boxes = window.detectionsFor ? window.detectionsFor(camId) : [];
   if (!boxes || boxes.length === 0) return null;
   const hasThreat = boxes.some(b => (SEVERITY_RANK[b.type] || 0) >= 60);
-  
+
   if (!hasThreat) return null;
 
   // If a threat exists, always tint the screen with strict security RED
@@ -348,7 +348,7 @@ function CameraTile({ cam, onSelect, detect = false, active = false, compact = f
   const [version, setVersion] = React.useState(0);
   const [streamError, setStreamError] = React.useState(false);
   const [isDeleting, setIsDeleting] = React.useState(false)
-  
+
   React.useEffect(() => {
     const refresh = () => {
       setVersion(v => v + 1);
@@ -532,7 +532,7 @@ function TypeLegend({ totals, vertical }){
     <div style={{ display:'flex', flexDirection: vertical?'column':'row', gap: vertical?9:16, flexWrap:'wrap' }}>
       {(totals||[]).map(t=>(
         <div key={t.key} style={{ display:'flex', alignItems:'center', gap:8 }}>
-          {t.emoji && <span style={{ fontSize: 15, lineHeight: 1 }}>{t.emoji}</span>} 
+          {t.emoji && <span style={{ fontSize: 15, lineHeight: 1 }}>{t.emoji}</span>}
           <span style={{ width:10, height:10, borderRadius:3, background:t.hex, flex:'0 0 auto' }}/>
           <span style={{ fontSize:12.5, color:'var(--tx-2)' }}>{t.label}</span>
           {t.count!=null && <span className="mono" style={{ fontSize:12.5, color:'var(--tx)', fontWeight:600,

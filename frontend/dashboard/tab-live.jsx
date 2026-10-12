@@ -27,13 +27,13 @@ function CameraRail({ cams, activeId, onPick }){
 function SpotlightView({ cams, selected, onSelect, onClose, detect, footer }){
   // Calculate others safely
   const others = (cams || []).filter(c => c && c.id !== selected.id);
-  
+
   return (
     <div style={{ display:'flex', flexDirection:'column', gap:14, height:'100%', minHeight:0 }}>
       <div style={{ display:'grid', gridTemplateColumns:'1fr 300px', gap:14, flex:1, minHeight:0 }}>
         <div style={{ position:'relative', borderRadius:10, overflow:'hidden', background:'#000' }}>
           <CameraTile cam={selected} large detect={detect}/>
-          <button onClick={(e) => { e.stopPropagation(); onClose(); }} 
+          <button onClick={(e) => { e.stopPropagation(); onClose(); }}
             style={{ position:'absolute', top:12, right:12, zIndex:100, display:'inline-flex', alignItems:'center', gap:7, height:34, padding:'0 13px', borderRadius:8, background:'rgba(10,16,28,0.9)', border:'1px solid var(--line-strong)', color:'#fff', fontSize:12, fontWeight:600, cursor:'pointer', backdropFilter:'blur(4px)' }}>
              Grid view
           </button>
@@ -64,7 +64,7 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
   // const [name, setName] = React.useState('');
   // const [rtspUrl, setRtspUrl] = React.useState('');
   // const [location, setLocation] = React.useState('');
-  
+
   // Ensure we have a valid array of cameras
   const allCams = Array.isArray(cameras) ? cameras : [];
   // const allCams = cameras;
@@ -72,7 +72,7 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
   const [camOrder, setCamOrder] = React.useState(allCams.map(c => c.id));
   const [draggedId, setDraggedId] = React.useState(null);
   const fileInputRef = React.useRef(null);
-  
+
   // const visibleOpts = GRID_OPTS.filter(opt => {
   //   if (camCount < 4) return false; // Hide selector if less than 4 cams
   //   return opt.value <= camCount + 2; // Grow options as cam count grows
@@ -102,7 +102,7 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
     if (files.length === 0) {
       return;
     }
-    
+
     // Check for file extensions
     const videoFiles = files.filter(f => {
       const name = f.name.toLowerCase();
@@ -126,7 +126,7 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
 
     const formData = new FormData();
     videoFiles.forEach(file => formData.append('videos', file));
-      
+
     fetch(`${API_URL}/api/cameras/upload`, { method: 'POST', body: formData })
     .then(res => res.json())
     .then(data => {
@@ -147,7 +147,7 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
     //     console.log(`Assigned ${file.name} to ${camId}`);
     //   }
     // });
-    
+
     // Tell all tiles to refresh
     // window.dispatchEvent(new Event('videosLoaded'));
   };
@@ -172,7 +172,7 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
 
  return (
     <div style={{ display:'flex', flexDirection:'column', height:'100%', gap:14, padding:'16px 20px 18px', boxSizing:'border-box' }}>
-      
+
       <header style={{ display:'flex', flexDirection:'column', gap:18, flexShrink:0 }}>
         <div>
           <h1 style={{ margin:0, fontSize:26, fontWeight:700, color:'var(--tx)' }}>Live Cameras</h1>
@@ -186,9 +186,9 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
           </div>
           {/* Camera count */}
           <span style={{ fontSize:12.5, color:'var(--tx-3)' }}>{allCams.length} {allCams.length === 1 ? 'Camera' : 'Cameras'}</span>
-          
+
           <div style={{ flex:1 }}/>
-          
+
           {/* Add Camera */}
           <button onClick={() => setShowAddModal(true)} style={{ height:38, padding:'0 16px', display:'flex', alignItems:'center', gap:8, background:'var(--ac)', color:'#fff', border:'none', borderRadius:7, fontSize:12.5, fontWeight:600, cursor:'pointer' }}>
             <span style={{ fontSize:18, lineHeight:1 }}>+</span> Add Camera
@@ -245,13 +245,13 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
               </div>
             </div>
           )}
-        </div> 
+        </div>
       </div>
 
       {showModal && (
         <div style={{ position:'fixed', inset:0, zIndex:9999, display:'flex', alignItems:'center', justifyContent:'center', background:'rgba(5, 5, 10, 0.25)', backdropFilter:'blur(6px)' }}>
           <div style={{ background:'var(--panel)', border:'1px solid var(--line-strong)', width:440, padding:24, borderRadius:12, display:'flex', flexDirection:'column', gap:18 }}>
-            
+
             <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
               <h3 className="disp" style={{ margin:0, fontSize:15, fontWeight:600, color:'var(--tx)' }}>Add Camera</h3>
               <button onClick={() => setShowAddModal(false)} style={{ background:'none', border:'none', color:'var(--tx-3)', cursor:'pointer', transition:'color 0.15s' }} onMouseEnter={e => e.currentTarget.style.color = 'var(--fire)'} onMouseLeave={e => e.currentTarget.style.color = 'var(--tx-3)'}><Icon name="x" size={18} /></button>

@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS event_sessions (
     session_id        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     camera_id         UUID NOT NULL REFERENCES cameras(id) ON DELETE CASCADE,
     class_name        TEXT NOT NULL,
-    severity          TEXT NOT NULL DEFAULT 'warning' 
+    severity          TEXT NOT NULL DEFAULT 'warning'
                       CHECK (severity IN ('low', 'warning', 'critical')),
     status            TEXT NOT NULL DEFAULT 'active'  -- active | cooling_down | closed
                       CHECK (status IN ('active', 'cooling_down', 'closed')),
@@ -168,7 +168,7 @@ CREATE TABLE IF NOT EXISTS system_settings (
 );
 
 INSERT INTO system_settings (id, config) VALUES (
-    1, 
+    1,
     '{
         "CONF_BASE": 0.5,
         "CONF_PPE": 0.4,

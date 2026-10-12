@@ -131,7 +131,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
         <div style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><TypeBadge type={x.type} size="m" withLabel={false} /></div>
         {/* CONFIDENCE */}
         <span className="mono" style={{ justifySelf: 'start', padding: '4px 6px', borderRadius: 5, background: 'rgba(49,95,145,.08)', border: '1px solid rgba(49,95,145,.14)', color: 'var(--ac)', fontSize: 11, fontWeight: 700 }}>{confidence !== null ? `${confidence}%` : '—'}</span>
-        
+
         {/* DETECTION NAME */}
         <div style={{ minWidth: 0 }}>
           <div style={{ color: 'var(--tx)', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textTransform: 'uppercase' }}>{getNotificationTitle(n)}</div>
@@ -230,7 +230,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
 
   /* ============================================================
      MAIN NOTIFICATIONS COMPONENT
-     Keeps the original real: list, date filtering, active category 
+     Keeps the original real: list, date filtering, active category
      filtering, camera filtering, type filtering
      ============================================================ */
   function Notifications({ list = [] }) {
@@ -291,7 +291,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
        SELECTED NOTIFICATION
        ========================================================== */
     const selected = (list || []).find(notification => notification.id === selectedId) || null;
-    
+
     useEffect(() => {
       if (!selectedId) return;
       if (!filtered.some(notification => notification.id === selectedId)) setSelectedId(null);
@@ -312,7 +312,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
        ========================================================== */
     return (
       <div style={{ width: '100%', height: '100%', boxSizing: 'border-box', padding: '30px 32px', overflowY: 'auto', background: 'var(--bg-0)' }}>
-        
+
         {/* ====================================================
             HEADER
             ==================================================== */}
@@ -325,7 +325,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
             MAIN AREA
             ==================================================== */}
         <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: selected ? 'minmax(0, 1fr) 360px' : 'minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
-          
+
           {/* LEFT */}
           <div style={{  display: 'flex', flexDirection: 'column', minWidth: 0, height: '100%'}}>
             {/* FILTER BAR */}

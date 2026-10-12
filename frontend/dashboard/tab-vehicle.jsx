@@ -68,15 +68,15 @@
     }, [sessions, statusFilter, fromDate, toDate]);
 
     useEffect(() => { setPage(1); }, [statusFilter, fromDate, toDate]);
-    useEffect(() => { 
-      if (!selectedId) return; 
-      if (!filteredSessions.some(item => item.id === selectedId)) setSelectedId(null); 
+    useEffect(() => {
+      if (!selectedId) return;
+      if (!filteredSessions.some(item => item.id === selectedId)) setSelectedId(null);
     }, [filteredSessions, selectedId]);
 
     const totalPages = Math.max(1, Math.ceil(filteredSessions.length / PAGE_SIZE));
     const currentPage = Math.min(page, totalPages);
     const currentRows = filteredSessions.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-    
+
     const paginationPages = useMemo(() => {
       if (totalPages <= 5) return Array.from({ length: totalPages }, (_, i) => i + 1);
       let start = Math.max(1, currentPage - 2), end = Math.min(totalPages, start + 4);
@@ -98,13 +98,13 @@
        ========================================================== */
     return (
       <div style={{ width: '100%', height: '100%', boxSizing: 'border-box', padding: '32px', overflowY: 'auto', background: 'var(--bg-0)' }}>
-        
+
         <div style={{ marginBottom: 24 }}>
           <h1 style={{ margin: 0, fontSize: 27, fontWeight: 700, color: 'var(--tx)' }}>Vehicle Entry / Exit</h1>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18, flexWrap: 'wrap' }}>
-          
+
           <div style={{ position: 'relative' }}>
             <button type="button" onClick={openCalendar} style={{ height: 42, minWidth: 275, padding: '0 14px', display: 'flex', alignItems: 'center', gap: 10, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 7, color: 'var(--tx-2)', cursor: 'pointer' }}>
               <Icon name="calendar" size={16} style={{ color: 'var(--tx-3)' }} />
@@ -136,7 +136,7 @@
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: selected ? 'minmax(0, 1fr) 320px' : 'minmax(0, 1fr)', gap: 16, alignItems: 'stretch' }}>
-          
+
           <div style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 9, overflow: 'hidden', boxShadow: 'var(--shadow-sm)' }}>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'auto' }}>
@@ -148,7 +148,7 @@
                     <th style={headerStyle}>Exit Time</th>
                     <th style={headerStyle}>Entry Camera</th>
                     <th style={headerStyle}>Exit Camera</th>
-                    <th style={headerStyle}>Authorization</th>   
+                    <th style={headerStyle}>Authorization</th>
                     <th style={headerStyle}>Status</th>
                   </tr>
                 </thead>
@@ -250,7 +250,7 @@
   function VehicleStatusBadge({ item }) {
     const status = String(item.status || "").toUpperCase();
     const meta = STATUS_META[status] || { label: "Unknown", bg: "var(--panel-2)", color: "var(--tx-3)" };
-    
+
     return (
       <span style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 8px", borderRadius: 6, background: meta.bg, color: meta.color, fontSize: 10.5, fontWeight: 600 }}>
         <span style={{ width: 6, height: 6, borderRadius: "50%", background: meta.color }} />
