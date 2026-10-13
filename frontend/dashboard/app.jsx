@@ -240,6 +240,7 @@ function App(){
 
   React.useEffect(() => {
     const load = () => { fetch(`${API_URL}/api/cameras`).then(r => r.json()).then(d => { window.CAMERAS = d.items || []; setCameras(d.items || []); window.dispatchEvent(new Event('videosLoaded')); }); };
+    window.loadDBCameras = load;
     load(); loadHistory({});
     const i = setInterval(() => { load(); loadHistory({}); }, 5000);
     return () => clearInterval(i);

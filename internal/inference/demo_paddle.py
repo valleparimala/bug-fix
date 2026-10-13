@@ -56,8 +56,8 @@ class AppConfig(BaseSettings):
 
     # Detection post-processing
     nms_threshold: float = 0.3
-    min_box_w: int = 40
-    min_box_h: int = 40
+    min_box_w: int = 20
+    min_box_h: int = 20
 
     # Vehicle/plate cropping
     vehicle_crop_padding: float = 0.10
@@ -72,8 +72,8 @@ class AppConfig(BaseSettings):
     plate_suspicious_area_ratio: float = 0.08
 
     # ALPR trigger + plate voting
-    min_plate_pct_w: int = 3
-    min_plate_pct_h: int = 3
+    min_plate_pct_w: int = 1
+    min_plate_pct_h: int = 1
     plate_lock_score: float = 2.0
     category_buffer_size: int = 15
 
@@ -102,10 +102,10 @@ class AppConfig(BaseSettings):
 
     # Plate validation / correction (defaults = legacy 10-char sanitizer + DEFAULT_PLATE_REGEX)
     plate_regex: str = DEFAULT_PLATE_REGEX
-    plate_positional_fix: bool = False
+    plate_positional_fix: bool = True
     plate_allow_bh: bool = False
     plate_validate_state_code: bool = False
-    plate_max_trim: int = 0
+    plate_max_trim: int = 2
     plate_edit_penalty: float = 1.0      # vote weight multiplier per corrected/trimmed char
 
     # Plate locking

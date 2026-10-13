@@ -239,7 +239,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
                           <td style={tableCellStyle}><select value={cam.gate_role || 'general'}
                                 onChange={(e) => {
                                   const newRole = e.target.value;
-                                  fetch(`${API_BASE_URL}/api/cameras/${cam.id}`, {
+                                  fetch(`${API_URL}/api/cameras/${cam.id}`, {
                                     method: 'PUT',
                                     headers: { 'Content-Type': 'application/json' },
                                     body: JSON.stringify({ gate_role: newRole })
