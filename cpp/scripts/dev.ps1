@@ -1,0 +1,43 @@
+# Build / test helper. Everything runs in Docker so the toolchain matches the Linux targets.
+#   .\dev.ps1 image      build the dev image (once)
+#   .\dev.ps1 golden     regenerate tests/golden/golden.json from the Python reference
+#   .\dev.ps1 test       configure + build + run tests (warnings are errors)
+#   .\dev.ps1 sanitize   same, under AddressSanitizer + UBSan
+#   .\dev.ps1 tidy       clang-tidy over src/
+#   .\dev.ps1 format     check clang-format (use 'format-fix' to rewrite)
+param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'test', 'sanitize', 'tidy', 'format', 'format-fix')][string]$Task)
+
+# 'Continue': Windows PowerShell 5.1 turns native stderr into errors under 'Stop'; exit codes
+# are checked explicitly instead.
+$ErrorActionPreference = 'Continue'
+$docker = 'C:\Program Files\Docker\Docker\resources\bin\docker.exe'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$img = 'sentinel-cpp-dev'
+# The named volume keeps build output off the Windows filesystem (fast, no stray files in git).
+$run = @('run', '--rm', '-v', "${repo}:/src", '-v', 'sentinel-cpp-build:/build', '-w', '/src/cpp')
+
+function Invoke-Container([string]$cmd) {
+  & $docker @run $img bash -ec $cmd
+  if ($LASTEXITCODE -ne 0) { throw "container command failed ($LASTEXITCODE)" }
+}
+
+switch ($Task) {
+  'image' { & $docker build -t $img -f "$repo\cpp\docker\Dockerfile.dev" "$repo\cpp\docker" }
+  'golden' {
+    # Uses the already-built inference image: it has python + pydantic-settings + numpy.
+    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-ai-inference `
+      /src/cpp/tests/golden/gen_golden.py --source /src/internal/inference/demo_paddle.py `
+      --out /src/cpp/tests/golden/golden.json
+  }
+  'test' {
+    Invoke-Container 'cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build /build/release && ctest --test-dir /build/release --output-on-failure'
+  }
+  'sanitize' {
+    Invoke-Container 'cmake -S . -B /build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_SANITIZE=ON && cmake --build /build/asan && ctest --test-dir /build/asan --output-on-failure'
+  }
+  'tidy' {
+    Invoke-Container 'cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && clang-tidy -p /build/release --quiet $(find src -name "*.cpp")'
+  }
+  'format' { Invoke-Container 'clang-format --dry-run --Werror $(find src tests -name "*.cpp" -o -name "*.hpp")' }
+  'format-fix' { Invoke-Container 'clang-format -i $(find src tests -name "*.cpp" -o -name "*.hpp")' }
+}

@@ -1,0 +1,8 @@
+# Reproducible C++ build/test environment (Linux, same OS family as the edge targets).
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake ninja-build clang-format clang-tidy \
+        libgtest-dev nlohmann-json3-dev ca-certificates git \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src/cpp
