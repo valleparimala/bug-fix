@@ -5,7 +5,9 @@
 #   .\dev.ps1 sanitize   same, under AddressSanitizer + UBSan
 #   .\dev.ps1 tidy       clang-tidy over src/
 #   .\dev.ps1 format     check clang-format (use 'format-fix' to rewrite)
-param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'test', 'sanitize', 'tidy', 'format', 'format-fix')][string]$Task)
+#   .\dev.ps1 export       convert the Paddle weights to ONNX (cpp\models\*.onnx, git-ignored)
+#   .\dev.ps1 golden-infer regenerate image fixtures + golden_infer.json from Paddle/PaddleOCR
+param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'golden-infer', 'export', 'test', 'sanitize', 'tidy', 'format', 'format-fix')][string]$Task)
 
 # 'Continue': Windows PowerShell 5.1 turns native stderr into errors under 'Stop'; exit codes
 # are checked explicitly instead.
@@ -22,12 +24,19 @@ function Invoke-Container([string]$cmd) {
 }
 
 switch ($Task) {
-  'image' { & $docker build -t $img -f "$repo\cpp\docker\Dockerfile.dev" "$repo\cpp\docker" }
+  'image' { & $docker build -t $img -f "$repo\cpp\docker\Dockerfile.dev" "$repo\cpp" }
   'golden' {
     # Uses the already-built inference image: it has python + pydantic-settings + numpy.
     & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-ai-inference `
       /src/cpp/tests/golden/gen_golden.py --source /src/internal/inference/demo_paddle.py `
       --out /src/cpp/tests/golden/golden.json
+  }
+  'export' {
+    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint bash sentinel-ai-inference /src/cpp/scripts/export_models.sh
+  }
+  'golden-infer' {
+    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-ai-inference `
+      /src/cpp/tests/golden/gen_infer_golden.py
   }
   'test' {
     Invoke-Container 'cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build /build/release && ctest --test-dir /build/release --output-on-failure'

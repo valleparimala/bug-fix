@@ -25,16 +25,26 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build libgtest-dev nlohmann-json3-dev
+            build-essential cmake ninja-build libgtest-dev nlohmann-json3-dev libopencv-dev curl
+
+      # Pinned version + checksum, shared with the Docker image.
+      - name: Install OpenVINO runtime
+        run: bash cpp/scripts/install_openvino.sh
 
       - name: Configure (warnings are errors)
         working-directory: cpp
+        env:
+          OpenVINO_DIR: /opt/openvino/runtime/cmake
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
         working-directory: cpp
         run: cmake --build build
 
+      # The ModelParity tests need the converted private models (cpp/models, git-ignored) and skip
+      # themselves here; they run locally with `dev.ps1 test`.
       - name: Test
         working-directory: cpp
+        env:
+          LD_LIBRARY_PATH: /opt/openvino/runtime/lib/intel64:/opt/openvino/runtime/3rdparty/tbb/lib
         run: ctest --test-dir build --output-on-failure

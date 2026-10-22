@@ -1,8 +1,19 @@
 # Reproducible C++ build/test environment (Linux, same OS family as the edge targets).
+# Build context must be the cpp/ directory:  docker build -f cpp/docker/Dockerfile.dev cpp
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Mirrors occasionally return partial files; retry instead of failing the whole build.
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
+    && apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build clang-format clang-tidy \
-        libgtest-dev nlohmann-json3-dev ca-certificates git \
+        libgtest-dev nlohmann-json3-dev libopencv-dev \
+        curl ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
+
+# OpenVINO runtime (pinned + checksummed in the script, shared with CI).
+COPY scripts/install_openvino.sh /tmp/install_openvino.sh
+RUN bash /tmp/install_openvino.sh && rm /tmp/install_openvino.sh
+ENV OpenVINO_DIR=/opt/openvino/runtime/cmake \
+    LD_LIBRARY_PATH=/opt/openvino/runtime/lib/intel64:/opt/openvino/runtime/3rdparty/tbb/lib
+
 WORKDIR /src/cpp

@@ -28,6 +28,7 @@ add_library(sentinel_core STATIC
   src/core/Config.cpp
   src/vision/Geometry.cpp
   src/vision/Nms.cpp
+  src/vision/MulticlassNms.cpp
   src/vision/Assignment.cpp
   src/vision/KalmanFilter.cpp
   src/vision/ByteTrack.cpp
@@ -38,6 +39,18 @@ add_library(sentinel_core STATIC
   src/events/EventGate.cpp)
 target_include_directories(sentinel_core PUBLIC src)
 target_link_libraries(sentinel_core PUBLIC sentinel_options)
+
+# Phase 4: model inference (OpenCV for image handling, OpenVINO as the first backend).
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+find_package(OpenVINO REQUIRED COMPONENTS Runtime)
+add_library(sentinel_infer STATIC
+  src/infer/OpenVinoModel.cpp
+  src/infer/DetectorEngine.cpp
+  src/infer/OcrEngine.cpp)
+target_include_directories(sentinel_infer PUBLIC src)
+# SYSTEM: third-party headers are not held to our warning level.
+target_include_directories(sentinel_infer SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(sentinel_infer PUBLIC sentinel_core ${OpenCV_LIBS} openvino::runtime)
 
 enable_testing()
 add_subdirectory(tests)
