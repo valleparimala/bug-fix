@@ -11,6 +11,7 @@
 //   EDGE_QUEUE_CAPACITY       frames buffered for inference (default 8, oldest dropped)
 //   EDGE_HWACCEL              "", vaapi, qsv, cuda, drm ...; EDGE_HWACCEL_DEVICE e.g. /dev/dri/renderD128
 //   EDGE_DECODE_THREADS       software decoder threads per camera (default 2)
+//   EDGE_STATS_INTERVAL_SECONDS  how often the counters are logged (default 30)
 //   EDGE_LOOP_FILES, EDGE_REALTIME_FILES   play video files like live cameras (default on, on)
 //   MQTT_URL                  e.g. tcp://mosquitto:1883; empty disables MQTT. MQTT_TOPIC_PREFIX (sentinel)
 // clang-format on

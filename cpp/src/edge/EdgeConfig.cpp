@@ -37,6 +37,11 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
   require(queue >= 1, "EDGE_QUEUE_CAPACITY must be >= 1");
   o.queue_capacity = static_cast<std::size_t>(queue);
 
+  int stats_seconds = static_cast<int>(o.stats_interval.count() / 1000);
+  r.read("edge_stats_interval_seconds", stats_seconds);
+  require(stats_seconds >= 1, "EDGE_STATS_INTERVAL_SECONDS must be >= 1");
+  o.stats_interval = std::chrono::milliseconds(stats_seconds * 1000);
+
   r.read("edge_motion_gate", o.motion_gate);
   r.read("edge_motion_min_changed", o.motion.min_changed_fraction);
   r.read("edge_motion_hold_seconds", o.motion.hold_seconds);

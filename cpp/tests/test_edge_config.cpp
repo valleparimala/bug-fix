@@ -32,6 +32,7 @@ TEST(EdgeConfig, DefaultsMatchTheDocumentedBehaviour) {
   EXPECT_TRUE(c.options.source.hwaccel.empty()) << "software decoding unless asked otherwise";
   EXPECT_TRUE(c.options.motion_gate);
   EXPECT_EQ(c.options.queue_capacity, 8U);
+  EXPECT_EQ(c.options.stats_interval, std::chrono::seconds(30));
 }
 
 TEST(EdgeConfig, EnvironmentOverridesAreApplied) {
@@ -46,6 +47,7 @@ TEST(EdgeConfig, EnvironmentOverridesAreApplied) {
                                      {"EDGE_MOTION_MIN_CHANGED", "0.01"},
                                      {"EDGE_LOOP_FILES", "false"},
                                      {"EDGE_QUEUE_CAPACITY", "16"},
+                                     {"EDGE_STATS_INTERVAL_SECONDS", "5"},
                                      {"MQTT_URL", "tcp://mosquitto:1883"}}));
   EXPECT_EQ(c.api_url, "http://10.0.0.5:8000");
   EXPECT_EQ(c.options.source.width, 960);
@@ -57,6 +59,7 @@ TEST(EdgeConfig, EnvironmentOverridesAreApplied) {
   EXPECT_DOUBLE_EQ(c.options.motion.min_changed_fraction, 0.01);
   EXPECT_FALSE(c.options.source.loop);
   EXPECT_EQ(c.options.queue_capacity, 16U);
+  EXPECT_EQ(c.options.stats_interval, std::chrono::seconds(5));
   EXPECT_EQ(c.mqtt_url, "tcp://mosquitto:1883");
 }
 
@@ -73,5 +76,7 @@ TEST(EdgeConfig, InvalidValuesAreRejected) {
   EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(bad("EDGE_MOTION_GATE", "maybe"))),
                ConfigError);
   EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(bad("EDGE_DECODE_THREADS", "0"))),
+               ConfigError);
+  EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(bad("EDGE_STATS_INTERVAL_SECONDS", "0"))),
                ConfigError);
 }

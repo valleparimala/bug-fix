@@ -25,7 +25,7 @@ sanitizer build before the next phase starts. The Python worker stays untouched 
 | 4 | Inference backend interface (OpenVINO); model export Paddle -> ONNX; detector preprocess + C++ multi-class NMS; OCR preprocess + CTC decode | `PaddleDetectionEngine`, PaddleOCR rec | 8 real frames: 100 vehicle boxes + 32 plate-detector crops identical to Paddle (0 px, conf diff 2e-6); 8/8 plate strings equal; 10/10 mutants caught | done |
 | 5a | AlprPipeline: per-frame detect -> track -> ids -> plate -> OCR -> vote -> publish decision, event JSON | `callback`, `process_cascaded_alpr` | 140 real worker callbacks (2 cameras, GC, plates locked): publish decisions, event contents and full internal state identical; 12/12 non-equivalent mutants caught | done |
 | 5b | Messaging + worker main: RabbitMQ transport (confirms, reconnect, graceful stop), `sentinel_worker` app, worker image + compose override, TSan | `start_worker`, `callback` message part | C++ worker runs in the real compose stack in place of Python; events reach the Go archiver/DB; memory 284 vs 746 MiB, ~1.8x throughput (see below); 83 tests, ASan 79, TSan 23 | done |
-| 6 | Ingest: sub-stream, HW decode, motion gate, bounded queues, MQTT | brief architecture | CPU/memory budget met; 24 h soak | |
+| 6 | Edge service: libav ingestion (optional HW decode), motion gate, bounded drop-oldest queues, camera directory via the Go API, RabbitMQ + MQTT sinks | brief architecture | runs in the real stack: real-time at 5 fps, ~350 MiB; gate skips 65% of frames on an idle-then-traffic clip; 119 tests, ASan 115, TSan 59 clean | done (HW decode unverified, no soak) |
 | 7 | RKNN backend, arm64 image, shadow mode, cut-over | | zero regressions in shadow period | |
 
 ## Deliberate deviations from Python (documented, tested)
@@ -74,6 +74,46 @@ Single run each, not a benchmark suite: the numbers show direction and rough siz
 still cannot keep up with a 5 fps 720p feed on this CPU: the remaining gains are the Phase 6 items
 (sub-stream, motion gate, hardware decode). Run it yourself: `docker compose -f docker-compose.yml
 -f docker-compose.cpp.yml up -d` in infra/docker (after `dev.ps1 image` and `dev.ps1 export`).
+
+## Phase 6 measured results (same laptop, CPU only, 1 camera, same video, 4 threads)
+
+**AI path, 6 minutes, busy traffic video (5 fps target):**
+
+| | Python worker | C++ worker (Phase 5) | C++ edge service (Phase 6) |
+|---|---|---|---|
+| Frames come from | Go ingestion via RabbitMQ (JPEG + base64) | same | read and decoded in-process (libav) |
+| Process memory | 746 MiB | 284 MiB | ~350 MiB, includes ingestion + decoding |
+| Plus Go ingestion + broker buffering | ~365 + ~190 MiB | same | not needed for the AI path |
+| CPU of the worker | ~400% (saturated) | 300-380% (saturated) | ~190% average (135-280%) |
+| Keeps up with 5 fps | no (backlog +160 frames/min) | no (backlog +45/min) | **yes: 1,793 of 1,799 frames processed, 5 dropped at start-up** |
+
+**Motion gate, 40 s clip (20 s frozen scene, then traffic), gate on vs off:**
+
+| | Gate on | Gate off |
+|---|---|---|
+| Frames read | 303 | 302 |
+| Sent to inference | 105 (65% skipped) | 302 |
+| Dropped from the full queue | 0 | 71 |
+| CPU while the scene is frozen | 0-4% | ~350% |
+
+The busy-crossroads clip itself rarely triggers the gate (gated=0 over 6 minutes): savings appear on
+idle scenes, which is exactly what real cameras have most of the day. MQTT output was verified against a
+real Mosquitto broker (topic `sentinel/<camera_id>/events`, JSON without the frame image).
+Run: `docker compose -f docker-compose.yml -f docker-compose.edge.yml up -d` (add `-f docker-compose.mqtt.yml`
+for MQTT) in infra/docker, after `dev.ps1 image` and `dev.ps1 export`.
+
+## Phase 6 findings and honest gaps
+- Hardware decoding (`EDGE_HWACCEL=vaapi|qsv|...`) is implemented with automatic software fallback, but
+  this laptop/container has no GPU video device, so only the fallback path was exercised. It must be
+  validated on the real N100 (QSV/VAAPI) and RK3588 (RKMPP needs a Rockchip FFmpeg build).
+- Sub-stream: the edge service reads whatever URL the `cameras` table holds. The Go ONVIF helper still
+  rewrites sub-stream URLs to the main stream (`subtype=0`); that one-line Go change (use the sub-stream
+  for AI) is outside the C++ tree and still to be made.
+- The main-stream recorder from the brief is not built; clips are still compiled by the Go archiver from
+  event frames. The Go ingestion keeps running for the dashboard live grid only.
+- Only ~7 minutes of continuous running were observed (memory flat); a 24 h soak is still to do.
+- Mutation testing found two weak tests, one real bug (an interrupted source still returned its pending
+  frame) and a redundant blur in the motion gate (removed).
 
 ## Phase 5b findings
 - rabbitmq-c reports an empty vhost for `amqp://host/`; pika (Python) maps it to "/". Handled in
