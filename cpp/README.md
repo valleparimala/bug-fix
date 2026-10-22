@@ -21,7 +21,7 @@ hand-written expectations.
 | Path | Phase | Contents |
 |---|---|---|
 | `src/core` | 1 | `AppConfig` (env-driven, validated) |
-| `src/vision` | 1 | box IoU, percent conversion |
+| `src/vision` | 1, 3 | box IoU, percent conversion; NMS, Hungarian assignment, Kalman filter, ByteTrack |
 | `src/alpr` | 1-2 | plate text rules, plate selector, plate voter, vehicle registry (stable IDs) |
 | `src/events` | 2 | publish gate |
 | `tests` | all | GoogleTest + golden replay |

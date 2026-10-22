@@ -5,6 +5,9 @@ add_executable(sentinel_tests
   GoldenData.cpp
   test_config.cpp
   test_geometry.cpp
+  test_nms.cpp
+  test_assignment.cpp
+  test_bytetrack.cpp
   test_plate_text.cpp
   test_plate_selector.cpp
   test_plate_voter.cpp

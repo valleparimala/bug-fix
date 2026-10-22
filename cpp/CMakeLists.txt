@@ -27,6 +27,10 @@ endif()
 add_library(sentinel_core STATIC
   src/core/Config.cpp
   src/vision/Geometry.cpp
+  src/vision/Nms.cpp
+  src/vision/Assignment.cpp
+  src/vision/KalmanFilter.cpp
+  src/vision/ByteTrack.cpp
   src/alpr/PlateText.cpp
   src/alpr/PlateSelector.cpp
   src/alpr/PlateVoter.cpp

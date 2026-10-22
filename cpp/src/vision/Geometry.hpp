@@ -21,6 +21,10 @@ struct PctBox {
 // Intersection over union; 0 when boxes do not overlap or the union is empty.
 [[nodiscard]] double iou(const Box& a, const Box& b) noexcept;
 
+// IoU with the exact semantics of supervision's `box_iou_batch` (numpy): areas are not clamped,
+// intersection is clipped at 0, and 0/0 becomes 0. Used by NMS and tracking.
+[[nodiscard]] double box_iou_np(const Box& a, const Box& b) noexcept;
+
 // Truncating conversion (same as Python `int(...)`). Throws std::invalid_argument when the
 // frame size is not positive.
 [[nodiscard]] PctBox to_percentage(int img_h, int img_w, double x1, double y1, double x2,

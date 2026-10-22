@@ -256,6 +256,111 @@ def gen_gate(ns, rnd):
     return cases
 
 
+def gen_nms(rnd):
+    """sv.Detections.with_nms(0.3, class_agnostic=True) + the worker's 40x40 size gate."""
+    import numpy as np
+    import supervision as sv
+    cases = []
+    for _ in range(400):
+        n = rnd.randint(1, 12)  # <= 16 so numpy's argsort is the stable insertion sort
+        cx, cy = rnd.randint(100, 500), rnd.randint(100, 300)
+        boxes, confs, cls = [], [], []
+        for _ in range(n):
+            w, h = rnd.randint(20, 200), rnd.randint(20, 160)
+            x1 = cx + rnd.randint(-60, 60)
+            y1 = cy + rnd.randint(-40, 40)
+            boxes.append([x1, y1, x1 + w, y1 + h])
+            confs.append(round(rnd.uniform(0.3, 0.99), 2))  # rounding creates exact ties
+            cls.append(rnd.randint(1, 15))
+        det = sv.Detections(xyxy=np.array(boxes), confidence=np.array(confs), class_id=np.array(cls),
+                            data={"idx": np.arange(n)})
+        det = det.with_nms(threshold=0.3, class_agnostic=True)
+        kept = [int(i) for i in det.data["idx"]]
+        gated = [i for i in kept
+                 if (boxes[i][2] - boxes[i][0]) >= 40 and (boxes[i][3] - boxes[i][1]) >= 40]
+        cases.append({"boxes": boxes, "conf": confs, "cls": cls, "kept": kept, "gated": gated})
+    return cases
+
+
+def gen_assignment(rnd):
+    import numpy as np
+    from supervision.tracker.byte_tracker import matching
+    from scipy.optimize import linear_sum_assignment
+    cases = []
+    for _ in range(300):
+        r, c = rnd.randint(1, 9), rnd.randint(1, 9)
+        cost = [[rnd.random() for _ in range(c)] for _ in range(r)]
+        thresh = rnd.choice([0.4, 0.5, 0.7, 0.8])
+        ri, ci = linear_sum_assignment(np.array(cost))
+        m, ua, ub = matching.linear_assignment(np.array(cost), thresh)
+        cases.append({
+            "cost": cost, "thresh": thresh,
+            "lsa": [[int(a), int(b)] for a, b in zip(ri, ci)],
+            "matches": [[int(a), int(b)] for a, b in m],
+            "unmatched_rows": sorted(int(x) for x in ua),
+            "unmatched_cols": sorted(int(x) for x in ub),
+        })
+    return cases
+
+
+def gen_tracking(rnd):
+    """Moving-object scenarios through the real sv.ByteTrack with the worker's parameters."""
+    import numpy as np
+    import supervision as sv
+    from supervision.tracker.byte_tracker.basetrack import BaseTrack
+    from supervision.tracker.byte_tracker.core import STrack
+
+    scenarios = []
+    for sc in range(40):
+        BaseTrack.reset_counter()
+        STrack.reset_external_counter()
+        cams = rnd.choice([1, 2, 2])
+        trackers = [sv.ByteTrack(track_activation_threshold=0.5, lost_track_buffer=90,
+                                 minimum_matching_threshold=0.4, frame_rate=5) for _ in range(cams)]
+        objs = []
+        for cam in range(cams):
+            for _ in range(rnd.randint(2, 7)):
+                w, h = rnd.randint(50, 220), rnd.randint(40, 160)
+                objs.append({"cam": cam, "x": rnd.uniform(0, 900), "y": rnd.uniform(0, 500),
+                             "vx": rnd.uniform(-14, 14), "vy": rnd.uniform(-8, 8), "w": w, "h": h,
+                             "start": rnd.randint(0, 20), "end": rnd.randint(40, 70),
+                             "gap": rnd.randint(25, 60) if rnd.random() < 0.35 else None})
+        frames = []
+        for t in range(70):
+            for cam in range(cams):
+                dets = []
+                for o in objs:
+                    if o["cam"] != cam or not (o["start"] <= t <= o["end"]):
+                        continue
+                    o["x"] += o["vx"]
+                    o["y"] += o["vy"]
+                    if o["gap"] is not None and o["gap"] <= t < o["gap"] + 4:
+                        continue  # occlusion gap: track goes Lost, may be re-found
+                    if rnd.random() < 0.06:
+                        continue  # missed detection
+                    jx, jy = rnd.uniform(-3, 3), rnd.uniform(-3, 3)
+                    x1, y1 = int(o["x"] + jx), int(o["y"] + jy)
+                    conf = round(rnd.uniform(0.2, 0.97), 2)
+                    dets.append([x1, y1, x1 + o["w"], y1 + o["h"], conf, rnd.randint(1, 15)])
+                for _ in range(rnd.choice([0, 0, 0, 1])):  # clutter / false positives
+                    x1, y1 = rnd.randint(0, 1000), rnd.randint(0, 600)
+                    dets.append([x1, y1, x1 + rnd.randint(40, 120), y1 + rnd.randint(40, 100),
+                                 round(rnd.uniform(0.2, 0.9), 2), rnd.randint(1, 15)])
+                rnd.shuffle(dets)
+                if not dets:
+                    continue  # the worker only calls the tracker when it has detections
+                arr = np.array(dets, dtype=float)
+                det = sv.Detections(xyxy=arr[:, :4].astype(int), confidence=arr[:, 4],
+                                    class_id=arr[:, 5].astype(int), data={"idx": np.arange(len(dets))})
+                out = trackers[cam].update_with_detections(det)
+                ids = []
+                if len(out) > 0:
+                    ids = [[int(i), int(tid)] for i, tid in zip(out.data["idx"], out.tracker_id)]
+                frames.append({"cam": cam, "dets": dets, "out": ids})
+        scenarios.append({"cams": cams, "frames": frames})
+    return scenarios
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", required=True)
@@ -285,6 +390,9 @@ def main():
         "voter": gen_voter(ns, rnd),
         "registry": gen_registry(ns, counter, rnd),
         "gate": gen_gate(ns, rnd),
+        "nms": gen_nms(rnd),
+        "assignment": gen_assignment(rnd),
+        "tracking": gen_tracking(rnd),
     }
     quiet.__exit__(None, None, None)
     with open(args.out, "w", encoding="utf-8") as fh:

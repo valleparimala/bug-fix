@@ -20,6 +20,16 @@ double iou(const Box& a, const Box& b) noexcept {
   return uni > 0.0 ? inter / uni : 0.0;
 }
 
+double box_iou_np(const Box& a, const Box& b) noexcept {
+  const double tl_x = std::max(a.x1, b.x1);
+  const double tl_y = std::max(a.y1, b.y1);
+  const double br_x = std::min(a.x2, b.x2);
+  const double br_y = std::min(a.y2, b.y2);
+  const double inter = std::max(br_x - tl_x, 0.0) * std::max(br_y - tl_y, 0.0);
+  const double den = (a.x2 - a.x1) * (a.y2 - a.y1) + (b.x2 - b.x1) * (b.y2 - b.y1) - inter;
+  return den == 0.0 ? 0.0 : inter / den;
+}
+
 PctBox to_percentage(int img_h, int img_w, double x1, double y1, double x2, double y2) {
   if (img_h <= 0 || img_w <= 0) throw std::invalid_argument("frame size must be positive");
   const auto w = static_cast<double>(img_w);

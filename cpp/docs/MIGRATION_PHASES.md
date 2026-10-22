@@ -21,7 +21,7 @@ sanitizer build before the next phase starts. The Python worker stays untouched 
 | 0 | Golden reference from Python | whole worker | `golden.json` generated from Python functions | done |
 | 1 | Skeleton, `Config`, `Geometry`, `PlateText` | `AppConfig`, `bbox_iou`, `to_percentage`, `sanitize_plate_text`, plate regex | builds warning-free, parity tests + ASan/UBSan pass | done |
 | 2 | ALPR logic: `PlateSelector`, `PlateVoter`, `VehicleRegistry` (stable IDs), `EventGate` | `choose_plate_candidate`, `get_smoothed_plate`, `get_stable_vehicle_id`, publish gate | parity on randomized + scripted scenarios | done |
-| 3 | Vision: NMS + size gate, ByteTrack | supervision NMS / ByteTrack | tracks match Python on golden clips within agreed tolerance | next |
+| 3 | Vision: NMS + size gate, Hungarian assignment, Kalman filter, ByteTrack | `with_nms`, `matching.linear_assignment`, `sv.ByteTrack` (supervision 0.22.0) | identical tracks on 40 scenarios / 4,221 frames; 11/11 mutants caught | done |
 | 4 | Inference backend interface; model export (Paddle -> ONNX -> OpenVINO); preprocess/decode; OCR CTC | `PaddleDetectionEngine`, PaddleOCR | boxes IoU >= 0.9 and plate strings equal on golden clips | |
 | 5 | Messaging + worker main (AMQP consume/publish, shutdown, reconnect), TSan | `callback`, `start_worker` | C++ worker replaces Python in compose, same events | |
 | 6 | Ingest: sub-stream, HW decode, motion gate, bounded queues, MQTT | brief architecture | CPU/memory budget met; 24 h soak | |
@@ -34,3 +34,13 @@ sanitizer build before the next phase starts. The Python worker stays untouched 
   letters, which can never match the Indian plate pattern anyway).
 - `.env` file loading is not reimplemented; Docker `env_file` already provides environment.
 - Extra validation in `AppConfig` (ranges) that Python did not have.
+- ByteTrack: new-track ids within one frame are assigned in ascending detection order (Python
+  iterates a `set`, whose order is an implementation detail). Track-id counters are shared across
+  trackers through one `TrackIdSource`, as in supervision where they are class-level globals.
+- ByteTrack arithmetic is double precision with detection boxes rounded to float32 on entry;
+  supervision mixes float32/float64 in a few places. No difference was observed on the golden set.
+- Hungarian assignment may break exact cost ties differently from scipy (not observed).
+
+## CI
+`.github/workflows/cpp-build.yml` builds and runs the tests on `ubuntu-24.04` (build purpose
+only). Sanitizer, clang-tidy and golden regeneration stay local (`cpp/scripts/dev.ps1`).
