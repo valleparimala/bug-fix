@@ -3,6 +3,8 @@
 #   .\dev.ps1 golden     regenerate tests/golden/golden.json from the Python reference
 #   .\dev.ps1 test       configure + build + run tests (warnings are errors)
 #   .\dev.ps1 sanitize   same, under AddressSanitizer + UBSan
+#   .\dev.ps1 tsan       ThreadSanitizer on the worker / pipeline tests (needs a relaxed seccomp profile)
+#   .\dev.ps1 golden-e2e run the REAL Python worker callback over frame sequences (e2e reference)
 #   .\dev.ps1 tidy       clang-tidy over src/
 #   .\dev.ps1 format     check clang-format (use 'format-fix' to rewrite)
 #   .\dev.ps1 export       convert the Paddle weights to ONNX (cpp\models\*.onnx, git-ignored)
@@ -53,12 +55,8 @@ switch ($Task) {
     # TSan cannot start with this kernel's ASLR entropy; run with ASLR off (needs a relaxed seccomp
     # profile for the personality() call). Only the fake-broker/fake-model tests run: OpenVINO itself
     # cannot be loaded under any sanitizer.
-    $script = 'cmake -S . -B /build/tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_TSAN=ON && ' +
-      'cmake --build /build/tsan && ' +
-      'TSAN_OPTIONS=suppressions=/src/cpp/tsan.supp ctest --test-dir /build/tsan ' +
-      '-R "Worker|Base64|Uuid|AmqpTransport|EventJson|AlprPipelineFake" -E ModelParity --output-on-failure'
     & $docker run --rm --security-opt seccomp=unconfined -v "${repo}:/src" -v sentinel-cpp-build:/build `
-      -w /src/cpp $img setarch x86_64 -R bash -ec $script
+      -w /src/cpp $img setarch x86_64 -R bash /src/cpp/scripts/tsan.sh
     if ($LASTEXITCODE -ne 0) { throw "tsan run failed ($LASTEXITCODE)" }
   }
   'tidy' {
