@@ -1,0 +1,7 @@
+# ThreadSanitizer suppressions for third-party libraries only. Our own code is never suppressed.
+# libgdal is pulled in by the system OpenCV image-codec module (cv::imdecode) and reports a
+# lock-order inversion between two of its own internal mutexes.
+called_from_lib:libgdal.so.34
+# libtbb (OpenCV's parallel_for backend): its pool synchronises through uninstrumented futex /
+# atomics, which TSan reports as races between TBB's own threads.
+called_from_lib:libtbb.so.12

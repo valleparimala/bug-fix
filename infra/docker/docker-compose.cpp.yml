@@ -1,0 +1,24 @@
+# Runs the C++ inference worker instead of the Python one:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.cpp.yml up -d
+#
+# Prerequisites (once): docker build -f ../../cpp/docker/Dockerfile.dev -t sentinel-cpp-dev ../../cpp
+#                       cpp/scripts/dev.ps1 export   (creates ../../cpp/models/*.onnx)
+services:
+  inference:
+    profiles: ["python-worker"]   # not started unless that profile is requested
+
+  inference-cpp:
+    build:
+      context: ../../cpp
+      dockerfile: docker/Dockerfile.worker
+    container_name: sentinel-ai-inference-cpp
+    env_file: ../../.env.example
+    environment:
+      CPU_THREADS: "4"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - ../../cpp/models:/app/models:ro
+    restart: unless-stopped

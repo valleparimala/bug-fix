@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(SENTINEL_WERROR "Treat warnings as errors" ON)
 option(SENTINEL_SANITIZE "Build with AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
+option(SENTINEL_TSAN "Build with ThreadSanitizer (mutually exclusive with SENTINEL_SANITIZE)" OFF)
 
 # One interface target carries the project-wide quality flags (standards: warnings as
 # errors, sanitizers available for every module).
@@ -23,10 +24,17 @@ if(SENTINEL_SANITIZE)
   target_compile_options(sentinel_options INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
   target_link_options(sentinel_options INTERFACE -fsanitize=address,undefined)
 endif()
+if(SENTINEL_TSAN)
+  target_compile_options(sentinel_options INTERFACE -fsanitize=thread -fno-omit-frame-pointer)
+  target_link_options(sentinel_options INTERFACE -fsanitize=thread)
+endif()
 
 find_package(nlohmann_json 3.2.0 REQUIRED)
 
 add_library(sentinel_core STATIC
+  src/core/Base64.cpp
+  src/core/Log.cpp
+  src/core/Uuid.cpp
   src/events/EventJson.cpp
   src/core/Config.cpp
   src/vision/Geometry.cpp
@@ -50,11 +58,26 @@ add_library(sentinel_infer STATIC
   src/infer/OpenVinoModel.cpp
   src/infer/DetectorEngine.cpp
   src/infer/OcrEngine.cpp
-  src/pipeline/AlprPipeline.cpp)
+  src/pipeline/AlprPipeline.cpp
+  src/worker/Worker.cpp)
 target_include_directories(sentinel_infer PUBLIC src)
 # SYSTEM: third-party headers are not held to our warning level.
 target_include_directories(sentinel_infer SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(sentinel_infer PUBLIC sentinel_core ${OpenCV_LIBS} openvino::runtime)
 
-enable_testing()
-add_subdirectory(tests)
+# Phase 5b: RabbitMQ transport (rabbitmq-c) and the worker executable that replaces
+# internal/inference/demo_paddle.py.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(RABBITMQ REQUIRED IMPORTED_TARGET librabbitmq)
+add_library(sentinel_amqp STATIC src/worker/AmqpTransport.cpp)
+target_include_directories(sentinel_amqp PUBLIC src)
+target_link_libraries(sentinel_amqp PUBLIC sentinel_core PkgConfig::RABBITMQ)
+
+add_executable(sentinel_worker apps/sentinel_worker/main.cpp)
+target_link_libraries(sentinel_worker PRIVATE sentinel_infer sentinel_amqp)
+
+option(SENTINEL_BUILD_TESTS "Build the unit / parity tests (needs GoogleTest)" ON)
+if(SENTINEL_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()

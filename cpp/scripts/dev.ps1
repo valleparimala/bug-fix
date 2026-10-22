@@ -7,7 +7,7 @@
 #   .\dev.ps1 format     check clang-format (use 'format-fix' to rewrite)
 #   .\dev.ps1 export       convert the Paddle weights to ONNX (cpp\models\*.onnx, git-ignored)
 #   .\dev.ps1 golden-infer regenerate image fixtures + golden_infer.json from Paddle/PaddleOCR
-param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'golden-infer', 'golden-e2e', 'export', 'test', 'sanitize', 'tidy', 'format', 'format-fix')][string]$Task)
+param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'golden-infer', 'golden-e2e', 'export', 'test', 'sanitize', 'tsan', 'tidy', 'format', 'format-fix')][string]$Task)
 
 # 'Continue': Windows PowerShell 5.1 turns native stderr into errors under 'Stop'; exit codes
 # are checked explicitly instead.
@@ -48,6 +48,18 @@ switch ($Task) {
   }
   'sanitize' {
     Invoke-Container 'cmake -S . -B /build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_SANITIZE=ON && cmake --build /build/asan && ctest --test-dir /build/asan --output-on-failure'
+  }
+  'tsan' {
+    # TSan cannot start with this kernel's ASLR entropy; run with ASLR off (needs a relaxed seccomp
+    # profile for the personality() call). Only the fake-broker/fake-model tests run: OpenVINO itself
+    # cannot be loaded under any sanitizer.
+    $script = 'cmake -S . -B /build/tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_TSAN=ON && ' +
+      'cmake --build /build/tsan && ' +
+      'TSAN_OPTIONS=suppressions=/src/cpp/tsan.supp ctest --test-dir /build/tsan ' +
+      '-R "Worker|Base64|Uuid|AmqpTransport|EventJson|AlprPipelineFake" -E ModelParity --output-on-failure'
+    & $docker run --rm --security-opt seccomp=unconfined -v "${repo}:/src" -v sentinel-cpp-build:/build `
+      -w /src/cpp $img setarch x86_64 -R bash -ec $script
+    if ($LASTEXITCODE -ne 0) { throw "tsan run failed ($LASTEXITCODE)" }
   }
   'tidy' {
     Invoke-Container 'cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && clang-tidy -p /build/release --quiet $(find src -name "*.cpp")'

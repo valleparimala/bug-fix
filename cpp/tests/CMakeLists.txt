@@ -26,8 +26,8 @@ gtest_discover_tests(sentinel_tests)
 # Inference tests (phase 4). Model-dependent cases skip themselves when cpp/models/*.onnx is
 # absent (models come from the private weights: run dev.ps1 export).
 add_executable(sentinel_infer_tests test_infer.cpp test_engines_fake.cpp test_pipeline_fake.cpp
-               test_e2e.cpp)
-target_link_libraries(sentinel_infer_tests PRIVATE sentinel_infer GTest::gtest_main
+               test_e2e.cpp test_worker.cpp)
+target_link_libraries(sentinel_infer_tests PRIVATE sentinel_infer sentinel_amqp GTest::gtest_main
                       nlohmann_json::nlohmann_json)
 target_compile_definitions(sentinel_infer_tests PRIVATE
   SENTINEL_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}"

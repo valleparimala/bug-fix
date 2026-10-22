@@ -6,7 +6,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build clang-format clang-tidy \
-        libgtest-dev nlohmann-json3-dev libopencv-dev \
+        libgtest-dev nlohmann-json3-dev libopencv-dev librabbitmq-dev pkg-config \
         curl ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
 

@@ -24,7 +24,7 @@ sanitizer build before the next phase starts. The Python worker stays untouched 
 | 3 | Vision: NMS + size gate, Hungarian assignment, Kalman filter, ByteTrack | `with_nms`, `matching.linear_assignment`, `sv.ByteTrack` (supervision 0.22.0) | identical tracks on 40 scenarios / 4,221 frames; 11/11 mutants caught | done |
 | 4 | Inference backend interface (OpenVINO); model export Paddle -> ONNX; detector preprocess + C++ multi-class NMS; OCR preprocess + CTC decode | `PaddleDetectionEngine`, PaddleOCR rec | 8 real frames: 100 vehicle boxes + 32 plate-detector crops identical to Paddle (0 px, conf diff 2e-6); 8/8 plate strings equal; 10/10 mutants caught | done |
 | 5a | AlprPipeline: per-frame detect -> track -> ids -> plate -> OCR -> vote -> publish decision, event JSON | `callback`, `process_cascaded_alpr` | 140 real worker callbacks (2 cameras, GC, plates locked): publish decisions, event contents and full internal state identical; 12/12 non-equivalent mutants caught | done |
-| 5b | Messaging + worker main (AMQP consume/publish, shutdown, reconnect), TSan | `start_worker` | C++ worker replaces Python in compose, same events | next |
+| 5b | Messaging + worker main: RabbitMQ transport (confirms, reconnect, graceful stop), `sentinel_worker` app, worker image + compose override, TSan | `start_worker`, `callback` message part | C++ worker runs in the real compose stack in place of Python; events reach the Go archiver/DB; memory 284 vs 746 MiB, ~1.8x throughput (see below); 83 tests, ASan 79, TSan 23 | done |
 | 6 | Ingest: sub-stream, HW decode, motion gate, bounded queues, MQTT | brief architecture | CPU/memory budget met; 24 h soak | |
 | 7 | RKNN backend, arm64 image, shadow mode, cut-over | | zero regressions in shadow period | |
 
@@ -59,6 +59,33 @@ sanitizer build before the next phase starts. The Python worker stays untouched 
   `cv2` first. The C++ worker has no such dependency.
 - Models and weights are private and not in git (`cpp/models/*.onnx` is git-ignored). Regenerate with
   `dev.ps1 export`. CI cannot run the model parity tests; they skip there.
+
+## Phase 5b measured result (this laptop, CPU only, 1 camera, same video, 4 threads, 5 min each)
+| | Python worker | C++ worker |
+|---|---|---|
+| Memory (docker stats) | 746 MiB | 284 MiB (-62%) |
+| Peak RSS | 959 MB | 368 MB |
+| CPU | ~400% | ~300-380% |
+| Frame backlog growth | ~160 / min | ~45 / min (about 1.8x frames processed) |
+| Start-up | > 1 min (OCR download at first start) | ~4 s |
+| Image size | 2.22 GB | 788 MB |
+
+Single run each, not a benchmark suite: the numbers show direction and rough size. Both workers
+still cannot keep up with a 5 fps 720p feed on this CPU: the remaining gains are the Phase 6 items
+(sub-stream, motion gate, hardware decode). Run it yourself: `docker compose -f docker-compose.yml
+-f docker-compose.cpp.yml up -d` in infra/docker (after `dev.ps1 image` and `dev.ps1 export`).
+
+## Phase 5b findings
+- rabbitmq-c reports an empty vhost for `amqp://host/`; pika (Python) maps it to "/". Handled in
+  `effective_vhost` (caught by running the real stack, not by unit tests alone).
+- Delivery semantics differ on purpose: a broker failure while publishing leaves the message
+  un-acked so it is redelivered after reconnect (Python acked and lost it). Malformed messages are
+  acked and dropped, as before.
+- `amqps://` (TLS) is not supported yet.
+- The system OpenCV image-codec module pulls in libgdal, which inflates the runtime image and shows
+  up in ThreadSanitizer. Decoding JPEG directly with libjpeg-turbo is a planned slimming step.
+- ThreadSanitizer needs ASLR off on this WSL2 kernel (`dev.ps1 tsan` does it) and suppresses two
+  third-party libraries only (`tsan.supp`: libgdal, libtbb). Our own code is not suppressed.
 
 ## CI
 `.github/workflows/cpp-build.yml` builds and runs the tests on `ubuntu-24.04` (build purpose
