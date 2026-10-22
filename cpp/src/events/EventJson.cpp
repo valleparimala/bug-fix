@@ -21,7 +21,7 @@ Json to_value(const VehicleDetection& d) {
 
 }  // namespace
 
-std::string to_json(const DetectionEvent& e) {
+std::string to_json(const DetectionEvent& e, bool include_frame) {
   Json j;
   j["event_id"] = e.event_id;
   j["camera_id"] = e.camera_id;
@@ -30,7 +30,7 @@ std::string to_json(const DetectionEvent& e) {
   for (const VehicleDetection& d : e.detections) j["detections"].push_back(to_value(d));
   j["situations"] = e.situations;
   j["is_alert"] = true;
-  j["frame_data"] = e.frame_data;
+  if (include_frame) j["frame_data"] = e.frame_data;
   j["frame_path"] = "";
   return j.dump();
 }

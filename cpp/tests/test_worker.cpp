@@ -218,7 +218,7 @@ TEST(Base64, RoundTripsBinaryAndRejectsGarbage) {
             std::optional<std::vector<unsigned char>>(data));
 
   EXPECT_FALSE(core::base64_decode("Zm9v!mFy"));   // invalid character
-  EXPECT_FALSE(core::base64_decode("Zg==Zg"));      // data after padding, no trailing padding
+  EXPECT_FALSE(core::base64_decode("Zg==Zg"));     // data after padding, no trailing padding
   EXPECT_FALSE(core::base64_decode("Zm9vY"));      // dangling bits
   EXPECT_TRUE(core::base64_decode("Zm9v\nYmFy"));  // whitespace tolerated
 }

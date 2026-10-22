@@ -2,75 +2,17 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <cstdlib>
 #include <sstream>
-#include <system_error>
+
+#include "core/EnvReader.hpp"
 
 namespace sentinel::core {
 namespace {
 
-std::string upper(std::string_view name) {
-  std::string out(name);
-  std::transform(out.begin(), out.end(), out.begin(),
-                 [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-  return out;
+bool is_blank(const std::string& s) {
+  return std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isspace(c) != 0; });
 }
-
-std::string trim(std::string_view s) {
-  const auto is_space = [](unsigned char c) { return std::isspace(c) != 0; };
-  while (!s.empty() && is_space(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-  while (!s.empty() && is_space(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-  return std::string(s);
-}
-
-[[noreturn]] void bad_value(const std::string& var, const std::string& value, const char* want) {
-  throw ConfigError(var + ": cannot parse '" + value + "' as " + want);
-}
-
-// Reads typed values from the injected lookup. Overloads keep call sites uniform.
-class Reader {
- public:
-  explicit Reader(const EnvLookup& lookup) : lookup_(lookup) {}
-
-  void read(std::string_view field, std::string& out) const {
-    if (const auto v = lookup_(upper(field))) out = *v;
-  }
-
-  void read(std::string_view field, bool& out) const {
-    const auto v = lookup_(upper(field));
-    if (!v) return;
-    std::string s = trim(*v);
-    std::transform(s.begin(), s.end(), s.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    if (s == "1" || s == "true" || s == "t" || s == "yes" || s == "y" || s == "on") {
-      out = true;
-    } else if (s == "0" || s == "false" || s == "f" || s == "no" || s == "n" || s == "off") {
-      out = false;
-    } else {
-      bad_value(upper(field), *v, "bool");
-    }
-  }
-
-  void read(std::string_view field, int& out) const { parse_number(field, out, "int"); }
-  void read(std::string_view field, double& out) const { parse_number(field, out, "float"); }
-
- private:
-  template <typename T>
-  void parse_number(std::string_view field, T& out, const char* kind) const {
-    const auto v = lookup_(upper(field));
-    if (!v) return;
-    const std::string s = trim(*v);
-    T parsed{};
-    const char* first = s.data();
-    const char* last = first + s.size();
-    const auto [ptr, ec] = std::from_chars(first, last, parsed);
-    if (ec != std::errc{} || ptr != last || s.empty()) bad_value(upper(field), *v, kind);
-    out = parsed;
-  }
-
-  const EnvLookup& lookup_;
-};
 
 void require(bool ok, const std::string& message) {
   if (!ok) throw ConfigError(message);
@@ -95,10 +37,10 @@ void validate(const AppConfig& c) {
 
 AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   AppConfig c;
-  const Reader r(lookup);
+  const EnvReader r(lookup);
 
   const auto url = lookup("RABBITMQ_URL");
-  if (!url || trim(*url).empty()) throw ConfigError("RABBITMQ_URL is required");
+  if (!url || is_blank(*url)) throw ConfigError("RABBITMQ_URL is required");
   c.rabbitmq_url = *url;
 
   r.read("rabbitmq_exchange", c.rabbitmq_exchange);

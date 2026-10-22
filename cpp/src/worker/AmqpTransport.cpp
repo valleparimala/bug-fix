@@ -76,6 +76,7 @@ class AmqpTransport final : public ITransport {
   AmqpTransport& operator=(AmqpTransport&&) = delete;
 
   std::optional<Delivery> next(std::chrono::milliseconds timeout) override {
+    if (!config_.consume) throw TransportError("this connection is publish-only");
     amqp_maybe_release_buffers(conn_);
     amqp_envelope_t envelope;
     const timeval tv = to_timeval(timeout);
@@ -148,6 +149,8 @@ class AmqpTransport final : public ITransport {
 
     amqp_confirm_select(conn_, kChannel);  // publisher confirms
     expect_ok(amqp_get_rpc_reply(conn_), "confirm.select");
+
+    if (!config_.consume) return;  // publish-only connection: no queue, no consumer
 
     amqp_queue_declare(conn_, kChannel, bytes_of(config_.queue), 0, /*durable=*/1, 0, 0,
                        amqp_empty_table);

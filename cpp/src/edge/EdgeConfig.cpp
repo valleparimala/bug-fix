@@ -1,0 +1,54 @@
+#include "edge/EdgeConfig.hpp"
+
+#include "core/EnvReader.hpp"
+
+namespace sentinel::edge {
+namespace {
+
+void require(bool ok, const char* message) {
+  if (!ok) throw core::ConfigError(message);
+}
+
+}  // namespace
+
+EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
+  EdgeConfig c;
+  const core::EnvReader r(lookup);
+  EdgeOptions& o = c.options;
+
+  r.read("edge_api_url", c.api_url);
+  r.read("sentinel_cameras", c.cameras_json);
+  r.read("mqtt_url", c.mqtt_url);
+  r.read("mqtt_topic_prefix", c.mqtt_topic_prefix);
+
+  r.read("frame_width", o.source.width);
+  r.read("frame_height", o.source.height);
+  r.read("edge_target_fps", o.source.target_fps);
+  r.read("edge_decode_threads", o.source.decode_threads);
+  r.read("edge_hwaccel", o.source.hwaccel);
+  r.read("edge_hwaccel_device", o.source.hwaccel_device);
+  o.source.loop = true;  // video files stand in for live cameras (same as the Go ingestion)
+  o.source.realtime = true;
+  r.read("edge_loop_files", o.source.loop);
+  r.read("edge_realtime_files", o.source.realtime);
+
+  int queue = static_cast<int>(o.queue_capacity);
+  r.read("edge_queue_capacity", queue);
+  require(queue >= 1, "EDGE_QUEUE_CAPACITY must be >= 1");
+  o.queue_capacity = static_cast<std::size_t>(queue);
+
+  r.read("edge_motion_gate", o.motion_gate);
+  r.read("edge_motion_min_changed", o.motion.min_changed_fraction);
+  r.read("edge_motion_hold_seconds", o.motion.hold_seconds);
+
+  require(o.source.width >= 64 && o.source.height >= 64,
+          "FRAME_WIDTH / FRAME_HEIGHT must be >= 64");
+  require(o.source.target_fps >= 0.0, "EDGE_TARGET_FPS must be >= 0");
+  require(o.source.decode_threads >= 1, "EDGE_DECODE_THREADS must be >= 1");
+  require(o.motion.min_changed_fraction >= 0.0 && o.motion.min_changed_fraction <= 1.0,
+          "EDGE_MOTION_MIN_CHANGED must be within [0, 1]");
+  require(o.motion.hold_seconds >= 0.0, "EDGE_MOTION_HOLD_SECONDS must be >= 0");
+  return c;
+}
+
+}  // namespace sentinel::edge

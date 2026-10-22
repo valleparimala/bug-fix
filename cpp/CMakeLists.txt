@@ -59,6 +59,7 @@ add_library(sentinel_infer STATIC
   src/infer/DetectorEngine.cpp
   src/infer/OcrEngine.cpp
   src/pipeline/AlprPipeline.cpp
+  src/ingest/MotionGate.cpp
   src/worker/Worker.cpp)
 target_include_directories(sentinel_infer PUBLIC src)
 # SYSTEM: third-party headers are not held to our warning level.
@@ -75,6 +76,23 @@ target_link_libraries(sentinel_amqp PUBLIC sentinel_core PkgConfig::RABBITMQ)
 
 add_executable(sentinel_worker apps/sentinel_worker/main.cpp)
 target_link_libraries(sentinel_worker PRIVATE sentinel_infer sentinel_amqp)
+
+# Phase 6: the edge service (libav ingestion + motion gate + inference + RabbitMQ / MQTT output).
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libswscale libavutil)
+find_package(CURL REQUIRED)
+find_package(PahoMqttCpp REQUIRED)
+add_library(sentinel_edge_lib STATIC
+  src/ingest/FrameSource.cpp
+  src/edge/CameraDirectory.cpp
+  src/edge/EdgeConfig.cpp
+  src/edge/EdgeService.cpp
+  src/edge/EventSink.cpp)
+target_include_directories(sentinel_edge_lib PUBLIC src)
+target_link_libraries(sentinel_edge_lib PUBLIC sentinel_infer sentinel_amqp PkgConfig::FFMPEG CURL::libcurl
+                      PahoMqttCpp::paho-mqttpp3)
+
+add_executable(sentinel_edge apps/sentinel_edge/main.cpp)
+target_link_libraries(sentinel_edge PRIVATE sentinel_edge_lib)
 
 option(SENTINEL_BUILD_TESTS "Build the unit / parity tests (needs GoogleTest)" ON)
 if(SENTINEL_BUILD_TESTS)

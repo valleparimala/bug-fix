@@ -25,7 +25,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build libgtest-dev nlohmann-json3-dev libopencv-dev librabbitmq-dev pkg-config curl
+            build-essential cmake ninja-build libgtest-dev nlohmann-json3-dev libopencv-dev librabbitmq-dev pkg-config curl \
+            libavformat-dev libavcodec-dev libswscale-dev libavutil-dev ffmpeg \
+            libcurl4-openssl-dev libpaho-mqttpp-dev libpaho-mqtt-dev
 
       # Pinned version + checksum, shared with the Docker image.
       - name: Install OpenVINO runtime

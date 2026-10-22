@@ -16,7 +16,8 @@ add_executable(sentinel_tests
   test_plate_selector.cpp
   test_plate_voter.cpp
   test_vehicle_registry.cpp
-  test_event_gate.cpp)
+  test_event_gate.cpp
+  test_bounded_queue.cpp)
 target_link_libraries(sentinel_tests PRIVATE sentinel_core GTest::gtest_main
                       nlohmann_json::nlohmann_json)
 target_compile_definitions(sentinel_tests PRIVATE
@@ -26,10 +27,19 @@ gtest_discover_tests(sentinel_tests)
 # Inference tests (phase 4). Model-dependent cases skip themselves when cpp/models/*.onnx is
 # absent (models come from the private weights: run dev.ps1 export).
 add_executable(sentinel_infer_tests test_infer.cpp test_engines_fake.cpp test_pipeline_fake.cpp
-               test_e2e.cpp test_worker.cpp)
+               test_e2e.cpp test_worker.cpp test_motion_gate.cpp)
 target_link_libraries(sentinel_infer_tests PRIVATE sentinel_infer sentinel_amqp GTest::gtest_main
                       nlohmann_json::nlohmann_json)
 target_compile_definitions(sentinel_infer_tests PRIVATE
   SENTINEL_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
   SENTINEL_MODELS_DIR="${CMAKE_SOURCE_DIR}/models")
 gtest_discover_tests(sentinel_infer_tests)
+
+# Phase 6: ingestion + edge service (fake cameras / fake models; real libav on a generated video).
+# videoio is only used by the tests (VideoWriter makes a small test video); not a runtime dependency.
+find_package(OpenCV REQUIRED COMPONENTS videoio)
+add_executable(sentinel_edge_tests test_edge.cpp test_frame_source.cpp test_edge_config.cpp)
+target_include_directories(sentinel_edge_tests SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
+target_link_libraries(sentinel_edge_tests PRIVATE sentinel_edge_lib opencv_videoio GTest::gtest_main
+                      nlohmann_json::nlohmann_json)
+gtest_discover_tests(sentinel_edge_tests)

@@ -17,6 +17,7 @@ struct AmqpConfig {
   std::string binding_key{"frames.sampled.*"};
   int prefetch{1};
   int heartbeat_seconds{60};
+  bool consume{true};  // false: publish-only connection (no queue declare/bind/consume)
   std::chrono::milliseconds connect_timeout{10000};
   std::chrono::milliseconds confirm_timeout{10000};
 };
