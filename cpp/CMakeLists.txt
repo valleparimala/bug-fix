@@ -24,7 +24,10 @@ if(SENTINEL_SANITIZE)
   target_link_options(sentinel_options INTERFACE -fsanitize=address,undefined)
 endif()
 
+find_package(nlohmann_json 3.2.0 REQUIRED)
+
 add_library(sentinel_core STATIC
+  src/events/EventJson.cpp
   src/core/Config.cpp
   src/vision/Geometry.cpp
   src/vision/Nms.cpp
@@ -38,7 +41,7 @@ add_library(sentinel_core STATIC
   src/alpr/VehicleRegistry.cpp
   src/events/EventGate.cpp)
 target_include_directories(sentinel_core PUBLIC src)
-target_link_libraries(sentinel_core PUBLIC sentinel_options)
+target_link_libraries(sentinel_core PUBLIC sentinel_options nlohmann_json::nlohmann_json)
 
 # Phase 4: model inference (OpenCV for image handling, OpenVINO as the first backend).
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
@@ -46,7 +49,8 @@ find_package(OpenVINO REQUIRED COMPONENTS Runtime)
 add_library(sentinel_infer STATIC
   src/infer/OpenVinoModel.cpp
   src/infer/DetectorEngine.cpp
-  src/infer/OcrEngine.cpp)
+  src/infer/OcrEngine.cpp
+  src/pipeline/AlprPipeline.cpp)
 target_include_directories(sentinel_infer PUBLIC src)
 # SYSTEM: third-party headers are not held to our warning level.
 target_include_directories(sentinel_infer SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})

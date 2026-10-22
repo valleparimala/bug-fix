@@ -23,7 +23,8 @@ sanitizer build before the next phase starts. The Python worker stays untouched 
 | 2 | ALPR logic: `PlateSelector`, `PlateVoter`, `VehicleRegistry` (stable IDs), `EventGate` | `choose_plate_candidate`, `get_smoothed_plate`, `get_stable_vehicle_id`, publish gate | parity on randomized + scripted scenarios | done |
 | 3 | Vision: NMS + size gate, Hungarian assignment, Kalman filter, ByteTrack | `with_nms`, `matching.linear_assignment`, `sv.ByteTrack` (supervision 0.22.0) | identical tracks on 40 scenarios / 4,221 frames; 11/11 mutants caught | done |
 | 4 | Inference backend interface (OpenVINO); model export Paddle -> ONNX; detector preprocess + C++ multi-class NMS; OCR preprocess + CTC decode | `PaddleDetectionEngine`, PaddleOCR rec | 8 real frames: 100 vehicle boxes + 32 plate-detector crops identical to Paddle (0 px, conf diff 2e-6); 8/8 plate strings equal; 10/10 mutants caught | done |
-| 5 | Messaging + worker main (AMQP consume/publish, shutdown, reconnect), TSan | `callback`, `start_worker` | C++ worker replaces Python in compose, same events | |
+| 5a | AlprPipeline: per-frame detect -> track -> ids -> plate -> OCR -> vote -> publish decision, event JSON | `callback`, `process_cascaded_alpr` | 140 real worker callbacks (2 cameras, GC, plates locked): publish decisions, event contents and full internal state identical; 12/12 non-equivalent mutants caught | done |
+| 5b | Messaging + worker main (AMQP consume/publish, shutdown, reconnect), TSan | `start_worker` | C++ worker replaces Python in compose, same events | next |
 | 6 | Ingest: sub-stream, HW decode, motion gate, bounded queues, MQTT | brief architecture | CPU/memory budget met; 24 h soak | |
 | 7 | RKNN backend, arm64 image, shadow mode, cut-over | | zero regressions in shadow period | |
 

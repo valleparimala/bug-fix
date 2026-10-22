@@ -7,7 +7,7 @@
 #   .\dev.ps1 format     check clang-format (use 'format-fix' to rewrite)
 #   .\dev.ps1 export       convert the Paddle weights to ONNX (cpp\models\*.onnx, git-ignored)
 #   .\dev.ps1 golden-infer regenerate image fixtures + golden_infer.json from Paddle/PaddleOCR
-param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'golden-infer', 'export', 'test', 'sanitize', 'tidy', 'format', 'format-fix')][string]$Task)
+param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'golden-infer', 'golden-e2e', 'export', 'test', 'sanitize', 'tidy', 'format', 'format-fix')][string]$Task)
 
 # 'Continue': Windows PowerShell 5.1 turns native stderr into errors under 'Stop'; exit codes
 # are checked explicitly instead.
@@ -30,6 +30,11 @@ switch ($Task) {
     & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-ai-inference `
       /src/cpp/tests/golden/gen_golden.py --source /src/internal/inference/demo_paddle.py `
       --out /src/cpp/tests/golden/golden.json
+  }
+  'golden-e2e' {
+    # Runs the REAL worker callback on frame sequences (needs weights + the test video).
+    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-ai-inference `
+      /src/cpp/tests/golden/gen_e2e_golden.py
   }
   'export' {
     & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint bash sentinel-ai-inference /src/cpp/scripts/export_models.sh

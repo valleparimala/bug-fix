@@ -9,44 +9,15 @@
 #include <memory>
 #include <opencv2/core.hpp>
 
+#include "FakeModel.hpp"
 #include "infer/DetectorEngine.hpp"
 #include "infer/OcrEngine.hpp"
 
 using namespace sentinel::infer;
 
-namespace {
-
-// What the tests can observe about the model the engine owns.
-struct Probe {
-  int calls{0};
-  std::vector<NamedTensor> last_inputs;
-};
-
-class FakeModel final : public IInferenceModel {
- public:
-  using Handler = std::function<std::vector<Tensor>()>;
-  FakeModel(std::shared_ptr<Probe> probe, Handler handler)
-      : probe_(std::move(probe)), handler_(std::move(handler)) {}
-
-  std::vector<Tensor> run(const std::vector<NamedTensor>& inputs) override {
-    ++probe_->calls;
-    probe_->last_inputs = inputs;
-    return handler_();
-  }
-
- private:
-  std::shared_ptr<Probe> probe_;
-  Handler handler_;
-};
-
-Tensor make_tensor(std::vector<std::size_t> shape, std::vector<float> data) {
-  Tensor t;
-  t.shape = std::move(shape);
-  t.data = std::move(data);
-  return t;
-}
-
-}  // namespace
+using sentinel::testing::FakeModel;
+using sentinel::testing::make_tensor;
+using sentinel::testing::Probe;
 
 TEST(DetectorEngineFake, AppliesNmsClipsAndDropsTinyAndLowScoreBoxes) {
   auto probe = std::make_shared<Probe>();

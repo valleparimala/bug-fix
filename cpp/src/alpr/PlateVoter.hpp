@@ -21,6 +21,11 @@ class PlateVoter {
 
   [[nodiscard]] const std::optional<std::string>& locked() const noexcept { return locked_; }
 
+  // Accumulated confidence per candidate plate, in first-seen order (diagnostics and tests).
+  [[nodiscard]] const std::vector<std::pair<std::string, double>>& candidates() const noexcept {
+    return candidates_;
+  }
+
  private:
   // Insertion-ordered so ties resolve to the earliest candidate, as Python dicts do.
   std::vector<std::pair<std::string, double>> candidates_;

@@ -49,6 +49,8 @@ class VehicleRegistry {
   std::size_t expire(double now);
 
   [[nodiscard]] VehicleState* find(std::string_view stable_id);
+  // Active vehicles in creation order (read-only; for diagnostics and tests).
+  [[nodiscard]] const std::list<VehicleState>& states() const noexcept { return states_; }
   [[nodiscard]] std::size_t size() const noexcept { return states_.size(); }
   [[nodiscard]] bool has_camera(std::string_view camera_id) const;
 

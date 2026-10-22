@@ -54,3 +54,4 @@ Thumbs.db
 !internal/inference/weights/**/.gitkeep
 # C++ migration: converted models are generated from the private weights (dev.ps1 export)
 cpp/models/*.onnx
+cpp/tests/fixtures_e2e/
