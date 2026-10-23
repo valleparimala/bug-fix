@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"os"
+	"path/filepath"
 
 	// "errors"
 	"fmt"
@@ -20,7 +22,6 @@ import (
 	"github.com/hanyaa/sentinel-ai/internal/config"
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
 	"github.com/hanyaa/sentinel-ai/internal/models"
-	minioclient "github.com/hanyaa/sentinel-ai/internal/storage/minio"
 
 	// "github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
@@ -29,7 +30,7 @@ import (
 type Worker struct {
 	consumer  *rabbitmq.Consumer
 	eventRepo *repository.EventRepo
-	minio     *minioclient.Client
+	// minio     *minioclient.Client
 	queue     string
 	rdb       *redis.Client
 	minFrames int
@@ -45,14 +46,14 @@ type SessionState struct {
 	FrameCount     int       `json:"frame_count"`
 	PeakConfidence float64   `json:"peak_confidence"`
 	SnapshotURL    *string   `json:"snapshot_url"`
+	HasPlate       bool      `json:"has_plate"`
 }
 
 func NewWorker(consumer *rabbitmq.Consumer, eventRepo *repository.EventRepo,
-	minio *minioclient.Client, queue string, rdb *redis.Client, minFrames int) *Worker {
+	 queue string, rdb *redis.Client, minFrames int) *Worker {
 	return &Worker{
 		consumer:  consumer,
 		eventRepo: eventRepo,
-		minio:     minio,
 		queue:     queue,
 		rdb:       rdb,
 		minFrames: minFrames,
@@ -70,6 +71,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	// Start background thread to catch expired event sessions
 	go w.listenForExpirations(ctx)
 	go w.startProlongedSweeper(ctx)
+	go w.startSnapshotCleaner(ctx)
 
 	return w.consumer.Consume(ctx, w.queue, rabbitmq.RoutingKeyEvents, "archiver-worker", 8, w.handle)
 }
@@ -207,19 +209,6 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				PeakConfidence: det.Confidence,
 			}
 			seqNum = 1
-
-			// UPLOAD IMAGE ON FRAME 1 AND SAVE TO STATE
-			if event.FrameData != "" {
-				imgBytes, decErr := base64.StdEncoding.DecodeString(event.FrameData)
-				if decErr == nil {
-					url, uploadErr := w.minio.UploadFrame(ctx, event.CameraID, state.SessionID.String(), 1, imgBytes)
-					if uploadErr == nil {
-						state.SnapshotURL = &url // Save URL into Redis state!
-					} else {
-						slog.Error("minio snapshot upload failed", "err", uploadErr)
-					}
-				}
-			}
 		} else {
 			// Fetch existing state from Redis
 			metaJSON, err := w.rdb.Get(ctx, metaKey).Result()
@@ -228,13 +217,36 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 
 			state.FrameCount++
 			state.LastSeenAt = event.Timestamp
-			if det.Confidence > state.PeakConfidence {
-				state.PeakConfidence = det.Confidence
-			}
 			state.ClassName = det.ClassName
 			seqNum = state.FrameCount
 		}
-
+		hasPlate := det.LicensePlate != nil && *det.LicensePlate != ""
+		shouldSave := wasNew || 
+              (hasPlate && !state.HasPlate) || 
+              (hasPlate == state.HasPlate && det.Confidence > state.PeakConfidence)
+		if shouldSave {
+			
+				state.PeakConfidence = det.Confidence
+				state.ClassName = det.ClassName 
+				
+			if event.FrameData != "" {
+				if imgBytes, decErr := base64.StdEncoding.DecodeString(event.FrameData); decErr == nil {
+					_ = os.MkdirAll("/media/snapshots", 0755)
+					fileName := fmt.Sprintf("/media/snapshots/%s_%s.jpg", event.CameraID, uniqueIdentifier)
+					if err := os.WriteFile(fileName, imgBytes, 0644); err == nil {
+						state.SnapshotURL = &fileName
+						state.HasPlate = hasPlate
+					} else {
+						slog.Error("failed to write snapshot", "err", err)
+					}
+				}
+			}
+		}else {
+    
+			if det.Confidence > state.PeakConfidence {
+				state.PeakConfidence = det.Confidence
+			}
+		}
 		// ── 4. ALPR LOGIC: Process License Plates & Gate Ledger ──
 		var plateStr string
 		var authStatus string = "unknown"
@@ -317,6 +329,65 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		_ = w.eventRepo.CreateFrame(ctx, &dbFrame)
 	}
 	return nil
+}
+
+// snapshotDir is fixed: the archiver, nginx and the frontend all point at it.
+const snapshotDir = "/media/snapshots"
+
+// startSnapshotCleaner deletes snapshot files older than the configured
+// retention, once at startup and then on every cleanup interval.
+func (w *Worker) startSnapshotCleaner(ctx context.Context) {
+	cfg := config.Load()
+	if cfg.SnapshotRetentionDays <= 0 {
+		slog.Info("snapshot cleanup disabled", "retention_days", cfg.SnapshotRetentionDays)
+		return
+	}
+	retention := time.Duration(cfg.SnapshotRetentionDays) * 24 * time.Hour
+	interval := time.Duration(cfg.SnapshotCleanupIntervalHours) * time.Hour
+	if interval <= 0 {
+		interval = 24 * time.Hour
+	}
+
+	clean := func() {
+		entries, err := os.ReadDir(snapshotDir)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				slog.Error("snapshot cleanup: read dir failed", "err", err)
+			}
+			return
+		}
+		cutoff := time.Now().Add(-retention)
+		deleted := 0
+		for _, e := range entries {
+			if e.IsDir() {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil || !info.ModTime().Before(cutoff) {
+				continue
+			}
+			if err := os.Remove(filepath.Join(snapshotDir, e.Name())); err != nil {
+				slog.Error("snapshot cleanup: remove failed", "file", e.Name(), "err", err)
+				continue
+			}
+			deleted++
+		}
+		if deleted > 0 {
+			slog.Info("deleted expired snapshots", "count", deleted, "retention_days", cfg.SnapshotRetentionDays)
+		}
+	}
+
+	clean()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			clean()
+		}
+	}
 }
 
 func (w *Worker) startProlongedSweeper(ctx context.Context) {
