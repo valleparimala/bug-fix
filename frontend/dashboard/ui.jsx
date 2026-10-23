@@ -549,8 +549,25 @@ window.relTime = function(date) {
   return Math.floor(seconds/60) + "m ago";
 };
 
+// Snapshots are purged from disk after 7 days; the DB keeps the path, so a
+// failed load means the image expired.
+function SnapshotImage({ src, alt, style }){
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => { setFailed(false); }, [src]);
+  if (failed) {
+    return (
+      <div style={{ ...style, display:'flex', alignItems:'center', justifyContent:'center',
+        color:'var(--tx-3)', fontSize:11.5, minHeight:70, background:'var(--panel-2)',
+        border:'1px dashed var(--line)', borderRadius:8 }}>
+        Image expired
+      </div>
+    );
+  }
+  return <img src={src} alt={alt} style={style} onError={() => setFailed(true)} />;
+}
+
 Object.assign(window, {
   Icon, StatusDot, LiveTag, TypeBadge, SevBadge, IconBtn, Segmented, Panel,
   DetectionOverlay, DetectionBox, Reticle, CameraTile,
-  StackedBars, AreaSpark, Donut, HBars, Stat, TypeLegend,
+  StackedBars, AreaSpark, Donut, HBars, Stat, TypeLegend, SnapshotImage,
 });
