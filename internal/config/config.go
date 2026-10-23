@@ -71,6 +71,10 @@ type Config struct {
 	SweepIntervalHours  int
 	ProlongedAfterHours int
 
+	// Snapshot cleanup (retention <= 0 disables it)
+	SnapshotRetentionDays        int
+	SnapshotCleanupIntervalHours int
+
 	// Simulation — set SIMULATION_MODE=true to run without real cameras or GPU.
 	// SimulationMode bool
 	// SimCameraCount int
@@ -132,6 +136,9 @@ func Load() *Config {
 
 		SweepIntervalHours:  getInt("SWEEP_INTERVAL_HOURS", 1),
 		ProlongedAfterHours: getInt("PROLONGED_AFTER_HOURS", 24),
+
+		SnapshotRetentionDays:        getInt("SNAPSHOT_RETENTION_DAYS", 7),
+		SnapshotCleanupIntervalHours: getInt("SNAPSHOT_CLEANUP_INTERVAL_HOURS", 24),
 
 		// SimulationMode: getBool("SIMULATION_MODE", false),
 		// SimCameraCount: getInt("SIM_CAMERA_COUNT", 16),

@@ -6,25 +6,19 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
-	minioclient "github.com/hanyaa/sentinel-ai/internal/storage/minio"
 )
 
 type EventHandler struct {
-	repo        *repository.EventRepo
-	minioClient *minioclient.Client
+	repo *repository.EventRepo
 }
 
-func NewEventHandler(repo *repository.EventRepo, minioClient *minioclient.Client) *EventHandler {
-	return &EventHandler{
-		repo:        repo,
-		minioClient: minioClient, // Successfully passes the connection down
-	}
+func NewEventHandler(repo *repository.EventRepo) *EventHandler {
+	return &EventHandler{repo: repo}
 }
 
 func (h *EventHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +61,7 @@ func (h *EventHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	events, err := h.repo.List(r.Context(), filter)
 	if err != nil {
-		fmt.Printf("🔴 DATABASE LIST ERROR: %v\n", err)
+		fmt.Printf("DATABASE LIST ERROR: %v\n", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -128,80 +122,26 @@ func (h *EventHandler) GetTotalCount(w http.ResponseWriter, r *http.Request) {
 
 func (h *EventHandler) GetClipURL(w http.ResponseWriter, r *http.Request) {
 	idStr := chi.URLParam(r, "id")
-	id, err := uuid.Parse(idStr)
-	if err != nil {
+	if _, err := uuid.Parse(idStr); err != nil {
 		http.Error(w, "invalid id format", http.StatusBadRequest)
 		return
 	}
 
-	// 1. Fetch the clip_key directly (Bypasses GetByID scan errors)
-	clipKey, err := h.repo.GetClipKey(r.Context(), id)
-	if err != nil {
-		fmt.Printf("🔴 Clip Lookup Error for %s: %v\n", idStr, err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return
-	}
-
-	if clipKey == "" {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{
-			"clip_url": "",
-			"status":   "pending",
-		})
-		return
-	}
-
-	// 2. Convert s3://sentinel-clips/path/to/video.mp4
-	// To: clips/path/to/video.mp4
-	const prefix = "s3://sentinel-clips/"
-	objectPath := strings.TrimPrefix(clipKey, prefix)
-
-	// Generate the cryptographically signed S3 URL (Valid for 24 Hours)
-	presignedURL, err := h.minioClient.PresignedURL(r.Context(), "sentinel-clips", objectPath)
-	if err != nil {
-		slog.Error("failed to generate secure presigned URL", "err", err)
-		http.Error(w, "internal server error", http.StatusInternalServerError)
-		return
-	}
-
-	// finalURL := presignedURL
-	// if strings.Contains(finalURL, "//minio:9000") {
-	// 	finalURL = strings.Replace(finalURL, "//minio:9000", "//localhost:9000", 1)
-	// }
-
-	// 4. Return JSON
+	// Return a safe, empty payload so the React UI doesn't crash or hang
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"clip_url": presignedURL, "status": "available"})
+	json.NewEncoder(w).Encode(map[string]string{
+		"clip_url": "",
+		"status":   "unavailable_local_mode",
+	})
 }
 
 func (h *EventHandler) ListVehicleSessions(w http.ResponseWriter, r *http.Request) {
 	sessions, err := h.repo.ListVehicleSessions(r.Context())
 	if err != nil {
-		slog.Error("failed to retrieve vehicle sessions", "err", err)
 		http.Error(w, "Failed to retrieve vehicle sessions", http.StatusInternalServerError)
 		return
 	}
-	const prefix = "s3://sentinel-frames/"
-	for i := range sessions {
-		if sessions[i].EntryImage != nil && *sessions[i].EntryImage != "" {
-			objectPath := strings.TrimPrefix(*sessions[i].EntryImage, prefix)
-			presignedURL, err := h.minioClient.PresignedURL(r.Context(), "sentinel-frames", objectPath)
-			if err == nil {
-				sessions[i].EntryImage = &presignedURL
-			} else {
-				slog.Error("failed to presign entry image", "err", err, "path", objectPath)
-			}
-		}
-		if sessions[i].ExitImage != nil && *sessions[i].ExitImage != "" {
-			objectPath := strings.TrimPrefix(*sessions[i].ExitImage, prefix)
-			presignedURL, err := h.minioClient.PresignedURL(r.Context(), "sentinel-frames", objectPath)
-			if err == nil {
-				sessions[i].ExitImage = &presignedURL
-			} else {
-				slog.Error("failed to presign exit image", "err", err, "path", objectPath)
-			}
-		}
-	}
+	// Return the relative paths directly (e.g., /media/snapshots/...)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(sessions)
 }

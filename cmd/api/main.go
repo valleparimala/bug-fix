@@ -14,7 +14,7 @@ import (
 	"github.com/hanyaa/sentinel-ai/internal/config"
 	"github.com/hanyaa/sentinel-ai/internal/db"
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
-	minioclient "github.com/hanyaa/sentinel-ai/internal/storage/minio" // IMPORT MINIO WRAPPER
+	// minioclient "github.com/hanyaa/sentinel-ai/internal/storage/minio" // IMPORT MINIO WRAPPER
 )
 
 func main() {
@@ -37,17 +37,17 @@ func main() {
 	}
 	defer conn.Close()
 
-	// ─── 1. INITIALIZE MINIO CLIENT CONNECTION FOR S3 ───
-	mc, err := minioclient.NewClient(
-		cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey,
-		cfg.MinIOBucketFrames, cfg.MinIOBucketClips,
-		cfg.MinIOUseSSL, cfg.ClipRetentionDays,
-	)
-	if err != nil {
-		slog.Error("minio connect", "err", err)
-		os.Exit(1)
-	}
-	// ────────────────────────────────────────────────────
+	// // ─── 1. INITIALIZE MINIO CLIENT CONNECTION FOR S3 ───
+	// mc, err := minioclient.NewClient(
+	// 	cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey,
+	// 	cfg.MinIOBucketFrames, cfg.MinIOBucketClips,
+	// 	cfg.MinIOUseSSL, cfg.ClipRetentionDays,
+	// )
+	// if err != nil {
+	// 	slog.Error("minio connect", "err", err)
+	// 	os.Exit(1)
+	// }
+	// // ────────────────────────────────────────────────────
 
 	hub := websocket.NewHub()
 
@@ -60,7 +60,7 @@ func main() {
 
 	router := api.NewRouter(
 		handlers.NewCameraHandler(cameraRepo, conn),
-		handlers.NewEventHandler(eventRepo, mc), // ─── 2. PASSED MC AS THE SECOND ARGUMENT HERE ───
+		handlers.NewEventHandler(eventRepo), 
 		handlers.NewAlertHandler(alertRepo),
 		handlers.NewSettingsHandler(settingsRepo, settingsPub),
 		hub,
