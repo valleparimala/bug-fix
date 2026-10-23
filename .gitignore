@@ -60,3 +60,6 @@ cpp/tests/fixtures_e2e/
 cpp/third_party/
 cpp/tests/shadow/
 cpp/models/*.rknn
+
+# Runtime-generated vehicle snapshots
+/media/snapshots/
