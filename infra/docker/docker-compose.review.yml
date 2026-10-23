@@ -29,31 +29,6 @@ services:
       - default
 
 
-  minio:
-    ports: !reset []
-
-    environment:
-      MINIO_BROWSER_REDIRECT_URL: http://${COMPOSE_PROJECT_NAME}-minio-ui.review.hanyaatech.com
-
-    networks:
-      - default
-
-    labels:
-      - traefik.enable=true
-
-      # MinIO S3 API
-      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.rule=Host(`${COMPOSE_PROJECT_NAME}-minio.review.hanyaatech.com`)
-      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.entrypoints=web
-      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio.service=${COMPOSE_PROJECT_NAME}-minio
-      - traefik.http.services.${COMPOSE_PROJECT_NAME}-minio.loadbalancer.server.port=9000
-
-      # MinIO Console
-      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-ui.rule=Host(`${COMPOSE_PROJECT_NAME}-minio-ui.review.hanyaatech.com`)
-      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-ui.entrypoints=web
-      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-minio-ui.service=${COMPOSE_PROJECT_NAME}-minio-ui
-      - traefik.http.services.${COMPOSE_PROJECT_NAME}-minio-ui.loadbalancer.server.port=9001
-
-
   api:
     ports: !reset []
 

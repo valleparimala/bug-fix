@@ -14,7 +14,6 @@ import (
 	"github.com/hanyaa/sentinel-ai/internal/config"
 	"github.com/hanyaa/sentinel-ai/internal/db"
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
-	// minioclient "github.com/hanyaa/sentinel-ai/internal/storage/minio" // IMPORT MINIO WRAPPER
 )
 
 func main() {
@@ -36,18 +35,6 @@ func main() {
 		os.Exit(1)
 	}
 	defer conn.Close()
-
-	// // ─── 1. INITIALIZE MINIO CLIENT CONNECTION FOR S3 ───
-	// mc, err := minioclient.NewClient(
-	// 	cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey,
-	// 	cfg.MinIOBucketFrames, cfg.MinIOBucketClips,
-	// 	cfg.MinIOUseSSL, cfg.ClipRetentionDays,
-	// )
-	// if err != nil {
-	// 	slog.Error("minio connect", "err", err)
-	// 	os.Exit(1)
-	// }
-	// // ────────────────────────────────────────────────────
 
 	hub := websocket.NewHub()
 

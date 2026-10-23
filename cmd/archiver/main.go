@@ -13,7 +13,6 @@ import (
 	"github.com/hanyaa/sentinel-ai/internal/db"
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
 
-	// minioclient "github.com/hanyaa/sentinel-ai/internal/storage/minio"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -50,16 +49,6 @@ func main() {
 		os.Exit(1)
 	}
 	defer rdb.Close()
-
-	// mc, err := minioclient.NewClient(
-	// 	cfg.MinIOEndpoint, cfg.MinIOAccessKey, cfg.MinIOSecretKey,
-	// 	cfg.MinIOBucketFrames, cfg.MinIOBucketClips,
-	// 	cfg.MinIOUseSSL, cfg.ClipRetentionDays,
-	// )
-	// if err != nil {
-	// 	slog.Error("minio connect", "err", err)
-	// 	os.Exit(1)
-	// }
 
 	worker := archiver.NewWorker(
 		rabbitmq.NewConsumer(conn),

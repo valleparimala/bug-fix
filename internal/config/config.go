@@ -31,14 +31,6 @@ type Config struct {
 	RabbitMQEventsAlertQueue   string
 	RabbitMQEventsArchiveQueue string
 
-	// MinIO
-	MinIOEndpoint     string
-	MinIOAccessKey    string
-	MinIOSecretKey    string
-	MinIOBucketFrames string
-	MinIOBucketClips  string
-	MinIOUseSSL       bool
-
 	// Ingestion
 	FrameDescaleRatio int
 	FrameWidth        int
@@ -64,7 +56,6 @@ type Config struct {
 	MinArchiveSeverity string
 
 	// Retention
-	ClipRetentionDays  int
 	FrameRetentionDays int
 
 	// Sweeper
@@ -104,12 +95,6 @@ func Load() *Config {
 		RabbitMQEventsAlertQueue:   getEnv("RABBITMQ_EVENTS_ALERTING_QUEUE", "alerting.events"),
 		RabbitMQEventsArchiveQueue: getEnv("RABBITMQ_EVENTS_ARCHIVER_QUEUE", "archiver.events"),
 
-		MinIOEndpoint:     getEnv("MINIO_ENDPOINT", "localhost:9000"),
-		MinIOAccessKey:    getEnv("MINIO_ACCESS_KEY", "sentinel"),
-		MinIOSecretKey:    getEnv("MINIO_SECRET_KEY", "sentinel_dev_password"),
-		MinIOBucketFrames: getEnv("MINIO_BUCKET_FRAMES", "sentinel-frames"),
-		MinIOBucketClips:  getEnv("MINIO_BUCKET_CLIPS", "sentinel-clips"),
-		MinIOUseSSL:       getBool("MINIO_USE_SSL", false),
 
 		FrameDescaleRatio: getInt("FRAME_DESCALE_RATIO", 5),
 		FrameWidth:        getInt("FRAME_WIDTH", 640),
@@ -131,7 +116,6 @@ func Load() *Config {
 		MinEventFrames:     getInt("MIN_EVENT_FRAMES", 5),
 		MinArchiveSeverity: getEnv("MIN_ARCHIVE_SEVERITY", "warning"),
 
-		ClipRetentionDays:  getInt("CLIP_RETENTION_DAYS", 30),
 		FrameRetentionDays: getInt("FRAME_RETENTION_DAYS", 7),
 
 		SweepIntervalHours:  getInt("SWEEP_INTERVAL_HOURS", 1),

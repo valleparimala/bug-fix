@@ -37,24 +37,6 @@ services:
       retries: 15
     restart: unless-stopped
 
-  # minio:
-  #   build:
-  #     context: ./minio
-  #   command: server /data --console-address ":9001"
-  #   ports:
-  #     - "9000:9000" # S3 API
-  #     - "9001:9001" # Web console  →  http://localhost:9001
-  #   environment:
-  #     MINIO_ROOT_USER: sentinel
-  #     MINIO_ROOT_PASSWORD: sentinel_dev_password
-  #   volumes:
-  #     - minio_data:/data
-  #   healthcheck:
-  #     test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-  #     interval: 10s
-  #     timeout: 5s
-  #     retries: 5
-
   redis:
     image: redis:7-alpine
     ports:
@@ -132,7 +114,6 @@ services:
     depends_on:
       rabbitmq: { condition: service_healthy }
       postgres: { condition: service_healthy }
-      # minio: { condition: service_healthy }
     restart: unless-stopped
 
   dashboard:
@@ -169,6 +150,5 @@ services:
 volumes:
   rabbitmq_data:
   postgres_data:
-  minio_data:
   # grafana_data:
   redis_data:
