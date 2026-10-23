@@ -157,7 +157,7 @@ class FfmpegSource final : public IFrameSource {
     }
     const int rc =
         avformat_open_input(&ctx, url.c_str(), nullptr, &opts.d);  // frees ctx on failure
-    if (rc < 0) throw SourceError("cannot open '" + url + "': " + av_error(rc));
+    if (rc < 0) throw SourceError("cannot open '" + core::redact_url(url) + "': " + av_error(rc));
     format_.reset(ctx);
     if (const int info = avformat_find_stream_info(format_.get(), nullptr); info < 0) {
       throw SourceError("no stream information: " + av_error(info));
@@ -166,7 +166,7 @@ class FfmpegSource final : public IFrameSource {
     const AVCodec* codec = nullptr;
     stream_index_ = av_find_best_stream(format_.get(), AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
     if (stream_index_ < 0 || codec == nullptr)
-      throw SourceError("no video stream in '" + url + "'");
+      throw SourceError("no video stream in '" + core::redact_url(url) + "'");
     const AVStream* stream = format_->streams[stream_index_];
     time_base_ = av_q2d(stream->time_base);
     const double avg = av_q2d(stream->avg_frame_rate);

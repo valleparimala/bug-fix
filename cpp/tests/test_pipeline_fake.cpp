@@ -317,8 +317,8 @@ TEST(AlprPipelineFake, SeparateVehiclesAreAllKept) {
 
 TEST(AlprPipelineFake, BoxesBelowTheSizeGateAreDropped) {
   const auto dict = std::filesystem::temp_directory_path() / "sentinel_pipeline_dict4.txt";
-  // 39 px wide (< min_box_w 40) and 39 px high.
-  auto pipe = pipeline_with_boxes({{{100, 100, 139, 200}}, {{300, 100, 400, 139}}}, {1, 1},
+  // 19 px wide (< min_box_w 20) and 19 px high.
+  auto pipe = pipeline_with_boxes({{{100, 100, 119, 200}}, {{300, 100, 400, 119}}}, {1, 1},
                                   {0.9F, 0.9F}, dict);
   EXPECT_TRUE(pipe->process("cam1", cv::Mat(400, 640, CV_8UC3)).detections.empty());
 }

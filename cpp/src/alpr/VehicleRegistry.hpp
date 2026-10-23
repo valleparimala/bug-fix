@@ -7,6 +7,7 @@
 #include <list>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "alpr/VehicleState.hpp"
 #include "core/Config.hpp"
@@ -24,6 +25,8 @@ struct Observation {
   double now{0.0};       // seconds
   int frame_w{0};
   int frame_h{0};
+  // Tracker ids visible in this frame (STITCH_EXCLUDE_LIVE keeps their states from being stolen).
+  const std::vector<int>* live_track_ids{nullptr};
 };
 
 struct ObserveResult {
@@ -44,6 +47,11 @@ class VehicleRegistry {
   // Resolves the stable id (exact tracker match -> stitch -> new), creates or updates the
   // state, and updates the class vote.
   ObserveResult observe(const Observation& obs);
+
+  // Detaches `state`'s current track from a stitched vehicle whose plate it contradicts: the track
+  // continues as a new vehicle carrying its own reads; `state` keeps its plate and expires
+  // normally. Returns the new vehicle.
+  VehicleState& split_stitched(VehicleState& state, double now);
 
   // Drops vehicles unseen for longer than `track_grace_sec`; returns how many were removed.
   std::size_t expire(double now);

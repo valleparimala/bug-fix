@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <regex>
 #include <sstream>
+#include <utility>
 
 #include "core/EnvReader.hpp"
 
@@ -27,6 +29,25 @@ void validate(const AppConfig& c) {
   require(unit(c.stitch_min_iou), "STITCH_MIN_IOU must be within [0, 1]");
   require(c.preprocess_target_size > 0, "PREPROCESS_TARGET_SIZE must be > 0");
   require(c.cpu_threads > 0, "CPU_THREADS must be > 0");
+  for (const auto& [name, size] :
+       {std::pair<const char*, int>{"PREPROCESS_TARGET_SIZE", c.preprocess_target_size},
+        {"STAGE1_TARGET_SIZE", c.vehicle_target_size()},
+        {"STAGE2_TARGET_SIZE", c.plate_target_size()}}) {
+    require(size > 0 && size % 32 == 0, std::string(name) + " must be a positive multiple of 32");
+  }
+  require(c.ocr_every_n_frames >= 1, "OCR_EVERY_N_FRAMES must be >= 1");
+  require(c.detect_every_n_frames >= 1, "DETECT_EVERY_N_FRAMES must be >= 1");
+  require(c.plate_min_agreeing_reads >= 1, "PLATE_MIN_AGREEING_READS must be >= 1");
+  require(c.plate_relock_ratio >= 0.0, "PLATE_RELOCK_RATIO must be >= 0");
+  require(c.target_fps >= 0.0 && c.max_frame_lag_sec >= 0.0,
+          "TARGET_FPS and MAX_FRAME_LAG_SEC must be >= 0");
+  require(c.plate_max_trim >= 0, "PLATE_MAX_TRIM must be >= 0");
+  try {
+    const std::regex check(c.plate_regex);
+    static_cast<void>(check);
+  } catch (const std::regex_error& e) {
+    throw ConfigError(std::string("PLATE_REGEX is not a valid regular expression: ") + e.what());
+  }
   require(c.inference_backend == "auto" || c.inference_backend == "openvino" ||
               c.inference_backend == "rknn",
           "INFERENCE_BACKEND must be auto, openvino or rknn");
@@ -82,6 +103,31 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("bytetrack_frame_rate", c.bytetrack_frame_rate);
   r.read("new_track_maturity_sec", c.new_track_maturity_sec);
   r.read("event_heartbeat_seconds", c.event_heartbeat_seconds);
+  r.read("stage1_target_size", c.stage1_target_size);
+  r.read("stage2_target_size", c.stage2_target_size);
+  r.read("ocr_every_n_frames", c.ocr_every_n_frames);
+  r.read("ocr_after_lock_every_n", c.ocr_after_lock_every_n);
+  r.read("ocr_max_reads_per_track", c.ocr_max_reads_per_track);
+  r.read("ocr_min_crop_w", c.ocr_min_crop_w);
+  r.read("ocr_min_crop_h", c.ocr_min_crop_h);
+  r.read("ocr_min_sharpness", c.ocr_min_sharpness);
+  r.read("ocr_cpu_threads", c.ocr_cpu_threads);
+  r.read("plate_regex", c.plate_regex);
+  r.read("plate_positional_fix", c.plate_positional_fix);
+  r.read("plate_allow_bh", c.plate_allow_bh);
+  r.read("plate_validate_state_code", c.plate_validate_state_code);
+  r.read("plate_max_trim", c.plate_max_trim);
+  r.read("plate_edit_penalty", c.plate_edit_penalty);
+  r.read("plate_min_agreeing_reads", c.plate_min_agreeing_reads);
+  r.read("plate_relock_ratio", c.plate_relock_ratio);
+  r.read("stitch_min_score", c.stitch_min_score);
+  r.read("stitch_exclude_live", c.stitch_exclude_live);
+  r.read("stitch_split_on_plate_conflict", c.stitch_split_on_plate_conflict);
+  r.read("stitch_conflict_min_edits", c.stitch_conflict_min_edits);
+  r.read("detect_every_n_frames", c.detect_every_n_frames);
+  r.read("target_fps", c.target_fps);
+  r.read("max_frame_lag_sec", c.max_frame_lag_sec);
+  r.read("stats_log_interval_sec", c.stats_log_interval_sec);
 
   validate(c);
   return c;

@@ -13,14 +13,17 @@
 #include <map>
 #include <memory>
 #include <opencv2/core.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
+#include "alpr/PlateText.hpp"
 #include "alpr/VehicleRegistry.hpp"
 #include "core/Config.hpp"
 #include "events/EventJson.hpp"
 #include "infer/DetectorEngine.hpp"
 #include "infer/OcrEngine.hpp"
+#include "pipeline/PipelineStats.hpp"
 #include "vision/ByteTrack.hpp"
 
 namespace sentinel::pipeline {
@@ -56,8 +59,10 @@ class AlprPipeline {
   }
   [[nodiscard]] std::vector<std::string> tracker_cameras() const;
   [[nodiscard]] std::size_t ocr_failures() const noexcept { return ocr_failures_; }
+  [[nodiscard]] const std::shared_ptr<PipelineStats>& stats() const noexcept { return stats_; }
 
  private:
+  [[nodiscard]] FrameResult process_frame(const std::string& camera_id, const cv::Mat& frame);
   void run_alpr(const cv::Mat& frame, const alpr::IntBox& vehicle, alpr::VehicleState& state);
 
   core::AppConfig config_;
@@ -69,6 +74,8 @@ class AlprPipeline {
   alpr::VehicleRegistry registry_;
   std::map<std::string, vision::ByteTrack> trackers_;
   std::size_t ocr_failures_{0};
+  alpr::PlateRules rules_;
+  std::shared_ptr<PipelineStats> stats_;
 };
 
 }  // namespace sentinel::pipeline

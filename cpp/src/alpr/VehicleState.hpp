@@ -29,6 +29,11 @@ struct VehicleState {
 
   PlateVoter plates;  // plate voting + lock
 
+  // OCR budget
+  int frames_seen{0};
+  int last_ocr_frame{0};
+  int ocr_reads{0};
+
   // Publish state (used by EventGate).
   bool published_initial{false};
   bool has_plate{false};

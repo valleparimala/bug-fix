@@ -64,8 +64,9 @@ struct EdgeService::Impl {
           const std::lock_guard<std::mutex> lock(r.source_mutex);
           r.current = source.get();
         }
-        core::log_info("camera " + r.config.id + " connected" +
-                       (source->hardware_decoding() ? " (hardware decoding)" : ""));
+        core::log_info("camera connected",
+                       {{"camera", r.config.id},
+                        {"decode", source->hardware_decoding() ? "hardware" : "software"}});
         ingest::MotionGate gate(options.motion);
         while (!r.stop.load()) {
           std::optional<ingest::Frame> frame = source->next();
@@ -83,7 +84,7 @@ struct EdgeService::Impl {
           r.current = nullptr;
         }
         if (!r.stop.load()) {
-          core::log_warn("camera " + r.config.id + ": stream ended, reconnecting");
+          core::log_warn("stream ended, reconnecting", {{"camera", r.config.id}});
           interruptible_sleep(r, options.reconnect_delay);
         }
       } catch (const ingest::SourceError& e) {
@@ -93,7 +94,8 @@ struct EdgeService::Impl {
         }
         if (r.stop.load()) break;
         ++counters.source_errors;
-        core::log_error("camera " + r.config.id + ": " + e.what() + " (retrying)");
+        core::log_error(std::string("camera source error, retrying: ") + e.what(),
+                        {{"camera", r.config.id}});
         interruptible_sleep(r, options.reconnect_delay);
       } catch (const std::exception& e) {
         {
@@ -102,7 +104,8 @@ struct EdgeService::Impl {
         }
         if (r.stop.load()) break;
         ++counters.source_errors;
-        core::log_error("camera " + r.config.id + ": unexpected error: " + e.what());
+        core::log_error(std::string("unexpected camera error: ") + e.what(),
+                        {{"camera", r.config.id}});
         interruptible_sleep(r, options.reconnect_delay);
       }
     }
@@ -122,7 +125,8 @@ struct EdgeService::Impl {
         if (result.publish) publish_event(item->camera_id, item->bgr, result);
       } catch (const std::exception& e) {
         ++counters.inference_errors;
-        core::log_error(std::string("inference failed: ") + e.what());
+        core::log_error(std::string("inference failed: ") + e.what(),
+                        {{"camera", item->camera_id}});
       }
     }
   }
@@ -154,7 +158,7 @@ struct EdgeService::Impl {
     Runner* raw = runner.get();
     raw->thread = std::thread([this, raw] { read_camera(*raw); });
     runners.emplace(cfg.id, std::move(runner));
-    core::log_info("camera " + cfg.id + " started (" + cfg.url + ")");
+    core::log_info("camera started", {{"camera", cfg.id}, {"source", core::redact_url(cfg.url)}});
   }
 
   void stop_runner(Runner& r) {
@@ -174,7 +178,7 @@ struct EdgeService::Impl {
       const auto cfg = std::find_if(wanted.begin(), wanted.end(),
                                     [&](const CameraConfig& c) { return c.id == it->first; });
       if (cfg == wanted.end() || cfg->url != it->second->config.url) {
-        core::log_info("camera " + it->first + " stopped (removed or changed)");
+        core::log_info("camera stopped (removed or changed)", {{"camera", it->first}});
         stop_runner(*it->second);
         it = runners.erase(it);
       } else {

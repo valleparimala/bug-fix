@@ -2,7 +2,9 @@
 
 #include <cstdio>
 
+#include "GoldenConfig.hpp"
 #include "GoldenData.hpp"
+#include "alpr/OcrBudget.hpp"
 #include "alpr/VehicleRegistry.hpp"
 #include "core/Config.hpp"
 
@@ -26,7 +28,7 @@ VehicleRegistry::IdSuffixGenerator counting_ids() {
   };
 }
 
-Observation to_obs(const nlohmann::json& o) {
+Observation to_obs(const nlohmann::json& o, std::vector<int>& live) {
   Observation obs;
   obs.camera_id = o["camera"].get<std::string>();
   obs.track_id = o["track"].get<int>();
@@ -35,43 +37,11 @@ Observation to_obs(const nlohmann::json& o) {
   obs.now = o["now"].get<double>();
   obs.frame_w = o["fw"].get<int>();
   obs.frame_h = o["fh"].get<int>();
+  live = o["live"].get<std::vector<int>>();
+  obs.live_track_ids = &live;
   return obs;
 }
 }  // namespace
-
-TEST(VehicleRegistry, MatchesPythonScenarios) {
-  const auto cfg = default_config();
-  const auto& scenarios = sentinel::testing::golden()["registry"];
-  ASSERT_GT(scenarios.size(), 10U);
-  std::size_t stitches = 0;
-  std::size_t checked_categories = 0;
-
-  for (std::size_t sc = 0; sc < scenarios.size(); ++sc) {
-    VehicleRegistry registry(cfg, counting_ids());
-    for (std::size_t f = 0; f < scenarios[sc]["frames"].size(); ++f) {
-      const auto& frame = scenarios[sc]["frames"][f];
-      registry.expire(frame["now"].get<double>());
-      for (std::size_t k = 0; k < frame["obs"].size(); ++k) {
-        SCOPED_TRACE("scenario " + std::to_string(sc) + " frame " + std::to_string(f) + " obs " +
-                     std::to_string(k));
-        const auto result = registry.observe(to_obs(frame["obs"][k]));
-        const auto& want = frame["expected"][k];
-        EXPECT_EQ(result.state.stable_id, want["stable_id"].get<std::string>());
-        if (result.stitched) ++stitches;
-        if (!want["category_tie"].get<bool>()) {
-          const std::string want_cat =
-              want["final_category"].is_null() ? "" : want["final_category"].get<std::string>();
-          EXPECT_EQ(result.state.final_category, want_cat);
-          ++checked_categories;
-        }
-      }
-      EXPECT_EQ(registry.size(), frame["active_after"].get<std::size_t>())
-          << "scenario " << sc << " frame " << f;
-    }
-  }
-  EXPECT_GT(stitches, 5U) << "golden set must exercise ID stitching";
-  EXPECT_GT(checked_categories, 500U);
-}
 
 TEST(VehicleRegistry, CompatibleClassGroups) {
   EXPECT_TRUE(compatible_class("car", "suv"));
@@ -110,4 +80,125 @@ TEST(VehicleRegistry, StitchesNewTrackIdToSameVehicle) {
 
   Observation other_class{"cam", 123, {104, 102, 204, 202}, "bus", 0.4, 1280, 720};
   EXPECT_TRUE(registry.observe(other_class).is_new) << "class mismatch must veto the stitch";
+}
+
+// The callback's per-vehicle bookkeeping: stable ids (with the stitch gates), class vote, OCR
+// budget decision, plate voting and the split of a stitched track whose plate disagrees - replayed
+// against the real Python functions under 5 configurations.
+TEST(VehicleRegistry, MatchesPythonScenarios) {
+  const auto& variants = sentinel::testing::golden()["registry"];
+  ASSERT_EQ(variants.size(), 5U);
+  std::size_t stitches = 0;
+  std::size_t checked_categories = 0;
+  std::size_t splits = 0;
+  std::size_t skips = 0;
+
+  for (const auto& variant : variants) {
+    const auto cfg = sentinel::testing::golden_config(variant["config"]);
+    const auto& scenarios = variant["scenarios"];
+    for (std::size_t sc = 0; sc < scenarios.size(); ++sc) {
+      VehicleRegistry registry(cfg, counting_ids());
+      for (std::size_t f = 0; f < scenarios[sc]["frames"].size(); ++f) {
+        const auto& frame = scenarios[sc]["frames"][f];
+        registry.expire(frame["now"].get<double>());
+        for (std::size_t k = 0; k < frame["obs"].size(); ++k) {
+          SCOPED_TRACE("config " + variant["config"].dump() + " scenario " + std::to_string(sc) +
+                       " frame " + std::to_string(f) + " obs " + std::to_string(k));
+          std::vector<int> live;
+          const auto& o = frame["obs"][k];
+          const auto result = registry.observe(to_obs(o, live));
+          const auto& want = frame["expected"][k];
+          VehicleState* state = &result.state;
+          if (result.stitched) ++stitches;
+          ++state->frames_seen;
+
+          const auto skip = ocr_skip_reason(*state, cfg);
+          if (want["skip"].is_null()) {
+            EXPECT_FALSE(skip.has_value());
+          } else {
+            ASSERT_TRUE(skip.has_value());
+            EXPECT_STREQ(*skip, want["skip"].get<std::string>().c_str());
+            ++skips;
+          }
+          bool split = false;
+          if (!skip) {
+            ASSERT_FALSE(o["read"].is_null());
+            state->last_ocr_frame = state->frames_seen;
+            ++state->ocr_reads;
+            std::optional<std::string> plate;
+            if (!o["read"]["plate"].is_null()) plate = o["read"]["plate"].get<std::string>();
+            if (state->plates.submit(plate, o["read"]["w"].get<double>(), cfg).relocked) {
+              state->has_plate = false;
+            }
+            if (state->plates.split_pending()) {
+              state = &registry.split_stitched(*state, o["now"].get<double>());
+              split = true;
+              ++splits;
+            }
+          }
+          EXPECT_EQ(state->stable_id, want["stable_id"].get<std::string>());
+          EXPECT_EQ(split, want["split"].get<bool>());
+          EXPECT_EQ(
+              state->plates.locked().value_or("<none>"),
+              want["locked"].is_null() ? std::string("<none>") : want["locked"].get<std::string>());
+          EXPECT_EQ(state->ocr_reads, want["ocr_reads"].get<int>());
+          EXPECT_EQ(state->frames_seen, want["frames_seen"].get<int>());
+          EXPECT_EQ(state->track_id, want["track_id"].get<int>());
+          if (!want["category_tie"].get<bool>()) {
+            const std::string want_cat =
+                want["final_category"].is_null() ? "" : want["final_category"].get<std::string>();
+            EXPECT_EQ(state->final_category, want_cat);
+            ++checked_categories;
+          }
+        }
+        // Same set of live vehicles, in the same (creation) order.
+        const auto& active = frame["active"];
+        ASSERT_EQ(registry.size(), active.size()) << "scenario " << sc << " frame " << f;
+        std::size_t i = 0;
+        for (const VehicleState& s : registry.states()) {
+          EXPECT_EQ(s.stable_id, active[i][0].get<std::string>());
+          EXPECT_EQ(s.track_id, active[i][1].get<int>());
+          ++i;
+        }
+      }
+    }
+  }
+  EXPECT_GT(stitches, 20U) << "golden set must exercise ID stitching";
+  EXPECT_GT(splits, 5U) << "golden set must exercise the stitch split";
+  EXPECT_GT(skips, 1000U);
+  EXPECT_GT(checked_categories, 2000U);
+}
+
+TEST(VehicleRegistry, StitchMinScoreBoundaryIsInclusive) {
+  // An identical box scores exactly 1.0 (overlap 1, distance 0): STITCH_MIN_SCORE=1.0 still
+  // stitches.
+  const auto cfg = sentinel::testing::golden_config({{"stitch_min_score", 1.0}});
+  VehicleRegistry registry(cfg, counting_ids());
+  registry.observe({"cam", 7, {100, 100, 200, 200}, "car", 0.0, 1280, 720});
+  const auto again = registry.observe({"cam", 8, {100, 100, 200, 200}, "car", 0.2, 1280, 720});
+  EXPECT_TRUE(again.stitched);
+}
+
+TEST(VehicleRegistry, SplitKeepsTheStitchTimeAsFirstSeenAndTheOldPlate) {
+  const auto cfg = sentinel::testing::golden_config(
+      {{"stitch_split_on_plate_conflict", true}, {"plate_lock_score", 0.5}});
+  VehicleRegistry registry(cfg, counting_ids());
+  VehicleState* state =
+      &registry.observe({"cam", 7, {100, 100, 200, 200}, "car", 1.0, 1280, 720}).state;
+  state->plates.submit("KA01AB1234", 0.9, cfg);
+  ASSERT_TRUE(state->plates.locked());
+
+  const auto stitched = registry.observe({"cam", 8, {102, 100, 202, 200}, "car", 5.0, 1280, 720});
+  ASSERT_TRUE(stitched.stitched);
+  state = &stitched.state;
+  ASSERT_TRUE(state->plates.needs_reverify());
+  state->plates.submit("MH12DE1432", 0.9, cfg);  // a different car's plate: 8+ edits away
+  ASSERT_TRUE(state->plates.split_pending());
+
+  VehicleState& fresh = registry.split_stitched(*state, 9.0);
+  EXPECT_DOUBLE_EQ(fresh.first_seen, 5.0) << "the new vehicle starts when the track was stitched";
+  EXPECT_EQ(fresh.plates.locked(), std::optional<std::string>("MH12DE1432"));
+  EXPECT_EQ(state->plates.locked(), std::optional<std::string>("KA01AB1234"))
+      << "old vehicle keeps its plate";
+  EXPECT_EQ(state->track_id, -1);
 }

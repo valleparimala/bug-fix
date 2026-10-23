@@ -47,6 +47,10 @@ double unix_seconds() {
 int main() {
   using namespace sentinel;
   try {
+    core::init_logging(core::AppConfig::process_env());
+    core::log_info("starting", {{"service", "sentinel_worker"},
+                                {"openvino", infer::backend_available("openvino") ? "yes" : "no"},
+                                {"rknn", infer::backend_available("rknn") ? "yes" : "no"}});
     const core::AppConfig config = core::AppConfig::from_env(core::AppConfig::process_env());
     core::log_info("effective configuration:\n" + config.describe());
 
@@ -68,6 +72,7 @@ int main() {
           return pipeline.process(camera, frame);
         },
         "events.detection", [&event_ids] { return event_ids.next(); }, unix_seconds);
+    worker.set_frame_budget(config, pipeline.stats());
 
     worker::AmqpConfig amqp;
     amqp.url = config.rabbitmq_url;

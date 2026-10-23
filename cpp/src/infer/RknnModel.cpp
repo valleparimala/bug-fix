@@ -78,6 +78,10 @@ class RknnModel final : public IInferenceModel {
   }
 
   ~RknnModel() override { rknn_destroy(ctx_); }
+  RknnModel(const RknnModel&) = delete;
+  RknnModel& operator=(const RknnModel&) = delete;
+  RknnModel(RknnModel&&) = delete;
+  RknnModel& operator=(RknnModel&&) = delete;
 
   [[nodiscard]] bool has_static_input_shapes() const noexcept override { return true; }
 

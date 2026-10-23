@@ -47,6 +47,9 @@ add_library(sentinel_core STATIC
   src/alpr/PlateSelector.cpp
   src/alpr/PlateVoter.cpp
   src/alpr/VehicleRegistry.cpp
+  src/alpr/OcrBudget.cpp
+  src/pipeline/PipelineStats.cpp
+  src/pipeline/FrameBudget.cpp
   src/events/EventGate.cpp)
 target_include_directories(sentinel_core PUBLIC src)
 target_link_libraries(sentinel_core PUBLIC sentinel_options nlohmann_json::nlohmann_json)

@@ -35,13 +35,15 @@ struct AppConfig {
   int cpu_threads{4};
   std::string inference_backend{"auto"};  // auto | openvino | rknn
   int preprocess_target_size{640};
+  int stage1_target_size{0};  // 0 = preprocess_target_size
+  int stage2_target_size{0};  // 0 = preprocess_target_size
   std::string stage1_model_dir{"weights/stage1_vehicle"};
   std::string stage2_model_dir{"weights/stage2_plate"};
 
   // Detection post-processing
   double nms_threshold{0.3};
-  int min_box_w{40};
-  int min_box_h{40};
+  int min_box_w{20};
+  int min_box_h{20};
 
   // Vehicle/plate cropping
   double vehicle_crop_padding{0.10};
@@ -56,8 +58,8 @@ struct AppConfig {
   double plate_suspicious_area_ratio{0.08};
 
   // ALPR trigger + plate voting
-  int min_plate_pct_w{3};
-  int min_plate_pct_h{3};
+  int min_plate_pct_w{1};
+  int min_plate_pct_h{1};
   double plate_lock_score{2.0};
   int category_buffer_size{15};
 
@@ -74,6 +76,48 @@ struct AppConfig {
   // Event publishing
   double new_track_maturity_sec{1.5};
   double event_heartbeat_seconds{0.0};  // 0 = disabled
+
+  // OCR budget (defaults = OCR on every frame, no crop gates)
+  int ocr_every_n_frames{1};
+  int ocr_after_lock_every_n{1};   // 0 = stop OCR once a plate is locked
+  int ocr_max_reads_per_track{0};  // 0 = unlimited
+  int ocr_min_crop_w{0};
+  int ocr_min_crop_h{0};
+  double ocr_min_sharpness{0.0};  // Laplacian variance; 0 = disabled
+  int ocr_cpu_threads{0};         // 0 = backend default (cpu_threads)
+
+  // Plate validation / correction
+  std::string plate_regex{R"(^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$)"};
+  bool plate_positional_fix{true};
+  bool plate_allow_bh{false};
+  bool plate_validate_state_code{false};
+  int plate_max_trim{2};
+  double plate_edit_penalty{1.0};  // vote weight multiplier per corrected / trimmed character
+
+  // Plate locking
+  int plate_min_agreeing_reads{1};
+  double plate_relock_ratio{0.0};  // 0 = locks are permanent
+
+  // Stitch gates (defaults accept anything passing the IoU / distance gates)
+  double stitch_min_score{-1.0};
+  bool stitch_exclude_live{false};
+  bool stitch_split_on_plate_conflict{false};
+  int stitch_conflict_min_edits{3};
+
+  // Frame budget
+  int detect_every_n_frames{1};
+  double target_fps{0.0};         // 0 = disabled
+  double max_frame_lag_sec{0.0};  // 0 = disabled
+
+  // Logging
+  double stats_log_interval_sec{1.0};  // 0 = disabled
+
+  [[nodiscard]] int vehicle_target_size() const {
+    return stage1_target_size > 0 ? stage1_target_size : preprocess_target_size;
+  }
+  [[nodiscard]] int plate_target_size() const {
+    return stage2_target_size > 0 ? stage2_target_size : preprocess_target_size;
+  }
 
   // Reads every field from `lookup` (upper-case name), keeping defaults for unset ones.
   // Throws ConfigError on a missing required value, unparsable value or out-of-range value.

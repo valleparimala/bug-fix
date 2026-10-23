@@ -64,7 +64,7 @@ switch ($Task) {
     Invoke-Container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON && cmake --build /build/rknn && ctest --test-dir /build/rknn --output-on-failure'
   }
   'tidy' {
-    Invoke-Container 'cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && clang-tidy -p /build/release --quiet $(find src -name "*.cpp")'
+    Invoke-Container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON >/dev/null && clang-tidy -p /build/rknn --quiet $(find src -name "*.cpp")'
   }
   'format' { Invoke-Container 'clang-format --dry-run --Werror $(find src tests -name "*.cpp" -o -name "*.hpp")' }
   'format-fix' { Invoke-Container 'clang-format -i $(find src tests -name "*.cpp" -o -name "*.hpp")' }

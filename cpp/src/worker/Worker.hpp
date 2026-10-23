@@ -10,7 +10,10 @@
 #include <opencv2/core.hpp>
 #include <string>
 
+#include "core/Config.hpp"
 #include "pipeline/AlprPipeline.hpp"
+#include "pipeline/FrameBudget.hpp"
+#include "pipeline/PipelineStats.hpp"
 #include "worker/Transport.hpp"
 
 namespace sentinel::worker {
@@ -45,12 +48,19 @@ class Worker {
 
   [[nodiscard]] const WorkerStats& stats() const noexcept { return stats_; }
 
+  // Drops frames before decoding according to MAX_FRAME_LAG_SEC / DETECT_EVERY_N_FRAMES /
+  // TARGET_FPS and records the decode time + counters in `stats` (shared with the pipeline).
+  void set_frame_budget(const core::AppConfig& config,
+                        std::shared_ptr<pipeline::PipelineStats> stats);
+
  private:
   FrameHandler handler_;
   std::string publish_key_;
   EventIdGenerator event_ids_;
   Clock clock_;
   WorkerStats stats_;
+  std::shared_ptr<pipeline::PipelineStats> pipeline_stats_;
+  std::unique_ptr<pipeline::FrameBudget> budget_;
 };
 
 }  // namespace sentinel::worker

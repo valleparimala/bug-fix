@@ -40,6 +40,10 @@ os.environ.update({
     "STAGE2_MODEL_DIR": f"{W}/stage2_plate",
     "USE_GPU": "0",
 })
+for _arg in sys.argv[1:]:  # --env=KEY=VALUE: worker settings, applied before the module is imported
+    if _arg.startswith("--env="):
+        _key, _, _value = _arg[len("--env="):].partition("=")
+        os.environ[_key] = _value
 
 # ---- stub pika so the module imports and the callback can run without a broker --------------
 pika = types.ModuleType("pika")
@@ -66,6 +70,11 @@ class Clock:
     @staticmethod
     def sleep(_):
         pass
+
+    @staticmethod
+    def perf_counter():  # stage timers only feed the [STATS] log line
+        import time as _real
+        return _real.perf_counter()
 
 
 class Uuids:
@@ -163,13 +172,17 @@ def main():
     ap.add_argument("--video", default=VIDEO)
     ap.add_argument("--out-dir", default=OUT_DIR, help="frames directory (git-ignored)")
     ap.add_argument("--out-json", default=OUT_JSON, help="expected events")
+    ap.add_argument("--env", action="append", default=[], help="KEY=VALUE worker setting (repeatable)")
+    ap.add_argument("--reuse-frames", action="store_true",
+                    help="read the frames already in --out-dir instead of rendering them again")
     ap.add_argument("--real", action="store_true",
                     help="shadow mode: real footage with real plates, nothing drawn onto it")
     args = ap.parse_args()
     VIDEO, OUT_DIR, OUT_JSON, REAL_PLATES = args.video, args.out_dir, args.out_json, args.real
     os.makedirs(OUT_DIR, exist_ok=True)
     N = 70
-    frames = {"camA": read_frames(30, N, 6, "camA"), "camB": read_frames(600, N, 6, "camB")}
+    frames = None if args.reuse_frames else {
+        "camA": read_frames(30, N, 6, "camA"), "camB": read_frames(600, N, 6, "camB")}
 
     # (camera, index, wall-clock seconds): interleaved for 40 steps, then A alone, then B after a
     # 15 s jump (everything expires, trackers are garbage collected).
@@ -207,10 +220,15 @@ def main():
     records = []
     for n, (cam, k, now) in enumerate(plan):
         name = f"frame{n:03d}_{cam}.jpg"
-        with open(f"{OUT_DIR}/{name}", "wb") as fh:
-            fh.write(frames[cam][k])
+        if frames is None:
+            with open(f"{OUT_DIR}/{name}", "rb") as fh:
+                jpg = fh.read()
+        else:
+            jpg = frames[cam][k]
+            with open(f"{OUT_DIR}/{name}", "wb") as fh:
+                fh.write(jpg)
         body = json.dumps({"camera_id": cam, "timestamp": now,
-                           "frame_data": base64.b64encode(frames[cam][k]).decode()})
+                           "frame_data": base64.b64encode(jpg).decode()})
         Clock.now = now
         before = len(chan.published)
         with contextlib.redirect_stdout(io.StringIO()):

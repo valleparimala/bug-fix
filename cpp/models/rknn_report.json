@@ -1,0 +1,72 @@
+{
+ "stage1_vehicle": {
+  "file": "/src/cpp/scripts/../models/stage1_vehicle.rknn",
+  "size_mb": 17.9,
+  "checks": [
+   {
+    "max_box_diff_px": 6.6436614990234375,
+    "max_score_diff": 0.0037050843238830566,
+    "confident_cells_ref": 56,
+    "confident_cells_match": 56
+   },
+   {
+    "max_box_diff_px": 4.7728271484375,
+    "max_score_diff": 0.0038259029388427734,
+    "confident_cells_ref": 33,
+    "confident_cells_match": 33
+   },
+   {
+    "max_box_diff_px": 8.735504150390625,
+    "max_score_diff": 0.003650367259979248,
+    "confident_cells_ref": 48,
+    "confident_cells_match": 48
+   }
+  ]
+ },
+ "stage2_plate": {
+  "file": "/src/cpp/scripts/../models/stage2_plate.rknn",
+  "size_mb": 17.7,
+  "checks": [
+   {
+    "max_box_diff_px": 3.55303955078125,
+    "max_score_diff": 0.0014976561069488525,
+    "confident_cells_ref": 0,
+    "confident_cells_match": 0
+   },
+   {
+    "max_box_diff_px": 2.243408203125,
+    "max_score_diff": 0.0012896955013275146,
+    "confident_cells_ref": 0,
+    "confident_cells_match": 0
+   },
+   {
+    "max_box_diff_px": 3.20751953125,
+    "max_score_diff": 0.0007818639278411865,
+    "confident_cells_ref": 0,
+    "confident_cells_match": 0
+   }
+  ]
+ },
+ "ocr_rec": {
+  "file": "/src/cpp/scripts/../models/ocr_rec.rknn",
+  "size_mb": 5.1,
+  "checks": [
+   {
+    "argmax_agreement": 1.0,
+    "max_abs_diff": 0.08378207683563232
+   },
+   {
+    "argmax_agreement": 1.0,
+    "max_abs_diff": 0.019001424312591553
+   },
+   {
+    "argmax_agreement": 0.975,
+    "max_abs_diff": 0.06088849902153015
+   },
+   {
+    "argmax_agreement": 1.0,
+    "max_abs_diff": 0.10601276159286499
+   }
+  ]
+ }
+}

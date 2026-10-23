@@ -245,3 +245,49 @@ TEST(AmqpTransport, EmptyVhostMeansTheDefaultVhost) {
   EXPECT_EQ(worker::effective_vhost("/"), "/");
   EXPECT_EQ(worker::effective_vhost("sentinel"), "sentinel");
 }
+
+// ---- frame budget (DETECT_EVERY_N_FRAMES / MAX_FRAME_LAG_SEC): dropped before decode, still acked
+// ----
+
+#include "core/Config.hpp"
+
+namespace {
+core::AppConfig budget_config(const std::string& key, const std::string& value) {
+  return core::AppConfig::from_env([&](std::string_view name) -> std::optional<std::string> {
+    if (name == "RABBITMQ_URL") return std::string("amqp://x");
+    if (name == key) return value;
+    return std::nullopt;
+  });
+}
+}  // namespace
+
+TEST(Worker, FrameBudgetStrideDropsFramesBeforeDecodingButAcksThem) {
+  Rig rig;
+  const auto stats = std::make_shared<pipeline::PipelineStats>(0.0);
+  rig.worker.set_frame_budget(budget_config("DETECT_EVERY_N_FRAMES", "3"), stats);
+  FakeTransport t;
+  const std::string frame = jpeg_base64();
+  for (std::uint64_t i = 1; i <= 6; ++i) rig.worker.handle(t, {i, message("cam1", frame)});
+
+  EXPECT_EQ(rig.handler_calls, 2) << "every 3rd frame is processed";
+  EXPECT_EQ(t.acked.size(), 6U) << "dropped frames are acknowledged";
+  EXPECT_EQ(stats->counter("frames_in"), 6);
+  EXPECT_EQ(stats->counter("drop_stride"), 4);
+  EXPECT_EQ(stats->calls("decode"), 2) << "dropped frames are never decoded";
+}
+
+TEST(Worker, FrameBudgetDropsStaleFramesWithoutTouchingTheJpeg) {
+  Rig rig;
+  const auto stats = std::make_shared<pipeline::PipelineStats>(0.0);
+  rig.worker.set_frame_budget(budget_config("MAX_FRAME_LAG_SEC", "2.0"), stats);
+  FakeTransport t;
+  // The rig's clock says "now" is 99 s: a frame stamped 5 s is 94 s late, one stamped 98.5 is
+  // fresh.
+  rig.worker.handle(t, {1, message("cam1", "not even base64", 5.0)});
+  rig.worker.handle(t, {2, message("cam1", jpeg_base64(), 98.5)});
+
+  EXPECT_EQ(stats->counter("drop_lag"), 1);
+  EXPECT_EQ(rig.handler_calls, 1);
+  EXPECT_EQ(rig.worker.stats().bad_messages, 0U) << "the stale frame was dropped before decoding";
+  EXPECT_EQ(t.acked.size(), 2U);
+}

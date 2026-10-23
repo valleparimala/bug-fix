@@ -15,15 +15,20 @@ import os
 import random
 import types
 
+import gen_golden_pi as pi
+
 KEEP_ASSIGNS = {
-    "INDIAN_PLATE_PATTERN", "VEHICLE_CLASSES", "TALL_VEHICLE_CATEGORIES",
+    "DEFAULT_PLATE_REGEX", "BH_PLATE_PATTERN", "INDIAN_STATE_CODES", "_LAYOUT_TO_DIGIT",
+    "_LAYOUT_TO_LETTER", "_camera_frame_count", "_camera_last_processed", "VEHICLE_CLASSES", "TALL_VEHICLE_CATEGORIES",
     "VEHICLE_SIZE_GROUP", "_DIGIT_POSITIONS", "_LETTER_POSITIONS", "_TO_DIGIT", "_TO_LETTER",
     "active_vehicles",
 }
 KEEP_DEFS = {
     "AppConfig", "VehicleState", "compatible_class", "bbox_iou", "_plate_candidate_info",
     "choose_plate_candidate", "get_stable_vehicle_id", "get_category", "to_percentage",
-    "sanitize_plate_text", "get_smoothed_plate",
+    "sanitize_plate_text", "get_smoothed_plate", "_plate_layouts", "_apply_layout", "_is_valid_plate",
+    "normalize_plate", "resolve_plate_read", "plate_edit_distance", "_add_vote",
+    "split_stitched_vehicle", "ocr_skip_reason", "frame_drop_reason",
 }
 PRELUDE = """
 import re, uuid, time, os
@@ -71,13 +76,26 @@ def load_reference(source_path):
     ns["uuid"] = types.SimpleNamespace(uuid4=fake_uuid4)
     exec(compile(module, source_path, "exec"), ns)
     os.environ.setdefault("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/")
-    ns["app_config"] = ns["AppConfig"]()
+    reset_config(ns)
     return ns, counter
 
 
-def gen_config(ns):
-    cfg = ns["app_config"].model_dump()
+def reset_config(ns, **overrides):
+    """Fresh AppConfig (+ the derived module-level values demo_paddle sets after constructing it)."""
+    cfg = ns["AppConfig"]()
+    cfg.stage1_target_size = cfg.stage1_target_size or cfg.preprocess_target_size
+    cfg.stage2_target_size = cfg.stage2_target_size or cfg.preprocess_target_size
+    for key, value in overrides.items():
+        setattr(cfg, key, value)
+    ns["app_config"] = cfg
+    ns["INDIAN_PLATE_PATTERN"] = ns["re"].compile(cfg.plate_regex)
+    ns["_camera_frame_count"].clear()
+    ns["_camera_last_processed"].clear()
     return cfg
+
+
+def gen_config(ns):
+    return reset_config(ns).model_dump()
 
 
 def gen_iou(ns, rnd):
@@ -144,86 +162,6 @@ def gen_choose(ns, rnd):
     return cases
 
 
-def gen_voter(ns, rnd):
-    cases = []
-    pool = ["KA01AB1234", "MH12DE1432", "DL8CAF5030", "KA01AB123", "BAD", ""]
-    for _ in range(80):
-        state = ns["VehicleState"](stable_id="x", camera_id="c", track_id=1, first_seen=0, last_seen=0)
-        steps = []
-        for _ in range(25):
-            read = rnd.choice(pool + [None])
-            conf = round(rnd.uniform(0.0, 1.0), 2)
-            out = ns["get_smoothed_plate"](state, read, conf)
-            steps.append({"read": read, "conf": conf, "expected": out})
-        cases.append({"steps": steps})
-    return cases
-
-
-def gen_registry(ns, counter, rnd):
-    """Scripted multi-vehicle scenarios mirroring the callback's bookkeeping (lines 481-560)."""
-    cfg = ns["app_config"]
-    scenarios = []
-    for sc in range(25):
-        ns["active_vehicles"].clear()
-        counter["n"] = 0
-        frames = []
-        fw, fh = 1280, 720
-        vehicles = []  # moving objects
-        for vi in range(rnd.randint(1, 4)):
-            vehicles.append({
-                "cam": rnd.choice(["camA", "camA", "camB"]),
-                "x": rnd.randint(50, 900), "y": rnd.randint(50, 500),
-                "dx": rnd.randint(-6, 6), "dy": rnd.randint(-4, 4),
-                "w": rnd.randint(60, 200), "h": rnd.randint(50, 150),
-                "track": 100 * (vi + 1), "cls": rnd.choice(["car", "suv", "bus", "motorcycle", "truck"]),
-                "start": rnd.randint(0, 5), "end": rnd.randint(25, 70),
-            })
-        now = 1000.0
-        for step in range(80):
-            now = round(now + 0.2 + (rnd.choice([0, 0, 0, 12.0]) if step % 17 == 16 else 0), 3)
-            # expire like the callback does
-            for sid in [s for s, st in ns["active_vehicles"].items()
-                        if now - st.last_seen > cfg.track_grace_sec]:
-                del ns["active_vehicles"][sid]
-            obs_list, expected = [], []
-            for v in vehicles:
-                if not (v["start"] <= step <= v["end"]):
-                    continue
-                v["x"] += v["dx"]
-                v["y"] += v["dy"]
-                if step == 30 and sc % 2 == 0:
-                    v["track"] += 1  # tracker re-assigns an id mid-way: stitching must kick in
-                cls = v["cls"] if rnd.random() > 0.15 else rnd.choice(["car", "bus", "unknown"])
-                bbox = [v["x"], v["y"], v["x"] + v["w"], v["y"] + v["h"]]
-                category = None if cls == "unknown" else cls
-                sid = ns["get_stable_vehicle_id"](v["cam"], v["track"], tuple(bbox), category, now, fw, fh)
-                st = ns["active_vehicles"].get(sid)
-                if st is None:
-                    st = ns["VehicleState"](stable_id=sid, camera_id=v["cam"], track_id=v["track"],
-                                            first_seen=now, last_seen=now,
-                                            bbox_x1=bbox[0], bbox_y1=bbox[1], bbox_x2=bbox[2], bbox_y2=bbox[3])
-                    ns["active_vehicles"][sid] = st
-                else:
-                    st.last_seen = now
-                    st.track_id = v["track"]
-                    st.bbox_x1, st.bbox_y1, st.bbox_x2, st.bbox_y2 = bbox
-                st.category_buffer.append(category)
-                if len(st.category_buffer) > cfg.category_buffer_size:
-                    st.category_buffer.pop(0)
-                st.final_category = max(set(st.category_buffer), key=st.category_buffer.count)
-                counts = sorted((st.category_buffer.count(c) for c in set(st.category_buffer)), reverse=True)
-                tie = len(counts) > 1 and counts[0] == counts[1]
-                obs_list.append({"camera": v["cam"], "track": v["track"], "bbox": bbox,
-                                 "category": category, "now": now, "fw": fw, "fh": fh})
-                expected.append({"stable_id": sid, "final_category": st.final_category,
-                                 "category_tie": tie})
-            frames.append({"now": now, "obs": obs_list, "expected": expected,
-                           "active_after": len(ns["active_vehicles"])})
-        scenarios.append({"frames": frames})
-    ns["active_vehicles"].clear()
-    return scenarios
-
-
 def gen_gate(ns, rnd):
     """Mirrors callback lines 593-609 (the gate is inline there, not a function)."""
     cases = []
@@ -256,7 +194,7 @@ def gen_gate(ns, rnd):
     return cases
 
 
-def gen_nms(rnd):
+def gen_nms(rnd, min_w, min_h):
     """sv.Detections.with_nms(0.3, class_agnostic=True) + the worker's 40x40 size gate."""
     import numpy as np
     import supervision as sv
@@ -266,7 +204,7 @@ def gen_nms(rnd):
         cx, cy = rnd.randint(100, 500), rnd.randint(100, 300)
         boxes, confs, cls = [], [], []
         for _ in range(n):
-            w, h = rnd.randint(20, 200), rnd.randint(20, 160)
+            w, h = rnd.randint(8, 200), rnd.randint(8, 160)
             x1 = cx + rnd.randint(-60, 60)
             y1 = cy + rnd.randint(-40, 40)
             boxes.append([x1, y1, x1 + w, y1 + h])
@@ -277,8 +215,9 @@ def gen_nms(rnd):
         det = det.with_nms(threshold=0.3, class_agnostic=True)
         kept = [int(i) for i in det.data["idx"]]
         gated = [i for i in kept
-                 if (boxes[i][2] - boxes[i][0]) >= 40 and (boxes[i][3] - boxes[i][1]) >= 40]
-        cases.append({"boxes": boxes, "conf": confs, "cls": cls, "kept": kept, "gated": gated})
+                 if (boxes[i][2] - boxes[i][0]) >= min_w and (boxes[i][3] - boxes[i][1]) >= min_h]
+        cases.append({"boxes": boxes, "conf": confs, "cls": cls, "kept": kept, "gated": gated,
+                      "min_w": min_w, "min_h": min_h})
     return cases
 
 
@@ -387,10 +326,13 @@ def main():
         "sanitize": sanitize_c,
         "plate_match": match_c,
         "choose": gen_choose(ns, rnd),
-        "voter": gen_voter(ns, rnd),
-        "registry": gen_registry(ns, counter, rnd),
+        "voter": pi.gen_voter(ns, rnd, reset_config),
+        "registry": pi.gen_registry(ns, counter, rnd, reset_config),
+        "normalize": pi.gen_normalize(ns, rnd, reset_config),
+        "edit_distance": pi.gen_edit_distance(ns, rnd),
+        "frame_budget": pi.gen_frame_budget(ns, rnd, reset_config),
         "gate": gen_gate(ns, rnd),
-        "nms": gen_nms(rnd),
+        "nms": gen_nms(rnd, ns["app_config"].min_box_w, ns["app_config"].min_box_h),
         "assignment": gen_assignment(rnd),
         "tracking": gen_tracking(rnd),
     }

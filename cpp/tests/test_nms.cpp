@@ -32,7 +32,9 @@ TEST(Nms, MatchesSupervisionOnGoldenCases) {
     const auto dets = to_detections(cases[i]);
     const auto kept = sentinel::vision::nms_class_agnostic(dets, 0.3);
     EXPECT_EQ(kept, to_indices(cases[i]["kept"]));
-    EXPECT_EQ(sentinel::vision::filter_min_size(dets, kept, 40, 40), to_indices(cases[i]["gated"]));
+    EXPECT_EQ(sentinel::vision::filter_min_size(dets, kept, cases[i]["min_w"].get<double>(),
+                                                cases[i]["min_h"].get<double>()),
+              to_indices(cases[i]["gated"]));
     if (kept.size() < dets.size()) ++suppressed;
   }
   EXPECT_GT(suppressed, 50U) << "golden set must include real suppression";

@@ -1,0 +1,107 @@
+#include <gtest/gtest.h>
+
+#include <nlohmann/json.hpp>
+#include <regex>
+
+#include "core/Log.hpp"
+
+using namespace sentinel::core;
+
+namespace {
+
+// Captures log lines for the duration of a test and restores the defaults afterwards.
+class LogCapture {
+ public:
+  LogCapture() {
+    previous_ = log_level();
+    set_log_sink([this](const std::string& line) { lines.push_back(nlohmann::json::parse(line)); });
+  }
+  ~LogCapture() {
+    set_log_sink({});
+    set_log_level(previous_);
+  }
+  LogCapture(const LogCapture&) = delete;
+  LogCapture& operator=(const LogCapture&) = delete;
+  LogCapture(LogCapture&&) = delete;
+  LogCapture& operator=(LogCapture&&) = delete;
+
+  std::vector<nlohmann::json> lines;
+
+ private:
+  LogLevel previous_;
+};
+
+}  // namespace
+
+TEST(Log, EmitsOneJsonObjectWithMessageLevelAndFields) {
+  const LogCapture cap;
+  set_log_level(LogLevel::kInfo);
+  log_warn("something odd", {{"camera", "cam1"}, {"track", "7"}});
+  ASSERT_EQ(cap.lines.size(), 1U);
+  const auto& j = cap.lines[0];
+  EXPECT_EQ(j["level"], "WARN");
+  EXPECT_EQ(j["msg"], "something odd");
+  EXPECT_EQ(j["camera"], "cam1");
+  EXPECT_EQ(j["track"], "7");
+  EXPECT_TRUE(std::regex_match(j["time"].get<std::string>(),
+                               std::regex(R"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)")))
+      << "millisecond UTC timestamp, got " << j["time"];
+}
+
+TEST(Log, LevelThresholdFiltersAndDebugIsOptIn) {
+  const LogCapture cap;
+  set_log_level(LogLevel::kInfo);
+  EXPECT_FALSE(log_enabled(LogLevel::kDebug));
+  log_debug("hidden");
+  log_info("shown");
+  set_log_level(LogLevel::kDebug);
+  EXPECT_TRUE(log_enabled(LogLevel::kDebug));
+  log_debug("now shown");
+  set_log_level(LogLevel::kError);
+  log_warn("filtered");
+  log_error("kept");
+  ASSERT_EQ(cap.lines.size(), 3U);
+  EXPECT_EQ(cap.lines[0]["msg"], "shown");
+  EXPECT_EQ(cap.lines[1]["msg"], "now shown");
+  EXPECT_EQ(cap.lines[2]["msg"], "kept");
+}
+
+TEST(Log, ParsesLevelNamesCaseInsensitively) {
+  EXPECT_EQ(parse_log_level("DEBUG"), LogLevel::kDebug);
+  EXPECT_EQ(parse_log_level("Info"), LogLevel::kInfo);
+  EXPECT_EQ(parse_log_level("warning"), LogLevel::kWarn);
+  EXPECT_EQ(parse_log_level("error"), LogLevel::kError);
+  EXPECT_FALSE(parse_log_level("verbose").has_value());
+}
+
+TEST(Log, InitLoggingReadsLogLevelAndRejectsGarbage) {
+  const LogCapture cap;
+  init_logging([](std::string_view n) -> std::optional<std::string> {
+    return n == "LOG_LEVEL" ? std::optional<std::string>("debug") : std::nullopt;
+  });
+  EXPECT_EQ(log_level(), LogLevel::kDebug);
+  init_logging([](std::string_view n) -> std::optional<std::string> {
+    return n == "LOG_LEVEL" ? std::optional<std::string>("loud") : std::nullopt;
+  });
+  EXPECT_EQ(log_level(), LogLevel::kDebug) << "an unknown value keeps the current level";
+  ASSERT_FALSE(cap.lines.empty());
+  EXPECT_EQ(cap.lines.back()["level"], "WARN");
+}
+
+TEST(Log, InvalidUtf8InAFieldDoesNotThrow) {
+  const LogCapture cap;
+  set_log_level(LogLevel::kInfo);
+  EXPECT_NO_THROW(log_info("bad bytes", {{"text", std::string("\xff\xfe plate")}}));
+  EXPECT_EQ(cap.lines.size(), 1U) << "OCR text can be arbitrary bytes; logging must survive it";
+}
+
+TEST(Log, RedactsCredentialsInUrls) {
+  EXPECT_EQ(redact_url("rtsp://admin:s3cret@192.168.1.10:554/stream1"),
+            "rtsp://***@192.168.1.10:554/stream1");
+  EXPECT_EQ(redact_url("rtsp://admin@cam/stream"), "rtsp://***@cam/stream");
+  EXPECT_EQ(redact_url("amqp://u:p@rabbit:5672/"), "amqp://***@rabbit:5672/");
+  EXPECT_EQ(redact_url("rtsp://cam.local/live"), "rtsp://cam.local/live");
+  EXPECT_EQ(redact_url("/videos/test.mp4"), "/videos/test.mp4");
+  // An '@' in the path or query is not a credential separator.
+  EXPECT_EQ(redact_url("http://host/path?mail=a@b.c"), "http://host/path?mail=a@b.c");
+}

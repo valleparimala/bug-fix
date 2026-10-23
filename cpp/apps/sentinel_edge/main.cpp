@@ -55,6 +55,10 @@ int main() {
   using namespace sentinel;
   try {
     const core::EnvLookup env = core::AppConfig::process_env();
+    core::init_logging(env);
+    core::log_info("starting", {{"service", "sentinel_edge"},
+                                {"openvino", infer::backend_available("openvino") ? "yes" : "no"},
+                                {"rknn", infer::backend_available("rknn") ? "yes" : "no"}});
     const core::AppConfig config = core::AppConfig::from_env(env);
     const edge::EdgeConfig edge_config = edge::EdgeConfig::from_env(env);
     core::log_info("effective configuration:\n" + config.describe());
@@ -76,7 +80,7 @@ int main() {
     sinks.push_back(
         edge::make_amqp_sink(config.rabbitmq_url, config.rabbitmq_exchange, "events.detection"));
     if (!edge_config.mqtt_url.empty()) {
-      core::log_info("MQTT output enabled: " + edge_config.mqtt_url);
+      core::log_info("MQTT output enabled", {{"broker", core::redact_url(edge_config.mqtt_url)}});
       sinks.push_back(edge::make_mqtt_sink(edge_config.mqtt_url, edge_config.mqtt_topic_prefix,
                                            "sentinel-edge"));
     }

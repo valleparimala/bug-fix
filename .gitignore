@@ -59,3 +59,4 @@ cpp/tests/fixtures_e2e/
 # Third-party SDK files fetched by cpp/scripts/fetch_rknn_sdk.sh (not redistributed here)
 cpp/third_party/
 cpp/tests/shadow/
+cpp/models/*.rknn

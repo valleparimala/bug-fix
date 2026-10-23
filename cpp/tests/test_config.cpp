@@ -62,6 +62,44 @@ TEST(Config, DefaultsMatchPythonAppConfig) {
   EXPECT_EQ(c.bytetrack_frame_rate, py["bytetrack_frame_rate"].get<int>());
   EXPECT_DOUBLE_EQ(c.new_track_maturity_sec, py["new_track_maturity_sec"].get<double>());
   EXPECT_DOUBLE_EQ(c.event_heartbeat_seconds, py["event_heartbeat_seconds"].get<double>());
+
+  // pi_optimization settings
+  EXPECT_EQ(c.vehicle_target_size(), py["stage1_target_size"].get<int>());
+  EXPECT_EQ(c.plate_target_size(), py["stage2_target_size"].get<int>());
+  EXPECT_EQ(c.ocr_every_n_frames, py["ocr_every_n_frames"].get<int>());
+  EXPECT_EQ(c.ocr_after_lock_every_n, py["ocr_after_lock_every_n"].get<int>());
+  EXPECT_EQ(c.ocr_max_reads_per_track, py["ocr_max_reads_per_track"].get<int>());
+  EXPECT_EQ(c.ocr_min_crop_w, py["ocr_min_crop_w"].get<int>());
+  EXPECT_EQ(c.ocr_min_crop_h, py["ocr_min_crop_h"].get<int>());
+  EXPECT_DOUBLE_EQ(c.ocr_min_sharpness, py["ocr_min_sharpness"].get<double>());
+  EXPECT_EQ(c.plate_regex, py["plate_regex"].get<std::string>());
+  EXPECT_EQ(c.plate_positional_fix, py["plate_positional_fix"].get<bool>());
+  EXPECT_EQ(c.plate_allow_bh, py["plate_allow_bh"].get<bool>());
+  EXPECT_EQ(c.plate_validate_state_code, py["plate_validate_state_code"].get<bool>());
+  EXPECT_EQ(c.plate_max_trim, py["plate_max_trim"].get<int>());
+  EXPECT_DOUBLE_EQ(c.plate_edit_penalty, py["plate_edit_penalty"].get<double>());
+  EXPECT_EQ(c.plate_min_agreeing_reads, py["plate_min_agreeing_reads"].get<int>());
+  EXPECT_DOUBLE_EQ(c.plate_relock_ratio, py["plate_relock_ratio"].get<double>());
+  EXPECT_DOUBLE_EQ(c.stitch_min_score, py["stitch_min_score"].get<double>());
+  EXPECT_EQ(c.stitch_exclude_live, py["stitch_exclude_live"].get<bool>());
+  EXPECT_EQ(c.stitch_split_on_plate_conflict, py["stitch_split_on_plate_conflict"].get<bool>());
+  EXPECT_EQ(c.stitch_conflict_min_edits, py["stitch_conflict_min_edits"].get<int>());
+  EXPECT_EQ(c.detect_every_n_frames, py["detect_every_n_frames"].get<int>());
+  EXPECT_DOUBLE_EQ(c.target_fps, py["target_fps"].get<double>());
+  EXPECT_DOUBLE_EQ(c.max_frame_lag_sec, py["max_frame_lag_sec"].get<double>());
+  EXPECT_DOUBLE_EQ(c.stats_log_interval_sec, py["stats_log_interval_sec"].get<double>());
+}
+
+TEST(Config, NewSettingsAreValidated) {
+  const auto with = [](const char* name, const char* value) {
+    return AppConfig::from_env(from_map({{"RABBITMQ_URL", "amqp://x"}, {name, value}}));
+  };
+  EXPECT_THROW((void)with("STAGE1_TARGET_SIZE", "650"), ConfigError);  // not a multiple of 32
+  EXPECT_THROW((void)with("PLATE_REGEX", "([A-Z"), ConfigError);
+  EXPECT_THROW((void)with("DETECT_EVERY_N_FRAMES", "0"), ConfigError);
+  EXPECT_THROW((void)with("PLATE_MIN_AGREEING_READS", "0"), ConfigError);
+  EXPECT_EQ(with("STAGE2_TARGET_SIZE", "320").plate_target_size(), 320);
+  EXPECT_EQ(with("STAGE2_TARGET_SIZE", "320").vehicle_target_size(), 640);
 }
 
 TEST(Config, EnvironmentOverridesDefaults) {

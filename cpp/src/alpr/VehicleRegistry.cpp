@@ -6,6 +6,7 @@
 #include <map>
 #include <utility>
 
+#include "core/Log.hpp"
 #include "vision/Geometry.hpp"
 
 namespace sentinel::alpr {
@@ -87,6 +88,14 @@ VehicleState* VehicleRegistry::resolve(const Observation& obs, bool& stitched) {
     if (s.camera_id != obs.camera_id) continue;
     if (obs.now - s.last_seen > cfg_.track_grace_sec) continue;
     if (!compatible_class(obs.category, s.final_category)) continue;
+    // Never steal a state whose own track is still visible this frame.
+    if (cfg_.stitch_exclude_live &&
+        (s.last_seen >= obs.now ||
+         (obs.live_track_ids != nullptr &&
+          std::find(obs.live_track_ids->begin(), obs.live_track_ids->end(), s.track_id) !=
+              obs.live_track_ids->end()))) {
+      continue;
+    }
 
     const double overlap = vision::iou(to_box(obs.bbox), to_box(s.bbox));
     if (overlap < cfg_.stitch_min_iou) continue;
@@ -104,8 +113,15 @@ VehicleState* VehicleRegistry::resolve(const Observation& obs, bool& stitched) {
       best = &s;
     }
   }
+  if (best != nullptr && best_score < cfg_.stitch_min_score) best = nullptr;
   if (best != nullptr) {
     stitched = true;
+    // A new track brings no reads, so a locked plate must be re-confirmed by this track's own
+    // reads.
+    if (cfg_.stitch_split_on_plate_conflict && best->plates.locked()) {
+      best->plates.begin_reverify(obs.now);
+      best->ocr_reads = 0;
+    }
     return best;
   }
   return nullptr;
@@ -137,6 +153,33 @@ ObserveResult VehicleRegistry::observe(const Observation& obs) {
   state->final_category = vote(state->category_buffer);
 
   return ObserveResult{*state, is_new, stitched};
+}
+
+VehicleState& VehicleRegistry::split_stitched(VehicleState& state, double now) {
+  VehicleState& created = states_.emplace_back();
+  created.stable_id = state.camera_id + "_" + next_suffix_();
+  created.camera_id = state.camera_id;
+  created.track_id = state.track_id;
+  created.first_seen = state.plates.stitched_at() > 0.0 ? state.plates.stitched_at() : now;
+  created.last_seen = now;
+  created.bbox = state.bbox;
+  created.category_buffer = state.category_buffer;
+  created.final_category = state.final_category;
+  created.frames_seen = state.frames_seen;
+  created.last_ocr_frame = state.last_ocr_frame;
+  created.ocr_reads = state.ocr_reads;
+  const std::string old_plate = state.plates.locked().value_or("");
+  created.plates = state.plates.detach_stitched();
+  // The old state keeps its plate and expires normally; it no longer owns this track.
+  state.track_id = -1;
+  static_cast<void>(created.plates.submit(std::nullopt, 0.0, cfg_));
+  core::log_info("track split from a stitched vehicle: its plate reads disagree with the old plate",
+                 {{"camera", state.camera_id},
+                  {"track", std::to_string(created.track_id)},
+                  {"old_vehicle", state.stable_id},
+                  {"old_plate", old_plate},
+                  {"new_vehicle", created.stable_id}});
+  return created;
 }
 
 std::size_t VehicleRegistry::expire(double now) {

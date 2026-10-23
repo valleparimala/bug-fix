@@ -130,3 +130,75 @@ for MQTT) in infra/docker, after `dev.ps1 image` and `dev.ps1 export`.
 ## CI
 `.github/workflows/cpp-build.yml` builds and runs the tests on `ubuntu-24.04` (build purpose
 only). Sanitizer, clang-tidy and golden regeneration stay local (`cpp/scripts/dev.ps1`).
+
+## Sync with `pi_optimization` (branch `cpp-on-pi-optimization`)
+
+The C++ branch is based on `origin/pi_optimization` (the team's current Python worker), not on `main`.
+That branch changes `demo_paddle.py` substantially; every behaviour was ported and checked against the
+real Python (same method as before: golden vectors from the original functions, plus the full worker
+callback replayed end to end).
+
+| pi_optimization feature | C++ | Verified by |
+|---|---|---|
+| Layout-aware plate correction `normalize_plate` (O/0, I/1 ... per slot, trims stray characters, BH series, state-code check, `PLATE_REGEX`, `PLATE_EDIT_PENALTY`) | `alpr/PlateText` `PlateRules` | 1,600 random reads under 10 configurations |
+| Weighted votes, `PLATE_MIN_AGREEING_READS`, `PLATE_RELOCK_RATIO`, re-verification after a stitch | `alpr/PlateVoter` | 320 op sequences under 8 configurations |
+| Stitch gates `STITCH_EXCLUDE_LIVE`, `STITCH_MIN_SCORE`, split of a stitched track whose plate disagrees | `alpr/VehicleRegistry` | 120 multi-vehicle scenarios, 5 configs, ~13k observations, 14+ splits |
+| OCR budget (`OCR_EVERY_N_FRAMES`, `OCR_AFTER_LOCK_EVERY_N`, `OCR_MAX_READS_PER_TRACK`, crop size and Laplacian sharpness gates) | `alpr/OcrBudget`, `pipeline/AlprPipeline` | same scenarios; gates through the e2e run |
+| Frame budget before decode (`MAX_FRAME_LAG_SEC`, `DETECT_EVERY_N_FRAMES`, `TARGET_FPS`) | `pipeline/FrameBudget`, used by `worker/Worker` | 5 configs x 80 frames; Worker tests; 70 drops in the e2e run |
+| `[STATS]` log line (rates, drops, skips, stage timings) | `pipeline/PipelineStats` | unit tests |
+| `STAGE1/2_TARGET_SIZE`, `OCR_CPU_THREADS`, new defaults (`MIN_BOX 20`, `MIN_PLATE_PCT 1`) | `core/Config`, `infer/ModelSet` | config defaults compared with the Python `AppConfig` |
+
+End to end, the C++ pipeline reproduces the real Python worker callback on 140 frames of two cameras,
+twice: with default settings and with the `.env.example` values plus every new feature switched on
+(`scripts/golden_e2e_pi.ps1`): publish decisions, event contents, vehicle states, vote tables and tracker
+ownership all match.
+
+Notes:
+- Python's `max(set(...), key=count)` breaks exact class-vote ties by hash order (it changes with
+  `PYTHONHASHSEED`), so no port can reproduce it; the golden scenarios avoid exact ties, the C++ keeps the
+  first-seen class.
+- `PipelineStats` starts its first window at the first frame; the frame budget lives in the Worker (the
+  edge service has its own `EDGE_TARGET_FPS`, motion gate and drop-oldest queue).
+- `models/en_dict.txt` must keep LF line endings (`cpp/.gitattributes`): with CRLF every OCR character
+  gets a stray `\r` and recognition silently fails.
+
+## RKNN conversion result (RK3588 target, float16, PC simulator vs ONNX)
+
+`scripts/export_rknn.py` (run by `scripts/rknn_convert_in_container.sh`) converts the three models with
+rknn-toolkit2 2.3.0 and compares the RKNN *simulator* with ONNX Runtime on the same real inputs
+(`models/rknn_report.json`):
+
+| Model | Size | Result |
+|---|---|---|
+| stage1_vehicle | 17.9 MB | all confident cells match (56/56, 33/33, 48/48); max score difference 0.004; max box difference 8.7 px on the 640x640 input |
+| stage2_plate | 17.7 MB | max score difference 0.0015, box difference up to 3.6 px; **no cell was above the confidence threshold in the fixtures, so detections were not exercised** |
+| ocr_rec | 5.1 MB | argmax agreement 100% on 3 fixtures and 97.5% on 1 (one time-step of 40 differs); max abs difference 0.11 |
+
+Read this honestly: it shows the conversion is sound and float16 stays close to FP32, not that the NPU
+behaves the same. The simulator is not the chip: accuracy on the RK3588 itself, INT8 quantisation (needs a
+calibration set of real frames) and the plate detector on plate-rich images are still to be checked on a
+board. The `.rknn` files derive from the private weights and are git-ignored.
+
+## Logging for live debugging
+
+All logs are one JSON object per line on stderr (same shape as the Go services' slog output), with
+millisecond UTC timestamps and searchable fields (`camera`, `vehicle`, `track`, `plate`, ...).
+`LOG_LEVEL=debug|info|warn|error` (default `info`) selects the detail; `debug` costs nothing when off
+(messages are only built when the level is enabled).
+
+| Level | What you see |
+|---|---|
+| info | startup (service, backends compiled in, full configuration), every model load (file, backend, threads, load ms), camera connect / stop / reconnect, `plate locked` / `relocked` / `re-confirmed`, `track stitched`, `track split`, periodic `[STATS]` and `stats:` lines (rates, drops, skips, stage timings) |
+| warn | undecodable frames, malformed messages, OCR failures (with a running count), RabbitMQ reconnects |
+| error | camera source errors, inference failures, undelivered events, fatal start-up errors (each tagged with the camera) |
+| debug | every frame (`raw_detections`, `tracked`, `active_vehicles`, `publish`), new vehicles, each OCR read / rejection (text, plate, confidence, edits, sharpness), frames dropped by the budget, each published event |
+
+Camera and broker URLs are logged through `redact_url` (`rtsp://***@host/...`): credentials never reach the
+logs, including libav error messages.
+
+## Python removal
+
+The Python worker (`internal/inference/*.py`) is removed in one separate commit at the end of the
+migration. `origin/pi_optimization` keeps the full Python implementation, so it stays available as the
+fallback and as the reference for the golden tests (`cpp/tests/golden/gen_*.py` read `demo_paddle.py`
+from that branch; the recorded vectors in `golden*.json` are committed and do not need it to run).

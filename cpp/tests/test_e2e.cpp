@@ -13,7 +13,9 @@
 #include <opencv2/imgcodecs.hpp>
 #include <set>
 
+#include "GoldenConfig.hpp"
 #include "pipeline/AlprPipeline.hpp"
+#include "pipeline/FrameBudget.hpp"
 
 using namespace sentinel;
 using Json = nlohmann::json;
@@ -37,17 +39,15 @@ std::unique_ptr<infer::DetectorEngine> detector(const std::string& file) {
       infer::load_model(models_dir() + "/" + file, options), 640);
 }
 
-}  // namespace
-
-TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) {
+void run_e2e(const std::string& golden_file, bool allow_env_override) {
   // Shadow mode: SENTINEL_E2E_GOLDEN / SENTINEL_E2E_FRAMES point at a recording of real footage
   // (gen_e2e_golden.py --real); by default the committed synthetic-plate recording is used.
   // NOLINTBEGIN(concurrency-mt-unsafe): tests are single-threaded at this point.
-  const char* golden_env = std::getenv("SENTINEL_E2E_GOLDEN");
-  const char* frames_env = std::getenv("SENTINEL_E2E_FRAMES");
+  const char* golden_env = allow_env_override ? std::getenv("SENTINEL_E2E_GOLDEN") : nullptr;
+  const char* frames_env = allow_env_override ? std::getenv("SENTINEL_E2E_FRAMES") : nullptr;
   // NOLINTEND(concurrency-mt-unsafe)
   const std::string golden_path =
-      golden_env != nullptr ? golden_env : kTests + "/golden/golden_e2e.json";
+      golden_env != nullptr ? golden_env : kTests + "/golden/" + golden_file;
   const std::string frames_dir =
       frames_env != nullptr ? std::string(frames_env) + "/" : kTests + "/fixtures_e2e/";
   for (const char* f :
@@ -55,7 +55,7 @@ TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) {
     if (!exists(models_dir() + "/" + f))
       GTEST_SKIP() << "missing model " << f << " (dev.ps1 export)";
   }
-  if (!exists(golden_path)) GTEST_SKIP() << "missing golden_e2e.json (dev.ps1 golden-e2e)";
+  if (!exists(golden_path)) GTEST_SKIP() << "missing " << golden_file << " (dev.ps1 golden-e2e)";
   if (!exists(frames_dir + "frame000_camA.jpg"))
     GTEST_SKIP() << "missing e2e frames (dev.ps1 golden-e2e)";
 
@@ -64,12 +64,11 @@ TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) {
 
   double now = 0.0;
   int vehicle_ids = 0;
+  // The settings the Python worker ran with are recorded in the golden file itself.
+  const core::AppConfig config = sentinel::testing::golden_config(golden["config"]);
+  pipeline::FrameBudget budget(config);
   pipeline::AlprPipeline pipe(
-      core::AppConfig::from_env([](std::string_view n) -> std::optional<std::string> {
-        if (n == "RABBITMQ_URL") return std::string("amqp://x");
-        return std::nullopt;
-      }),
-      detector("stage1_vehicle.onnx"), detector("stage2_plate.onnx"),
+      config, detector("stage1_vehicle.onnx"), detector("stage2_plate.onnx"),
       std::make_unique<infer::OcrEngine>(infer::load_model(models_dir() + "/ocr_rec.onnx", {}),
                                          models_dir() + "/en_dict.txt"),
       [&vehicle_ids] {
@@ -83,6 +82,7 @@ TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) {
   std::size_t plate_events = 0;
   std::size_t max_active = 0;
   std::size_t locked_vehicles = 0;
+  std::size_t dropped = 0;
 
   for (std::size_t n = 0; n < golden["frames"].size(); ++n) {
     const Json& rec = golden["frames"][n];
@@ -91,7 +91,14 @@ TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) {
     ASSERT_FALSE(frame.empty());
     now = rec["timestamp"].get<double>();
 
-    const pipeline::FrameResult out = pipe.process(rec["camera_id"].get<std::string>(), frame);
+    // The frame budget drops frames before decoding (the Worker does this in C++).
+    pipeline::FrameResult out;
+    if (const auto drop = budget.drop_reason(rec["camera_id"].get<std::string>(), now, now)) {
+      ++dropped;
+      ASSERT_TRUE(rec["events"].empty()) << "Python published for a frame the budget drops";
+    } else {
+      out = pipe.process(rec["camera_id"].get<std::string>(), frame);
+    }
 
     // 1) What the worker published.
     const Json& events = rec["events"];
@@ -151,9 +158,9 @@ TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) {
         ++locked_vehicles;
       }
       ASSERT_EQ(s.plates.candidates().size(), w["plate_candidates"].size());
-      for (const auto& [text, score] : s.plates.candidates()) {
-        ASSERT_TRUE(w["plate_candidates"].contains(text)) << text;
-        EXPECT_NEAR(score, w["plate_candidates"][text].get<double>(), 1e-4);
+      for (const auto& vote : s.plates.candidates()) {
+        ASSERT_TRUE(w["plate_candidates"].contains(vote.plate)) << vote.plate;
+        EXPECT_NEAR(vote.score, w["plate_candidates"][vote.plate].get<double>(), 1e-4);
       }
     }
 
@@ -169,5 +176,13 @@ TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) {
   EXPECT_GE(max_active, 5U);
   std::cout << "[ INFO ] e2e: " << golden["frames"].size() << " callbacks, " << published
             << " events (" << plate_events << " detections with a plate), up to " << max_active
-            << " active vehicles\n";
+            << " active vehicles, " << dropped << " frames dropped by the budget\n";
 }
+
+}  // namespace
+
+TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) { run_e2e("golden_e2e.json", true); }
+
+// The same worker with the pi_optimization features switched on (OCR budget, plate validation and
+// correction, relock, stitch gates + split, frame budget): see scripts/golden_e2e_pi.ps1.
+TEST(ModelParity, EndToEndWithPiOptimizationSettings) { run_e2e("golden_e2e_pi.json", false); }
