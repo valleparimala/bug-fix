@@ -5,6 +5,8 @@
 //   EDGE_API_URL              camera list source, default http://api:8000   (GET /api/cameras/)
 //   SENTINEL_CAMERAS          static camera list as JSON, overrides the API:
 //                             [{"id":"cam1","rtsp_url":"rtsp://..."}, {"id":"cam2","rtsp_url":"/videos/a.mp4"}]
+//   EDGE_AI_SUBSTREAM         on/off (default on): AI reads the sub stream (Dahua subtype=1, Hikvision N02);
+//                             a camera entry may set "ai_rtsp_url" to choose it explicitly
 //   EDGE_TARGET_FPS           frames per second sent to the AI (default 5)
 //   FRAME_WIDTH, FRAME_HEIGHT AI frame size (default 1280 x 720; existing variable names)
 //   EDGE_MOTION_GATE          on/off (default on); EDGE_MOTION_MIN_CHANGED, EDGE_MOTION_HOLD_SECONDS
@@ -26,6 +28,7 @@ namespace sentinel::edge {
 struct EdgeConfig {
   std::string api_url{"http://api:8000"};
   std::string cameras_json;
+  bool ai_substream{true};  // read the camera's low-resolution stream for the AI
   std::string mqtt_url;
   std::string mqtt_topic_prefix{"sentinel"};
   EdgeOptions options;

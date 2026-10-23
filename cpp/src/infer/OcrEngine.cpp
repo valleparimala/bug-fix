@@ -14,14 +14,15 @@ constexpr int kBaseW = 320;
 
 }  // namespace
 
-Tensor preprocess_ocr(const cv::Mat& bgr) {
+Tensor preprocess_ocr(const cv::Mat& bgr, int fixed_width) {
   if (bgr.empty() || bgr.type() != CV_8UC3) {
     throw InferenceError("OCR input must be a non-empty 8-bit BGR image");
   }
   // max_wh_ratio = max(320/48, w/h); padded width = int(48 * max_wh_ratio)
   const double ratio = static_cast<double>(bgr.cols) / static_cast<double>(bgr.rows);
   const double max_wh_ratio = std::max(static_cast<double>(kBaseW) / kImgH, ratio);
-  const int img_w = static_cast<int>(kImgH * max_wh_ratio);
+  // fixed_width > 0 (NPU models with a static shape): always that wide, wider plates are squeezed.
+  const int img_w = fixed_width > 0 ? fixed_width : static_cast<int>(kImgH * max_wh_ratio);
   const int resized_w = std::min(static_cast<int>(std::ceil(kImgH * ratio)), img_w);
 
   cv::Mat resized;
@@ -73,7 +74,7 @@ OcrResult ctc_decode(const Tensor& probs, const std::vector<std::string>& charse
 }
 
 OcrEngine::OcrEngine(std::unique_ptr<IInferenceModel> model, const std::string& dict_path)
-    : model_(std::move(model)) {
+    : model_(std::move(model)), static_shapes_(model_ && model_->has_static_input_shapes()) {
   if (!model_) throw InferenceError("OcrEngine needs a model");
   std::ifstream in(dict_path);
   if (!in) throw InferenceError("character dictionary not found: " + dict_path);
@@ -87,7 +88,8 @@ OcrEngine::OcrEngine(std::unique_ptr<IInferenceModel> model, const std::string& 
 }
 
 OcrResult OcrEngine::recognize(const cv::Mat& bgr) {
-  const std::vector<Tensor> outputs = model_->run({{"x", preprocess_ocr(bgr)}});
+  const std::vector<Tensor> outputs =
+      model_->run({{"x", preprocess_ocr(bgr, static_shapes_ ? kBaseW : 0)}});
   if (outputs.empty()) throw InferenceError("OCR model produced no outputs");
   return ctc_decode(outputs.front(), charset_);
 }

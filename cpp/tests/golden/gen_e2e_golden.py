@@ -17,6 +17,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import argparse
 import os
 import sys
 import types
@@ -28,6 +29,8 @@ VIDEO = "/src/videos/india_crossroads_test.mp4"
 OUT_DIR = "/src/cpp/tests/fixtures_e2e"          # frames: git-ignored (large, derived from the video)
 OUT_JSON = "/src/cpp/tests/golden/golden_e2e.json"  # expectations: committed (small)
 W = "/src/internal/inference/weights"
+
+REAL_PLATES = False  # --real: use the footage as is (no synthetic plates drawn onto vehicles)
 
 PLATE_TEXT = {"camA": "KA01AB1234", "camB": "MH12DE1432"}
 
@@ -131,7 +134,7 @@ def read_frames(start, count, step, cam):
         img = cv2.resize(frame, (1280, 720))
         with contextlib.redirect_stdout(io.StringIO()):
             vehicles = [b for b in demo.stage1_model.predict(img, threshold=0.5) if b[5] in demo.VEHICLE_CLASSES]
-        for (x1, y1, x2, y2, _c, _cls) in vehicles:
+        for (x1, y1, x2, y2, _c, _cls) in ([] if REAL_PLATES else vehicles):
             draw_plate(img, (x1, y1, x2, y2), PLATE_TEXT[cam])
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
         assert ok
@@ -155,6 +158,15 @@ def snapshot():
 
 
 def main():
+    global VIDEO, OUT_DIR, OUT_JSON, REAL_PLATES
+    ap = argparse.ArgumentParser(description="Record the real Python worker callback over frame sequences.")
+    ap.add_argument("--video", default=VIDEO)
+    ap.add_argument("--out-dir", default=OUT_DIR, help="frames directory (git-ignored)")
+    ap.add_argument("--out-json", default=OUT_JSON, help="expected events")
+    ap.add_argument("--real", action="store_true",
+                    help="shadow mode: real footage with real plates, nothing drawn onto it")
+    args = ap.parse_args()
+    VIDEO, OUT_DIR, OUT_JSON, REAL_PLATES = args.video, args.out_dir, args.out_json, args.real
     os.makedirs(OUT_DIR, exist_ok=True)
     N = 70
     frames = {"camA": read_frames(30, N, 6, "camA"), "camB": read_frames(600, N, 6, "camB")}

@@ -22,6 +22,7 @@
 #include "edge/EdgeConfig.hpp"
 #include "edge/EdgeService.hpp"
 #include "edge/EventSink.hpp"
+#include "infer/ModelSet.hpp"
 #include "pipeline/AlprPipeline.hpp"
 
 namespace {
@@ -43,17 +44,9 @@ double unix_seconds() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-std::unique_ptr<sentinel::infer::DetectorEngine> make_detector(const std::string& path,
-                                                               int threads) {
-  sentinel::infer::BackendOptions options;
-  options.threads = threads;
-  options.input_shapes = {{"image", {1, 3, 640, 640}}, {"scale_factor", {1, 2}}};
-  return std::make_unique<sentinel::infer::DetectorEngine>(
-      sentinel::infer::load_openvino_model(path, options), 640);
-}
-
-std::vector<sentinel::edge::CameraConfig> parse_static_cameras(const std::string& json) {
-  return sentinel::edge::parse_cameras_json(json);
+std::vector<sentinel::edge::CameraConfig> parse_static_cameras(const std::string& json,
+                                                               bool ai_substream) {
+  return sentinel::edge::parse_cameras_json(json, ai_substream);
 }
 
 }  // namespace
@@ -71,15 +64,12 @@ int main() {
     const std::string models = models_env != nullptr ? models_env : "/app/models";
     core::log_info("loading models from " + models);
 
-    infer::BackendOptions ocr_options;
-    ocr_options.threads = config.cpu_threads;
-    auto ocr = std::make_unique<infer::OcrEngine>(
-        infer::load_openvino_model(models + "/ocr_rec.onnx", ocr_options), models + "/en_dict.txt");
+    infer::ModelSet models_loaded = infer::load_models(config, models);
     core::UuidGenerator vehicle_ids;
     pipeline::AlprPipeline pipeline(
-        config, make_detector(models + "/stage1_vehicle.onnx", config.cpu_threads),
-        make_detector(models + "/stage2_plate.onnx", config.cpu_threads), std::move(ocr),
-        [&vehicle_ids] { return vehicle_ids.next().substr(0, 8); }, unix_seconds);
+        config, std::move(models_loaded.vehicles), std::move(models_loaded.plates),
+        std::move(models_loaded.ocr), [&vehicle_ids] { return vehicle_ids.next().substr(0, 8); },
+        unix_seconds);
 
     // Where events go.
     std::vector<std::unique_ptr<edge::IEventSink>> sinks;
@@ -96,10 +86,11 @@ int main() {
     std::unique_ptr<edge::ICameraDirectory> directory;
     if (!edge_config.cameras_json.empty()) {
       core::log_info("using the static camera list from SENTINEL_CAMERAS");
-      directory = edge::make_static_directory(parse_static_cameras(edge_config.cameras_json));
+      directory = edge::make_static_directory(
+          parse_static_cameras(edge_config.cameras_json, edge_config.ai_substream));
     } else {
       core::log_info("polling cameras from " + edge_config.api_url);
-      directory = edge::make_api_directory(edge_config.api_url);
+      directory = edge::make_api_directory(edge_config.api_url, edge_config.ai_substream);
     }
 
     core::UuidGenerator event_ids;

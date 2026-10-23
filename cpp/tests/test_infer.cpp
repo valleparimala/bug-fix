@@ -48,7 +48,7 @@ std::unique_ptr<IInferenceModel> load(const std::string& file) {
   if (file.rfind("stage", 0) == 0) {  // detectors: batch 1, 640x640 (see BackendOptions)
     options.input_shapes = {{"image", {1, 3, 640, 640}}, {"scale_factor", {1, 2}}};
   }
-  return load_openvino_model(models_dir() + "/" + file, options);
+  return load_model(models_dir() + "/" + file, options);
 }
 
 #define REQUIRE_MODELS(...)                                              \

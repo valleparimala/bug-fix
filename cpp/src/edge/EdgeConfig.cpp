@@ -18,6 +18,7 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
 
   r.read("edge_api_url", c.api_url);
   r.read("sentinel_cameras", c.cameras_json);
+  r.read("edge_ai_substream", c.ai_substream);
   r.read("mqtt_url", c.mqtt_url);
   r.read("mqtt_topic_prefix", c.mqtt_topic_prefix);
 

@@ -43,3 +43,13 @@ target_include_directories(sentinel_edge_tests SYSTEM PRIVATE ${OpenCV_INCLUDE_D
 target_link_libraries(sentinel_edge_tests PRIVATE sentinel_edge_lib opencv_videoio GTest::gtest_main
                       nlohmann_json::nlohmann_json)
 gtest_discover_tests(sentinel_edge_tests)
+
+# Backend selection + RKNN backend (the latter against the runtime test double).
+add_executable(sentinel_backend_tests test_model_loader.cpp)
+target_link_libraries(sentinel_backend_tests PRIVATE sentinel_infer GTest::gtest_main)
+if(SENTINEL_WITH_RKNN AND SENTINEL_RKNN_FAKE)
+  target_sources(sentinel_backend_tests PRIVATE test_rknn_backend.cpp)
+  target_include_directories(sentinel_backend_tests SYSTEM PRIVATE "${SENTINEL_RKNN_ROOT}/include")
+  target_include_directories(sentinel_backend_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
+gtest_discover_tests(sentinel_backend_tests)

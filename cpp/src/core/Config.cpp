@@ -27,6 +27,9 @@ void validate(const AppConfig& c) {
   require(unit(c.stitch_min_iou), "STITCH_MIN_IOU must be within [0, 1]");
   require(c.preprocess_target_size > 0, "PREPROCESS_TARGET_SIZE must be > 0");
   require(c.cpu_threads > 0, "CPU_THREADS must be > 0");
+  require(c.inference_backend == "auto" || c.inference_backend == "openvino" ||
+              c.inference_backend == "rknn",
+          "INFERENCE_BACKEND must be auto, openvino or rknn");
   require(c.category_buffer_size >= 1, "CATEGORY_BUFFER_SIZE must be >= 1");
   require(c.track_grace_sec >= 0.0, "TRACK_GRACE_SEC must be >= 0");
   require(c.plate_min_aspect > 0.0 && c.plate_min_aspect <= c.plate_max_aspect,
@@ -52,6 +55,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("min_ocr_text_len", c.min_ocr_text_len);
   r.read("gpu_memory_mb", c.gpu_memory_mb);
   r.read("cpu_threads", c.cpu_threads);
+  r.read("inference_backend", c.inference_backend);
   r.read("preprocess_target_size", c.preprocess_target_size);
   r.read("stage1_model_dir", c.stage1_model_dir);
   r.read("stage2_model_dir", c.stage2_model_dir);
@@ -98,6 +102,7 @@ std::string AppConfig::describe() const {
   o << "RABBITMQ_URL=<redacted>\n"
     << "RABBITMQ_EXCHANGE=" << rabbitmq_exchange << "\n"
     << "RABBITMQ_FRAMES_QUEUE=" << rabbitmq_frames_queue << "\n"
+    << "INFERENCE_BACKEND=" << inference_backend << "\n"
     << "USE_GPU=" << (use_gpu ? "true" : "false") << "\n"
     << "CONF_VEHICLE=" << conf_vehicle << "\n"
     << "CONF_PLATE=" << conf_plate << "\n"

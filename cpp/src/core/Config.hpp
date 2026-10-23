@@ -33,6 +33,7 @@ struct AppConfig {
   // Inference engine
   int gpu_memory_mb{1000};
   int cpu_threads{4};
+  std::string inference_backend{"auto"};  // auto | openvino | rknn
   int preprocess_target_size{640};
   std::string stage1_model_dir{"weights/stage1_vehicle"};
   std::string stage2_model_dir{"weights/stage2_plate"};

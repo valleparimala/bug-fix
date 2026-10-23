@@ -34,14 +34,22 @@ std::unique_ptr<infer::DetectorEngine> detector(const std::string& file) {
   infer::BackendOptions options;
   options.input_shapes = {{"image", {1, 3, 640, 640}}, {"scale_factor", {1, 2}}};
   return std::make_unique<infer::DetectorEngine>(
-      infer::load_openvino_model(models_dir() + "/" + file, options), 640);
+      infer::load_model(models_dir() + "/" + file, options), 640);
 }
 
 }  // namespace
 
 TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) {
-  const std::string golden_path = kTests + "/golden/golden_e2e.json";
-  const std::string frames_dir = kTests + "/fixtures_e2e/";
+  // Shadow mode: SENTINEL_E2E_GOLDEN / SENTINEL_E2E_FRAMES point at a recording of real footage
+  // (gen_e2e_golden.py --real); by default the committed synthetic-plate recording is used.
+  // NOLINTBEGIN(concurrency-mt-unsafe): tests are single-threaded at this point.
+  const char* golden_env = std::getenv("SENTINEL_E2E_GOLDEN");
+  const char* frames_env = std::getenv("SENTINEL_E2E_FRAMES");
+  // NOLINTEND(concurrency-mt-unsafe)
+  const std::string golden_path =
+      golden_env != nullptr ? golden_env : kTests + "/golden/golden_e2e.json";
+  const std::string frames_dir =
+      frames_env != nullptr ? std::string(frames_env) + "/" : kTests + "/fixtures_e2e/";
   for (const char* f :
        {"stage1_vehicle.onnx", "stage2_plate.onnx", "ocr_rec.onnx", "en_dict.txt"}) {
     if (!exists(models_dir() + "/" + f))
@@ -62,9 +70,8 @@ TEST(ModelParity, EndToEndMatchesTheRealWorkerCallback) {
         return std::nullopt;
       }),
       detector("stage1_vehicle.onnx"), detector("stage2_plate.onnx"),
-      std::make_unique<infer::OcrEngine>(
-          infer::load_openvino_model(models_dir() + "/ocr_rec.onnx", {}),
-          models_dir() + "/en_dict.txt"),
+      std::make_unique<infer::OcrEngine>(infer::load_model(models_dir() + "/ocr_rec.onnx", {}),
+                                         models_dir() + "/en_dict.txt"),
       [&vehicle_ids] {
         char buf[16];
         std::snprintf(buf, sizeof buf, "%08x", static_cast<unsigned>(++vehicle_ids));

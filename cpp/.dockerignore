@@ -1,0 +1,6 @@
+models
+tests/fixtures_e2e
+third_party/rknn/lib/x86_64
+**/*.onnx
+**/*.rknn
+**/__pycache__

@@ -1,0 +1,55 @@
+# Edge service for ARM64 boards with a Rockchip NPU (RK3588 / RK3576 ...): RKNN backend, no OpenVINO.
+# Build context: the repository's cpp/ directory. Needs third_party/rknn (scripts/fetch_rknn_sdk.sh).
+#
+#   docker buildx build --platform linux/arm64 -f cpp/docker/Dockerfile.edge.arm64 -t sentinel-edge:arm64 --load cpp
+#
+# On an x86 machine this runs under QEMU emulation (slow but exact). The build stage runs the logic and
+# RKNN-backend tests (against the runtime test double) before the production binary is linked against the
+# real librknnrt, so a broken ARM build fails here and not on the board.
+# Models are NOT baked in: mount cpp/models (*.rknn from scripts/export_rknn.py) at /app/models.
+# The container needs the NPU device: --device /dev/dri --device /dev/rknpu (driver >= 0.9.x).
+
+FROM ubuntu:24.04 AS build
+ENV DEBIAN_FRONTEND=noninteractive
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
+    && apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake ninja-build pkg-config ca-certificates \
+        libopencv-dev libavformat-dev libavcodec-dev libswscale-dev libavutil-dev \
+        librabbitmq-dev libcurl4-openssl-dev libpaho-mqttpp-dev libpaho-mqtt-dev \
+        nlohmann-json3-dev libgtest-dev ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src/cpp
+COPY CMakeLists.txt ./
+COPY src ./src
+COPY apps ./apps
+COPY tests ./tests
+COPY third_party/rknn ./third_party/rknn
+
+# 1) tests with the runtime test double
+RUN cmake -S . -B /build/test -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DSENTINEL_WITH_OPENVINO=OFF -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON \
+    && cmake --build /build/test \
+    && ctest --test-dir /build/test --output-on-failure
+# 2) production binary against the real librknnrt.so
+RUN cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_BUILD_TESTS=OFF \
+        -DSENTINEL_WITH_OPENVINO=OFF -DSENTINEL_WITH_RKNN=ON \
+    && cmake --build /build/release --target sentinel_edge \
+    && strip /build/release/sentinel_edge
+
+FROM ubuntu:24.04 AS runtime
+ENV DEBIAN_FRONTEND=noninteractive
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
+    && apt-get update && apt-get install -y --no-install-recommends \
+        libavformat60 libavcodec60 libswscale7 libavutil58 \
+        libcurl4t64 libpaho-mqttpp3-1 libpaho-mqtt1.3 librabbitmq4 \
+        libopencv-core406t64 libopencv-imgproc406t64 libopencv-imgcodecs406t64 \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --no-create-home --uid 10001 sentinel
+COPY --from=build /src/cpp/third_party/rknn/lib/aarch64/librknnrt.so /usr/lib/librknnrt.so
+COPY --from=build /build/release/sentinel_edge /usr/local/bin/sentinel_edge
+ENV SENTINEL_MODELS_DIR=/app/models \
+    INFERENCE_BACKEND=rknn
+USER sentinel
+WORKDIR /app
+ENTRYPOINT ["/usr/local/bin/sentinel_edge"]

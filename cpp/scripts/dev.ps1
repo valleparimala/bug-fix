@@ -9,7 +9,7 @@
 #   .\dev.ps1 format     check clang-format (use 'format-fix' to rewrite)
 #   .\dev.ps1 export       convert the Paddle weights to ONNX (cpp\models\*.onnx, git-ignored)
 #   .\dev.ps1 golden-infer regenerate image fixtures + golden_infer.json from Paddle/PaddleOCR
-param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'golden-infer', 'golden-e2e', 'export', 'test', 'sanitize', 'tsan', 'tidy', 'format', 'format-fix')][string]$Task)
+param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'golden-infer', 'golden-e2e', 'export', 'test', 'sanitize', 'tsan', 'rknn', 'tidy', 'format', 'format-fix')][string]$Task, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Extra)
 
 # 'Continue': Windows PowerShell 5.1 turns native stderr into errors under 'Stop'; exit codes
 # are checked explicitly instead.
@@ -36,7 +36,7 @@ switch ($Task) {
   'golden-e2e' {
     # Runs the REAL worker callback on frame sequences (needs weights + the test video).
     & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-ai-inference `
-      /src/cpp/tests/golden/gen_e2e_golden.py
+      /src/cpp/tests/golden/gen_e2e_golden.py @Extra
   }
   'export' {
     & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint bash sentinel-ai-inference /src/cpp/scripts/export_models.sh
@@ -58,6 +58,10 @@ switch ($Task) {
     & $docker run --rm --security-opt seccomp=unconfined -v "${repo}:/src" -v sentinel-cpp-build:/build `
       -w /src/cpp $img setarch x86_64 -R bash /src/cpp/scripts/tsan.sh
     if ($LASTEXITCODE -ne 0) { throw "tsan run failed ($LASTEXITCODE)" }
+  }
+  'rknn' {
+    # RKNN backend against the runtime test double (no NPU needed): full build + backend tests.
+    Invoke-Container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON && cmake --build /build/rknn && ctest --test-dir /build/rknn --output-on-failure'
   }
   'tidy' {
     Invoke-Container 'cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release >/dev/null && clang-tidy -p /build/release --quiet $(find src -name "*.cpp")'

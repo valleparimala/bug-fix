@@ -53,9 +53,12 @@ target_link_libraries(sentinel_core PUBLIC sentinel_options nlohmann_json::nlohm
 
 # Phase 4: model inference (OpenCV for image handling, OpenVINO as the first backend).
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
-find_package(OpenVINO REQUIRED COMPONENTS Runtime)
+option(SENTINEL_WITH_OPENVINO "Build the OpenVINO backend (Intel CPU/iGPU)" ON)
+option(SENTINEL_WITH_RKNN "Build the RKNN backend (Rockchip NPU; needs third_party/rknn, see scripts/fetch_rknn_sdk.sh)" OFF)
+option(SENTINEL_RKNN_FAKE "Link the test double tests/fake_rknnrt.cpp instead of librknnrt (for host-side tests)" OFF)
 add_library(sentinel_infer STATIC
-  src/infer/OpenVinoModel.cpp
+  src/infer/ModelLoader.cpp
+  src/infer/ModelSet.cpp
   src/infer/DetectorEngine.cpp
   src/infer/OcrEngine.cpp
   src/pipeline/AlprPipeline.cpp
@@ -64,7 +67,30 @@ add_library(sentinel_infer STATIC
 target_include_directories(sentinel_infer PUBLIC src)
 # SYSTEM: third-party headers are not held to our warning level.
 target_include_directories(sentinel_infer SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
-target_link_libraries(sentinel_infer PUBLIC sentinel_core ${OpenCV_LIBS} openvino::runtime)
+target_link_libraries(sentinel_infer PUBLIC sentinel_core ${OpenCV_LIBS})
+
+if(SENTINEL_WITH_OPENVINO)
+  find_package(OpenVINO REQUIRED COMPONENTS Runtime)
+  target_sources(sentinel_infer PRIVATE src/infer/OpenVinoModel.cpp)
+  target_compile_definitions(sentinel_infer PUBLIC SENTINEL_HAVE_OPENVINO=1)
+  target_link_libraries(sentinel_infer PUBLIC openvino::runtime)
+endif()
+
+if(SENTINEL_WITH_RKNN)
+  set(SENTINEL_RKNN_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rknn" CACHE PATH "RKNN SDK (include/, lib/aarch64/)")
+  target_sources(sentinel_infer PRIVATE src/infer/RknnModel.cpp)
+  target_compile_definitions(sentinel_infer PUBLIC SENTINEL_HAVE_RKNN=1)
+  target_include_directories(sentinel_infer SYSTEM PRIVATE "${SENTINEL_RKNN_ROOT}/include")
+  if(SENTINEL_RKNN_FAKE)
+    add_library(sentinel_rknnrt STATIC tests/fake_rknnrt.cpp)
+    target_include_directories(sentinel_rknnrt SYSTEM PRIVATE "${SENTINEL_RKNN_ROOT}/include")
+    target_link_libraries(sentinel_infer PUBLIC sentinel_rknnrt)
+  else()
+    find_library(RKNNRT rknnrt PATHS "${SENTINEL_RKNN_ROOT}/lib/aarch64" NO_DEFAULT_PATH REQUIRED)
+    target_link_libraries(sentinel_infer PUBLIC ${RKNNRT})
+  endif()
+endif()
+
 
 # Phase 5b: RabbitMQ transport (rabbitmq-c) and the worker executable that replaces
 # internal/inference/demo_paddle.py.

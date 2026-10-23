@@ -55,3 +55,7 @@ Thumbs.db
 # C++ migration: converted models are generated from the private weights (dev.ps1 export)
 cpp/models/*.onnx
 cpp/tests/fixtures_e2e/
+
+# Third-party SDK files fetched by cpp/scripts/fetch_rknn_sdk.sh (not redistributed here)
+cpp/third_party/
+cpp/tests/shadow/

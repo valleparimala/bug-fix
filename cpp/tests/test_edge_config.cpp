@@ -2,6 +2,7 @@
 
 #include <map>
 
+#include "edge/CameraDirectory.hpp"
 #include "edge/EdgeConfig.hpp"
 
 using sentinel::core::ConfigError;
@@ -79,4 +80,39 @@ TEST(EdgeConfig, InvalidValuesAreRejected) {
                ConfigError);
   EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(bad("EDGE_STATS_INTERVAL_SECONDS", "0"))),
                ConfigError);
+}
+
+TEST(EdgeConfig, AiSubstreamIsOnByDefaultAndCanBeDisabled) {
+  EXPECT_TRUE(EdgeConfig::from_env(from_map({})).ai_substream);
+  EXPECT_FALSE(EdgeConfig::from_env(from_map({{"EDGE_AI_SUBSTREAM", "false"}})).ai_substream);
+}
+
+TEST(AiStream, VendorUrlsAreMappedToTheirSubStream) {
+  using sentinel::edge::ai_stream_url;
+  // Dahua / Amcrest
+  EXPECT_EQ(ai_stream_url("rtsp://u:p@h/cam/realmonitor?channel=1&subtype=0"),
+            "rtsp://u:p@h/cam/realmonitor?channel=1&subtype=1");
+  // Hikvision: 101 -> 102, 1001 (channel 10) -> 1002, but 1012 / 102 stay untouched
+  EXPECT_EQ(ai_stream_url("rtsp://h:554/Streaming/Channels/101"),
+            "rtsp://h:554/Streaming/Channels/102");
+  EXPECT_EQ(ai_stream_url("rtsp://h/streaming/channels/1001?x=1"),
+            "rtsp://h/streaming/channels/1002?x=1");
+  EXPECT_EQ(ai_stream_url("rtsp://h/Streaming/Channels/102"), "rtsp://h/Streaming/Channels/102");
+  EXPECT_EQ(ai_stream_url("rtsp://h/Streaming/Channels/1012"), "rtsp://h/Streaming/Channels/1012");
+  // Unknown vendor / video file: unchanged
+  EXPECT_EQ(ai_stream_url("rtsp://h/live/main"), "rtsp://h/live/main");
+  EXPECT_EQ(ai_stream_url("/videos/a.mp4"), "/videos/a.mp4");
+}
+
+TEST(AiStream, CameraListUsesSubStreamUnlessAnExplicitAiUrlIsGiven) {
+  const std::string json = R"([
+    {"id":"a","rtsp_url":"rtsp://h/x?subtype=0"},
+    {"id":"b","rtsp_url":"rtsp://h/x?subtype=0","ai_rtsp_url":"rtsp://h/custom-sub"}])";
+  const auto on = sentinel::edge::parse_cameras_json(json, true);
+  ASSERT_EQ(on.size(), 2U);
+  EXPECT_EQ(on[0].url, "rtsp://h/x?subtype=1");
+  EXPECT_EQ(on[1].url, "rtsp://h/custom-sub");
+  const auto off = sentinel::edge::parse_cameras_json(json, false);
+  EXPECT_EQ(off[0].url, "rtsp://h/x?subtype=0");
+  EXPECT_EQ(off[1].url, "rtsp://h/custom-sub");  // an explicit AI url is always honoured
 }

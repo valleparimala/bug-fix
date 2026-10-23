@@ -18,6 +18,7 @@
 #include "core/Config.hpp"
 #include "core/Log.hpp"
 #include "core/Uuid.hpp"
+#include "infer/ModelSet.hpp"
 #include "pipeline/AlprPipeline.hpp"
 #include "worker/AmqpTransport.hpp"
 #include "worker/Worker.hpp"
@@ -41,15 +42,6 @@ double unix_seconds() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-std::unique_ptr<sentinel::infer::DetectorEngine> make_detector(const std::string& path,
-                                                               int threads) {
-  sentinel::infer::BackendOptions options;
-  options.threads = threads;
-  options.input_shapes = {{"image", {1, 3, 640, 640}}, {"scale_factor", {1, 2}}};
-  return std::make_unique<sentinel::infer::DetectorEngine>(
-      sentinel::infer::load_openvino_model(path, options), 640);
-}
-
 }  // namespace
 
 int main() {
@@ -63,16 +55,12 @@ int main() {
     const std::string models = models_env != nullptr ? models_env : "/app/models";
 
     core::log_info("loading models from " + models);
-    infer::BackendOptions ocr_options;
-    ocr_options.threads = config.cpu_threads;
-    auto ocr = std::make_unique<infer::OcrEngine>(
-        infer::load_openvino_model(models + "/ocr_rec.onnx", ocr_options), models + "/en_dict.txt");
-
+    infer::ModelSet models_loaded = infer::load_models(config, models);
     core::UuidGenerator vehicle_ids;
     pipeline::AlprPipeline pipeline(
-        config, make_detector(models + "/stage1_vehicle.onnx", config.cpu_threads),
-        make_detector(models + "/stage2_plate.onnx", config.cpu_threads), std::move(ocr),
-        [&vehicle_ids] { return vehicle_ids.next().substr(0, 8); }, unix_seconds);
+        config, std::move(models_loaded.vehicles), std::move(models_loaded.plates),
+        std::move(models_loaded.ocr), [&vehicle_ids] { return vehicle_ids.next().substr(0, 8); },
+        unix_seconds);
 
     core::UuidGenerator event_ids;
     worker::Worker worker(
