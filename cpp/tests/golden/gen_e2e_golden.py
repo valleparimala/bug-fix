@@ -9,7 +9,7 @@ Two cameras are interleaved; the second one jumps ahead in time so vehicles expi
 per-camera trackers are garbage collected, like in production. Synthetic number plates are drawn
 onto the vehicles so the plate path (stage 2 + OCR + voting) is exercised too.
 
-Run inside the sentinel-ai-inference image: dev.ps1 golden-e2e
+Run inside the sentinel-cpp-tools image: dev.ps1 golden-e2e
 """
 import cv2  # noqa: E402  (must precede paddle: see docs/MIGRATION_PHASES.md)
 import base64
@@ -24,11 +24,11 @@ import types
 
 import numpy as np
 
-SRC = "/src/internal/inference/demo_paddle.py"
+SRC = "/src/cpp/tests/golden/reference/demo_paddle.py"
 VIDEO = "/src/videos/india_crossroads_test.mp4"
 OUT_DIR = "/src/cpp/tests/fixtures_e2e"          # frames: git-ignored (large, derived from the video)
 OUT_JSON = "/src/cpp/tests/golden/golden_e2e.json"  # expectations: committed (small)
-W = "/src/internal/inference/weights"
+W = "/src/cpp/weights"
 
 REAL_PLATES = False  # --real: use the footage as is (no synthetic plates drawn onto vehicles)
 

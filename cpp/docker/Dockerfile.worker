@@ -1,4 +1,4 @@
-# Production image of the C++ inference worker (replaces internal/inference/Dockerfile.cpu).
+# Production image of the C++ inference worker (replaces the former Python worker image).
 # Build context: the repository's cpp/ directory.
 #
 #   docker build -f cpp/docker/Dockerfile.dev    -t sentinel-cpp-dev cpp   (once; toolchain image)

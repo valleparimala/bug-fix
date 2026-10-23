@@ -1,11 +1,11 @@
 """Generate golden test vectors by running the *original* Python functions.
 
-The pure-logic parts of internal/inference/demo_paddle.py are extracted with `ast` (so the
+The pure-logic parts of cpp/tests/golden/reference/demo_paddle.py are extracted with `ast` (so the
 model-loading, cv2, paddle and pika imports are never executed) and exec'd in a sandbox
 namespace. The C++ tests then replay these vectors and must produce identical results.
 
 Run (see cpp/scripts/dev.ps1 golden):
-    python gen_golden.py --source /src/internal/inference/demo_paddle.py --out golden.json
+    python gen_golden.py --source /src/cpp/tests/golden/reference/demo_paddle.py --out golden.json
 """
 import argparse
 import ast

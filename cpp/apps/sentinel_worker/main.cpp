@@ -1,4 +1,4 @@
-// sentinel_worker: the C++ replacement of internal/inference/demo_paddle.py.
+// sentinel_worker: the C++ replacement of cpp/tests/golden/reference/demo_paddle.py (the former Python worker).
 // Consumes sampled frames from RabbitMQ, runs the ALPR pipeline and publishes events.detection.
 //
 // Environment: same variables as the Python worker (RABBITMQ_URL, CONF_VEHICLE, ...), plus

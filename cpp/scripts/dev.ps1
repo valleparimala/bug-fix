@@ -9,7 +9,7 @@
 #   .\dev.ps1 format     check clang-format (use 'format-fix' to rewrite)
 #   .\dev.ps1 export       convert the Paddle weights to ONNX (cpp\models\*.onnx, git-ignored)
 #   .\dev.ps1 golden-infer regenerate image fixtures + golden_infer.json from Paddle/PaddleOCR
-param([Parameter(Mandatory = $true)][ValidateSet('image', 'golden', 'golden-infer', 'golden-e2e', 'export', 'test', 'sanitize', 'tsan', 'rknn', 'tidy', 'format', 'format-fix')][string]$Task, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Extra)
+param([Parameter(Mandatory = $true)][ValidateSet('image', 'tools-image', 'golden', 'golden-infer', 'golden-e2e', 'export', 'test', 'sanitize', 'tsan', 'rknn', 'tidy', 'format', 'format-fix')][string]$Task, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Extra)
 
 # 'Continue': Windows PowerShell 5.1 turns native stderr into errors under 'Stop'; exit codes
 # are checked explicitly instead.
@@ -27,22 +27,25 @@ function Invoke-Container([string]$cmd) {
 
 switch ($Task) {
   'image' { & $docker build -t $img -f "$repo\cpp\docker\Dockerfile.dev" "$repo\cpp" }
+  'tools-image' { & $docker build -t sentinel-cpp-tools -f "$repo\cpp\tools\Dockerfile" "$repo\cpp\tools" }
   'golden' {
     # Uses the already-built inference image: it has python + pydantic-settings + numpy.
-    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-ai-inference `
-      /src/cpp/tests/golden/gen_golden.py --source /src/internal/inference/demo_paddle.py `
+    # PYTHONHASHSEED is pinned: Python breaks exact class-vote ties by set (hash) order, so the recorded
+    # vectors would otherwise differ from run to run.
+    & $docker run --rm -e PYTHONHASHSEED=0 -v "${repo}:/src" -w /tmp --entrypoint python sentinel-cpp-tools `
+      /src/cpp/tests/golden/gen_golden.py --source /src/cpp/tests/golden/reference/demo_paddle.py `
       --out /src/cpp/tests/golden/golden.json
   }
   'golden-e2e' {
     # Runs the REAL worker callback on frame sequences (needs weights + the test video).
-    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-ai-inference `
+    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-cpp-tools `
       /src/cpp/tests/golden/gen_e2e_golden.py @Extra
   }
   'export' {
-    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint bash sentinel-ai-inference /src/cpp/scripts/export_models.sh
+    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint bash sentinel-cpp-tools /src/cpp/scripts/export_models.sh
   }
   'golden-infer' {
-    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-ai-inference `
+    & $docker run --rm -v "${repo}:/src" -w /tmp --entrypoint python sentinel-cpp-tools `
       /src/cpp/tests/golden/gen_infer_golden.py
   }
   'test' {

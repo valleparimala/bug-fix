@@ -55,7 +55,7 @@ The system was developed and benchmarked on a high-throughput, GPU-accelerated w
 | Dependency | Component / Version | Role / Notes |
 | :--- | :--- | :--- |
 | **Go** | `1.24` | Core backend microservices (`api`, `ingestion`, `archiver`, `alerting`) |
-| **Python** | `3.10+` | Inference execution (`demo_yolo.py`) |
+| **Python** | `3.10+` | Optional: offline model export / test-data tooling (`cpp/tools`) |
 | **PostgreSQL** | `TimescaleDB (PG16)` | Event session ledger, metadata catalog, and time-series frames |
 | **RabbitMQ** | `3.13-management` | High-throughput message broker and event distribution bus |
 | **Redis** | `7-alpine` | Transient session state machine, debounce tracking, and expiry timers |
@@ -92,43 +92,23 @@ cp .env.example .env
 
 ---
 
-### Step 2: Set Up and Run Python Inference Engine
+### Step 2: Build and Run the C++ Inference (Edge) Service
+
+Inference runs as a single C++ service (`cpp/`): it reads the camera streams itself (libav, optional hardware decode), skips static frames, runs the detection / plate / OCR models and publishes events to RabbitMQ (and optionally MQTT). There is no Python in the runtime.
+
+1. Download the model weights from **GitHub Releases** into `cpp/weights/` (see `cpp/docs/MIGRATION_PHASES.md`).
+2. Build the toolchain image and convert the weights to ONNX (once):
+
 ```bash
-cd internal/inference
+docker build -f cpp/docker/Dockerfile.dev -t sentinel-cpp-dev cpp
+docker build -f cpp/tools/Dockerfile -t sentinel-cpp-tools cpp/tools   # offline converter only
+cpp/scripts/dev.ps1 export                                             # writes cpp/models/*.onnx
 ```
 
-Download and place model files from **Github Releases** here. Base model  file will be downloaded by paddle paddle package.
+3. Add your cameras in the dashboard (RTSP or ONVIF), or set `SENTINEL_CAMERAS` on the `edge` service in `infra/docker/docker-compose.yml`.
+4. Start the stack (Step 3). Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail when debugging.
 
-Create a virtual environment on the host machine and install the dependencies needed for camera tracking and deep learning.
-
-```bash
-# Create and activate python or conda virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install required deep learning and system packages
-pip install -r requirements.txt
-```
-### 2. Install Manual GPU Binaries (CUDA 12)
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
-python -m pip install paddlepaddle-gpu==2.6.0.post120 -f https://www.paddlepaddle.org.cn/whl/linux/mkl/avx/stable.html
-pip install nvidia-cudnn-cu12 nvidia-cublas-cu12
-
-## ▶️ How to Run the Inference Script
-
-Before running your Python script on Linux, you **must** map the NVIDIA libraries so the system can find them. 
-
-Run these two lines in your terminal before executing your code:
-
-```bash
-# 1. Map the CUDA/cuDNN libraries
-export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:$VIRTUAL_ENV/lib/python3.12/site-packages/nvidia/cudnn/lib:$VIRTUAL_ENV/lib/python3.12/site-packages/nvidia/cublas/lib
-
-Run the Python worker directly inside a terminal window:
-```bash
-python demo_paddle.py
-```
-*Note: This worker will bind to the RabbitMQ exchanges configured in the local infrastructure to consume downsampled JPEGs, execute model inference, and output events.*
+*Rockchip NPU (RK3588) and ARM64 images: see `cpp/docs/CUTOVER.md`.*
 
 ---
 
@@ -190,33 +170,9 @@ To introduce a new object or incident category (e.g., `intrusion`) into the Sent
 
 Follow this step-by-step checklist to ensure correct integration:
 
-#### Step 1: Update the Python Inference Engine (`internal/inference/demo_yolo.py`)
+#### Step 1: Update the C++ Inference Service (`cpp/`)
 
-The Python worker must map raw YOLO class strings to normalized system categories and register them as valid alerts.
-
-1. **Register the Category Mapping:**
-   Locate the `get_category(class_name)` function. Map your model's raw class outputs to a normalized system-wide category key (e.g., `intrusion`):
-   ```python
-   def get_category(class_name):
-       categories = {
-           # Existing mappings...
-           'yolo-res-class-name': 'our-event-name'
-           # Example:
-           'intrusion-zone': 'intrusion',  # Maps raw YOLO output to standard system key
-           'unauthorized-area': 'intrusion',
-           'intrusion': 'intrusion'
-       }
-       return categories.get(class_name, None)
-   ```
-
-2. **Enable Alert Triggering:**
-   Locate the `ALERT_TRIGGERS` list inside `callback()`. Add your normalized category key to this array to allow the frames to be published to RabbitMQ and validated as true occurrences:
-   ```python
-   ALERT_TRIGGERS = [
-       "fire", "smoke", "fight", "ppe-violation", "crowd", "animal", "vehicle",
-       "intrusion" # Enables DB writes and S3 video archiving for this category
-   ]
-   ```
+The vehicle class names the detector can output are mapped in `cpp/src/pipeline/AlprPipeline.cpp` (`kVehicleClassNames`) and grouped by size in `cpp/src/alpr/VehicleRegistry.cpp`. Add the new category there (and to the model labels), then rebuild with `cpp/scripts/dev.ps1 test`.
 
 #### Step 2: Configure Severity in the Go Archiver (`internal/archiver/helpers.go`)
 
@@ -286,8 +242,8 @@ Sentinel AI
 │   ├── alerting                 # NOT IMPLEMENTED !
 │   ├── api                      # REST API & WebSocket server entry point
 │   ├── archiver                 # State tracking and FFmpeg clip compiler service
-│   ├── inference                # PYTHON IMPLEMENTATION !
 │   └── ingestion                # RTSP/File stream capture worker service
+├── cpp                          # C++ edge / inference service: src, models, tests, docker, docs
 ├── frontend
 │   └── dashboard                # React Single Page App UI code
 ├── .env.example                 # Sample env file for environment variables
@@ -303,7 +259,6 @@ Sentinel AI
 │   ├── broker                   # RabbitMQ publisher and consumer wrappers
 │   ├── config                   # Unified environment loader
 │   ├── db                       # TimescaleDB pool connection & repositories
-│   ├── inference                # YOLO models and Python worker
 │   ├── ingestion                # Frame samplers and RTSP processing
 │   ├── models                   # Global relational mapping definitions
 │   └── storage                  # S3 storage controllers (MinIO client wrapper)

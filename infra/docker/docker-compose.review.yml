@@ -97,10 +97,10 @@ services:
       - traefik.http.services.${COMPOSE_PROJECT_NAME}-dashboard.loadbalancer.server.port=80
 
 
-  inference:
+  edge:
     volumes: !override
-      - ${WEIGHTS_PATH}:/app/weights
-    container_name: ${COMPOSE_PROJECT_NAME}-inference
+      - ${MODELS_PATH:-../../cpp/models}:/app/models:ro
+    container_name: ${COMPOSE_PROJECT_NAME}-edge
     networks:
       - default
 

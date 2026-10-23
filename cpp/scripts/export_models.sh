@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Converts the Paddle models to ONNX for the C++ runtime (OpenVINO reads ONNX directly).
-# Runs INSIDE the sentinel-ai-inference image (it has paddle + paddleocr); use dev.ps1 export.
-#   in : /src/internal/inference/weights/stage{1_vehicle,2_plate}  + PaddleOCR en rec model
+# Runs INSIDE the sentinel-cpp-tools image (it has paddle + paddleocr); use dev.ps1 export.
+#   in : /src/cpp/weights/stage{1_vehicle,2_plate}  + PaddleOCR en rec model
 #   out: /src/cpp/models/{stage1_vehicle,stage2_plate,ocr_rec}.onnx  and en_dict.txt
 set -euo pipefail
 OUT=/src/cpp/models
-W=/src/internal/inference/weights
+W=/src/cpp/weights
 mkdir -p "$OUT"
 
 # 1) PaddleOCR downloads its English recognition model on first use. Do this BEFORE installing

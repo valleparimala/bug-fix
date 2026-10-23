@@ -16,7 +16,7 @@ cd cpp\scripts
 ```
 `golden` needs the `sentinel-ai-inference` image from the main compose build (it has Python,
 numpy and pydantic-settings). The golden file is produced by executing the original functions
-from `internal/inference/demo_paddle.py`, so C++ results are compared with Python's, not with
+from `cpp/tests/golden/reference/demo_paddle.py (the former Python worker)`, so C++ results are compared with Python's, not with
 hand-written expectations.
 
 ## Layout

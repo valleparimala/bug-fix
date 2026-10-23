@@ -96,7 +96,7 @@ endif()
 
 
 # Phase 5b: RabbitMQ transport (rabbitmq-c) and the worker executable that replaces
-# internal/inference/demo_paddle.py.
+# cpp/tests/golden/reference/demo_paddle.py (the former Python worker).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(RABBITMQ REQUIRED IMPORTED_TARGET librabbitmq)
 add_library(sentinel_amqp STATIC src/worker/AmqpTransport.cpp)

@@ -1,6 +1,6 @@
 # Adds an MQTT broker (Eclipse Mosquitto) and switches on the edge service's MQTT output:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.edge.yml -f docker-compose.mqtt.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.mqtt.yml up -d
 #
 # Events appear on  sentinel/<camera_id>/events  (JSON without the frame image, QoS 1).
 # Quick look:  docker exec sentinel-ai-mosquitto mosquitto_sub -t 'sentinel/#' -v

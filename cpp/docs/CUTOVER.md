@@ -1,7 +1,8 @@
 # Cut-over checklist: Python worker -> C++ edge service
 
-Python is **not** removed until every box below is ticked on real hardware with real footage.
-Nothing in this repository deletes it automatically.
+The Python worker is already removed from this branch (`cpp-on-pi-optimization`); it lives on in
+`origin/pi_optimization`, which is the fallback and the reference. The boxes below are the live-camera
+tests the team still has to tick on real hardware with real footage.
 
 ## 1. Shadow-mode comparison (real footage, this machine or the target)
 
@@ -27,13 +28,16 @@ The reference is the original Python worker callback; the candidate is the C++ p
 
 ## 3. Switch over
 
-1. `docker compose -f infra/docker/docker-compose.yml -f infra/docker/docker-compose.edge.yml up -d`
-   (edge service replaces ingestion AI path + Python worker; archiver / API / dashboard unchanged).
-2. Watch the archiver for events for a day next to the Python stack (shadow period).
-3. Only then, on explicit approval: remove `internal/inference/*.py`, the Python image and compose entries
-   in a separate commit (easy to revert), and make the C++ images the defaults.
+1. `docker compose -f infra/docker/docker-compose.yml up -d`
+   (the `edge` service replaces the ingestion AI path and the Python worker; archiver / API / dashboard unchanged).
+   Cameras: add them in the dashboard, or set `SENTINEL_CAMERAS` on the `edge` service. `LOG_LEVEL=debug` for detail.
+2. Watch the archiver for events for a day. To compare with Python, run the `pi_optimization` stack on the same
+   cameras in parallel (shadow period).
+3. The Python worker was already removed from this branch in its own commit (the compose files now start the
+   C++ `edge` service by default). `origin/pi_optimization` still has the complete Python implementation: use it as
+   the fallback and as the reference when a camera test looks different.
 
 ## 4. Rollback
 
-Keep the Python image tag until the soak is done. Rollback = start the Python compose profile again;
-the message contracts (`events.detection`) are identical.
+Rollback = check out `origin/pi_optimization` and start its compose stack; the message contracts
+(`events.detection`) are identical.

@@ -89,6 +89,9 @@ services:
       context: ../..
       dockerfile: cmd/ingestion/Dockerfile
     env_file: ../../.env.example
+    environment:
+      # The edge service reads the cameras itself; the ingestion only feeds the dashboard grid.
+      FRAME_DESCALE_RATIO: "100000000"   # effectively never publish frames.sampled.*
     volumes:
       - ../../videos:/videos:ro
     depends_on:
@@ -99,31 +102,32 @@ services:
       replicas: 1 # scale to 20 for 1,000-camera baseline
     restart: unless-stopped
 
-  inference:
+  # C++ edge service: reads the camera streams itself (libav, optional hardware decode), gates static
+  # frames, runs the models and publishes events to RabbitMQ (and optionally MQTT, see
+  # docker-compose.mqtt.yml). Replaces the former Python inference worker.
+  # Prerequisites (once): docker build -f ../../cpp/docker/Dockerfile.dev -t sentinel-cpp-dev ../../cpp
+  #                       cpp/scripts/dev.ps1 export   (creates ../../cpp/models/*.onnx)
+  # Cameras come from the API (dashboard / ONVIF) or from SENTINEL_CAMERAS below.
+  edge:
     build:
-      context: ../../
-      dockerfile: internal/inference/Dockerfile.cpu
-    container_name: sentinel-ai-inference
+      context: ../../cpp
+      dockerfile: docker/Dockerfile.edge
+    container_name: sentinel-ai-edge
     env_file: ../../.env.example
     environment:
-      - USE_GPU=0
+      CPU_THREADS: "4"
+      EDGE_API_URL: "http://api:8000"
+      # LOG_LEVEL: "debug"                     # per-frame detail for live debugging
+      # SENTINEL_CAMERAS: '[{"id":"gate1","rtsp_url":"rtsp://user:pass@192.168.1.20:554/Streaming/Channels/101"}]'
     depends_on:
       rabbitmq:
         condition: service_healthy
+      api:
+        condition: service_started
     volumes:
-      # Mount weights dynamically so the Docker image stays small
-      - ../../internal/inference/weights:/app/weights
-      # Mount the script so you can edit Python code without rebuilding Docker!
-      - ../../internal/inference/demo_paddle.py:/app/demo_paddle.py
-    # GPU Allocation for RTX 4090
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
-    # restart: unless-stopped
+      - ../../cpp/models:/app/models:ro
+      - ../../videos:/videos:ro
+    restart: unless-stopped
 
   # alerting:
   #   build:

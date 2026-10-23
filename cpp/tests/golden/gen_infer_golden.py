@@ -2,7 +2,7 @@
 
 Creates the image fixtures (video frames + synthetic number plates) and records the results of
 the ORIGINAL code paths (PaddleDetectionEngine, PaddleOCR recognition) so the C++ engines can be
-compared against them. Run inside the sentinel-ai-inference image (see scripts/dev.ps1 golden-infer).
+compared against them. Run inside the sentinel-cpp-tools image (see scripts/dev.ps1 golden-infer).
 """
 import ast
 import json
@@ -14,10 +14,10 @@ import numpy as np
 import paddle.inference as paddle_infer
 from paddleocr import PaddleOCR
 
-SRC = "/src/internal/inference/demo_paddle.py"
+SRC = "/src/cpp/tests/golden/reference/demo_paddle.py"
 FIX = "/src/cpp/tests/fixtures"
 VIDEO = "/src/videos/india_crossroads_test.mp4"
-W = "/src/internal/inference/weights"
+W = "/src/cpp/weights"
 PLATES = ["KA01AB1234", "MH12DE1432", "DL8CAF5030", "TN09BZ0001", "GJ05CD7890", "UP32GH4567",
           "HR26DK8337", "RJ14CV0002"]
 

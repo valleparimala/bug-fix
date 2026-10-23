@@ -1,6 +1,6 @@
 # Sentinel AI: Python -> C++ migration phases
 
-Source of truth for behaviour: `internal/inference/demo_paddle.py` (Python reference worker).
+Source of truth for behaviour: the original Python worker, frozen in `cpp/tests/golden/reference/demo_paddle.py` (the `pi_optimization` version).
 Each phase must build, pass its tests (including parity against Python output) and pass the
 sanitizer build before the next phase starts. The Python worker stays untouched until cut-over.
 
@@ -198,7 +198,7 @@ logs, including libav error messages.
 
 ## Python removal
 
-The Python worker (`internal/inference/*.py`) is removed in one separate commit at the end of the
+The Python worker (`internal/inference/`) was removed in one separate commit at the end of the
 migration. `origin/pi_optimization` keeps the full Python implementation, so it stays available as the
 fallback and as the reference for the golden tests (`cpp/tests/golden/gen_*.py` read `demo_paddle.py`
 from that branch; the recorded vectors in `golden*.json` are committed and do not need it to run).
