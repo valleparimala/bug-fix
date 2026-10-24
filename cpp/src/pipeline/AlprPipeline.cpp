@@ -296,10 +296,10 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
     const alpr::ObserveResult observed = registry_.observe(obs);
     alpr::VehicleState* state_ptr = &observed.state;
     if (observed.stitched) {
-      core::log_info("track stitched onto an existing vehicle",
-                     {{"camera", camera_id},
-                      {"vehicle", observed.state.stable_id},
-                      {"track", std::to_string(t.tracker_id)}});
+      core::log_debug("track stitched onto an existing vehicle",
+                      {{"camera", camera_id},
+                       {"vehicle", observed.state.stable_id},
+                       {"track", std::to_string(t.tracker_id)}});
     } else if (observed.is_new && core::log_enabled(core::LogLevel::kDebug)) {
       core::log_debug("new vehicle", {{"camera", camera_id},
                                       {"vehicle", observed.state.stable_id},

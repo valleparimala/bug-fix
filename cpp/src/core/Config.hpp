@@ -1,6 +1,7 @@
 #pragma once
-// Phase 1: typed configuration. Mirrors `AppConfig` in cpp/tests/golden/reference/demo_paddle.py (the former Python worker);
-// variable names are the upper-case field names so existing env files keep working.
+// Phase 1: typed configuration. Mirrors `AppConfig` in cpp/tests/golden/reference/demo_paddle.py
+// (the former Python worker); variable names are the upper-case field names so existing env files
+// keep working.
 
 #include <functional>
 #include <optional>

@@ -188,10 +188,10 @@ millisecond UTC timestamps and searchable fields (`camera`, `vehicle`, `track`, 
 
 | Level | What you see |
 |---|---|
-| info | startup (service, backends compiled in, full configuration), every model load (file, backend, threads, load ms), camera connect / stop / reconnect, `plate locked` / `relocked` / `re-confirmed`, `track stitched`, `track split`, periodic `[STATS]` and `stats:` lines (rates, drops, skips, stage timings) |
+| info | startup (service, backends compiled in, full configuration), every model load (file, backend, threads, load ms), camera connect / stop / reconnect, `plate locked` / `relocked` / `re-confirmed`, `track split`, periodic `[STATS]` and `stats:` lines (rates, drops, skips, stage timings) |
 | warn | undecodable frames, malformed messages, OCR failures (with a running count), RabbitMQ reconnects |
 | error | camera source errors, inference failures, undelivered events, fatal start-up errors (each tagged with the camera) |
-| debug | every frame (`raw_detections`, `tracked`, `active_vehicles`, `publish`), new vehicles, each OCR read / rejection (text, plate, confidence, edits, sharpness), frames dropped by the budget, each published event |
+| debug | `track stitched`, every frame (`raw_detections`, `tracked`, `active_vehicles`, `publish`), new vehicles, each OCR read / rejection (text, plate, confidence, edits, sharpness), frames dropped by the budget, each published event |
 
 Camera and broker URLs are logged through `redact_url` (`rtsp://***@host/...`): credentials never reach the
 logs, including libav error messages.
@@ -202,3 +202,29 @@ The Python worker (`internal/inference/`) was removed in one separate commit at 
 migration. `origin/pi_optimization` keeps the full Python implementation, so it stays available as the
 fallback and as the reference for the golden tests (`cpp/tests/golden/gen_*.py` read `demo_paddle.py`
 from that branch; the recorded vectors in `golden*.json` are committed and do not need it to run).
+
+## Re-measurement on the final build (branch `cpp-on-pi-optimization`)
+
+Same laptop (CPU only, 4 threads), same busy-traffic video (`india_crossroads_test.mp4`, one camera, 5 fps
+sampling), the branch's own `.env.example` settings (lower detection thresholds than the old defaults), 1 min
+warm-up then 5 min of `docker stats`. The Python worker is the `pi_optimization` version
+(`cpp/tests/golden/reference/demo_paddle.py`), run from its tooling image. One run per setup.
+
+| Setup | Memory avg (peak) | CPU avg | Keeps up with 5 fps? |
+|---|---|---|---|
+| Python worker (pi_optimization) | 1,088 MiB (1,091), still growing | 396% | No: queue backlog 1,148 frames after 6 min |
+| C++ queue worker (`sentinel_worker`) | 312 MiB (312) | 291% | No, but slower: backlog 341 frames |
+| C++ edge service (`sentinel_edge`) | 379 MiB (397) | 336% | Almost: 1,659 of 1,799 frames inferred, 132 dropped (7%) |
+
+The Go ingestion next to each used ~365 MiB and 60-70% CPU in every setup (it is not part of the comparison).
+
+* Memory: edge service -65%, queue worker -71% versus Python (Python also grew from 979 to 1,091 MiB during the run).
+* CPU: edge service -15%, queue worker -27% versus Python, while processing more frames (edge ~4.6 fps vs
+  Python 1.6-4 fps).
+* The earlier measurement (Phase 6: ~190% CPU, 1,793 of 1,799 frames) used the old default thresholds
+  (`CONF_VEHICLE 0.5`, `CONF_PLATE 0.2`); this branch's `.env.example` lowers them (0.4 / 0.15), which means more
+  boxes to track and more plate / OCR work per frame. That is the likely cause of the higher CPU and the 7% drops;
+  it was not isolated with a separate run.
+* Caveats: laptop CPU, single run each, sampled with `docker stats`; the sample count of the queue-worker run is
+  low (20). Re-measure on the target board. `OCR_EVERY_N_FRAMES`, `OCR_AFTER_LOCK_EVERY_N`, `TARGET_FPS` and
+  the other budget settings (all off in `.env.example`) are the knobs to bring CPU down further.
