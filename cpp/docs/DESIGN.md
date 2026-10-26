@@ -36,3 +36,9 @@ Standing rules for every change in `cpp/` (the project owner's requirement):
 
 When adding code: write it against an interface, inject what it uses, give it one reason to change, and
 let a smart pointer or a guard own everything it acquires.
+
+## Static analysis and MISRA
+
+The analysis profile, the rule mapping, the baseline (357 findings, now 0) and every accepted deviation are in
+[MISRA_DEVIATIONS.md](MISRA_DEVIATIONS.md). Run `dev.sh sca` (Windows `dev.ps1 sca`) before committing changes to
+`src/` or `apps/`.

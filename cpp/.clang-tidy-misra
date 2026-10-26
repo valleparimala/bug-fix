@@ -1,0 +1,45 @@
+# Static-analysis profile approximating MISRA C++:2023 / AUTOSAR C++14 / CERT C++ with the free tools we
+# have (see docs/MISRA_DEVIATIONS.md for the rule mapping and the accepted deviations).
+# Run: cpp/scripts/dev.sh sca   (Windows: dev.ps1 sca). Zero findings are required; a finding that is
+# justified is suppressed at the line with `// NOLINT(<check>): <reason>` or a NOLINTBEGIN/END block.
+Checks: >
+  -*,
+  cert-*,
+  -cert-err58-cpp,
+  hicpp-*,
+  -hicpp-named-parameter,
+  -hicpp-uppercase-literal-suffix,
+  -hicpp-use-auto,
+  -hicpp-use-nullptr,
+  -hicpp-no-array-decay,
+  -hicpp-signed-bitwise,
+  cppcoreguidelines-*,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-non-private-member-variables-in-classes,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-avoid-do-while,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  misc-*,
+  -misc-non-private-member-variables-in-classes,
+  -misc-include-cleaner,
+  concurrency-*,
+  readability-braces-around-statements,
+  readability-implicit-bool-conversion,
+  readability-else-after-return,
+  readability-redundant-*,
+  performance-*,
+  modernize-*,
+  -modernize-use-trailing-return-type
+# Policy, not defects (see the deviations document):
+#  - avoid-const-or-ref-data-members: injected, non-owning dependencies are references on purpose
+#    (the classes are non-copyable and non-movable).
+#  - avoid-do-while: MISRA permits do-while; kept in the ported Hungarian algorithm.
+#  - Padding: AppConfig mirrors the Python field order and is created once.
+#  - magic numbers: the numeric kernels mirror their Python originals.
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'src/.*'

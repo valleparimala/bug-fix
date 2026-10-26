@@ -11,6 +11,7 @@
 #   cpp/scripts/dev.sh rknn         RKNN backend against the runtime test double
 #   cpp/scripts/dev.sh tidy         clang-tidy over src/
 #   cpp/scripts/dev.sh format       check clang-format (format-fix rewrites)
+#   cpp/scripts/dev.sh sca          static analysis: MISRA-oriented clang-tidy profile + forbidden constructs
 #   cpp/scripts/dev.sh golden | golden-infer | golden-e2e [generator args] | golden-e2e-pi   regenerate test data
 #
 # Environment: SENTINEL_PLATFORM=linux/amd64|linux/arm64|"" overrides the image platform (see below).
@@ -103,6 +104,10 @@ case "$task" in
     ;;
   tidy)
     container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON >/dev/null && clang-tidy -p /build/rknn --quiet $(find src -name "*.cpp")'
+    ;;
+  sca)
+    # Static analysis: the MISRA-oriented clang-tidy profile plus the forbidden-construct scan.
+    container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON >/dev/null && clang-tidy -p /build/rknn --quiet --config-file=/src/cpp/.clang-tidy-misra $(find src -name "*.cpp") && bash scripts/forbidden_constructs.sh'
     ;;
   format)     container 'clang-format --dry-run --Werror $(find src tests -name "*.cpp" -o -name "*.hpp")' ;;
   format-fix)

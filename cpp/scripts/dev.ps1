@@ -9,7 +9,7 @@
 #   .\dev.ps1 format     check clang-format (use 'format-fix' to rewrite)
 #   .\dev.ps1 export       convert the Paddle weights to ONNX (cpp\models\*.onnx, git-ignored)
 #   .\dev.ps1 golden-infer regenerate image fixtures + golden_infer.json from Paddle/PaddleOCR
-param([Parameter(Mandatory = $true)][ValidateSet('image', 'tools-image', 'golden', 'golden-infer', 'golden-e2e', 'export', 'test', 'sanitize', 'tsan', 'rknn', 'tidy', 'format', 'format-fix')][string]$Task, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Extra)
+param([Parameter(Mandatory = $true)][ValidateSet('image', 'tools-image', 'golden', 'golden-infer', 'golden-e2e', 'export', 'test', 'sanitize', 'tsan', 'rknn', 'tidy', 'sca', 'format', 'format-fix')][string]$Task, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Extra)
 
 # 'Continue': Windows PowerShell 5.1 turns native stderr into errors under 'Stop'; exit codes
 # are checked explicitly instead.
@@ -68,6 +68,10 @@ switch ($Task) {
   }
   'tidy' {
     Invoke-Container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON >/dev/null && clang-tidy -p /build/rknn --quiet $(find src -name "*.cpp")'
+  }
+  'sca' {
+    # Static analysis: the MISRA-oriented clang-tidy profile plus the forbidden-construct scan.
+    Invoke-Container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON >/dev/null && clang-tidy -p /build/rknn --quiet --config-file=/src/cpp/.clang-tidy-misra $(find src -name "*.cpp") && bash scripts/forbidden_constructs.sh'
   }
   'format' { Invoke-Container 'clang-format --dry-run --Werror $(find src tests -name "*.cpp" -o -name "*.hpp")' }
   'format-fix' { Invoke-Container 'clang-format -i $(find src tests -name "*.cpp" -o -name "*.hpp")' }

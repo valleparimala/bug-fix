@@ -37,7 +37,7 @@ check "rand / srand"                                 '\b(rand|srand)\('
 check "abort / exit / system"                        '(^|[^_a-zA-Z])(abort|exit|_Exit|quick_exit|system)\('
 check "getenv (configuration goes through EnvLookup)" '\bgetenv\(' '^src/core/Config.cpp'
 check "signal handling (<csignal>)"                  '\b(signal|sigaction)\b' '^src/core/Shutdown.cpp'
-check "catch-all handler"                            'catch *\( *\.\.\. *\)' '^src/infer/RknnModel.cpp'
+check "catch-all handler (two constructors clean up, then rethrow)" 'catch *\( *\.\.\. *\)' '^src/(infer/RknnModel|worker/AmqpTransport)\.cpp'
 
 if [ "$fail" -ne 0 ]; then
   echo "forbidden constructs found (see above)"; exit 1
