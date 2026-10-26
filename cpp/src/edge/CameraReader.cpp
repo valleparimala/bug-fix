@@ -8,7 +8,9 @@
 
 namespace sentinel::edge {
 
-using namespace std::chrono_literals;
+namespace {
+constexpr std::chrono::milliseconds kSleepSlice{50};  // how often a sleeping reader checks stop()
+}  // namespace
 
 CameraReader::CameraReader(CameraConfig config, const EdgeOptions& options,
                            const SourceFactory& open_source, FrameQueue& queue,
@@ -46,8 +48,51 @@ void CameraReader::set_current(ingest::IFrameSource* source) {
 }
 
 void CameraReader::interruptible_sleep(std::chrono::milliseconds total) const {
-  for (auto waited = 0ms; waited < total && !stop_.load(); waited += 50ms) {
-    std::this_thread::sleep_for(50ms);
+  for (auto waited = std::chrono::milliseconds(0); waited < total && !stop_.load();
+       waited += kSleepSlice) {
+    std::this_thread::sleep_for(kSleepSlice);
+  }
+}
+
+// One connection: open the source, then forward its frames until it ends, fails or stop() is
+// called.
+void CameraReader::stream_once(const ingest::SourceOptions& source_options) {
+  const std::unique_ptr<ingest::IFrameSource> source = open_source_(config_, source_options);
+  set_current(source.get());
+  // Cleared on every way out of this scope (before `source` is destroyed), so stop() never
+  // interrupts a source that no longer exists.
+  struct ClearCurrent {
+    CameraReader& owner;
+    ClearCurrent(const ClearCurrent&) = delete;
+    ClearCurrent& operator=(const ClearCurrent&) = delete;
+    ClearCurrent(ClearCurrent&&) = delete;
+    ClearCurrent& operator=(ClearCurrent&&) = delete;
+    ~ClearCurrent() { owner.set_current(nullptr); }
+  };
+  const ClearCurrent clear_current{*this};
+  core::log_info(
+      "camera connected",
+      {{"camera", config_.id}, {"decode", source->hardware_decoding() ? "hardware" : "software"}});
+  ingest::MotionGate gate(options_.motion);
+  while (!stop_.load()) {
+    std::optional<ingest::Frame> frame = source->next();
+    if (!frame) {
+      return;  // end of stream, or interrupted
+    }
+    forward(std::move(*frame), gate);
+  }
+}
+
+// Counts the frame, drops it when nothing moved, otherwise queues it for inference.
+void CameraReader::forward(ingest::Frame frame, ingest::MotionGate& gate) {
+  ++counters_.frames_read;
+  if (options_.motion_gate && !gate.update(frame.bgr, frame.pts_seconds).pass) {
+    ++counters_.frames_gated;
+    return;
+  }
+  ++counters_.frames_queued;
+  if (queue_.push({config_.id, std::move(frame.bgr)})) {
+    ++counters_.frames_dropped;
   }
 }
 
@@ -57,38 +102,7 @@ void CameraReader::run() {
   const core::LogFields who = {{"camera", config_.id}};
   while (!stop_.load()) {
     try {
-      const std::unique_ptr<ingest::IFrameSource> source = open_source_(config_, source_options);
-      set_current(source.get());
-      // Cleared on every way out of this scope (before `source` is destroyed), so stop() never
-      // interrupts a source that no longer exists.
-      struct ClearCurrent {
-        CameraReader& owner;
-        ClearCurrent(const ClearCurrent&) = delete;
-        ClearCurrent& operator=(const ClearCurrent&) = delete;
-        ClearCurrent(ClearCurrent&&) = delete;
-        ClearCurrent& operator=(ClearCurrent&&) = delete;
-        ~ClearCurrent() { owner.set_current(nullptr); }
-      };
-      const ClearCurrent clear_current{*this};
-      core::log_info("camera connected",
-                     {{"camera", config_.id},
-                      {"decode", source->hardware_decoding() ? "hardware" : "software"}});
-      ingest::MotionGate gate(options_.motion);
-      while (!stop_.load()) {
-        std::optional<ingest::Frame> frame = source->next();
-        if (!frame) {
-          break;  // end of stream, or interrupted
-        }
-        ++counters_.frames_read;
-        if (options_.motion_gate && !gate.update(frame->bgr, frame->pts_seconds).pass) {
-          ++counters_.frames_gated;
-          continue;
-        }
-        ++counters_.frames_queued;
-        if (queue_.push({config_.id, std::move(frame->bgr)})) {
-          ++counters_.frames_dropped;
-        }
-      }
+      stream_once(source_options);
       if (!stop_.load()) {
         core::log_warn("stream ended, reconnecting", who);
         interruptible_sleep(options_.reconnect_delay);

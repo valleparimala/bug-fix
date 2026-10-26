@@ -14,13 +14,13 @@ struct KalmanState {
 class KalmanFilter {
  public:
   // New state from a measurement (x, y, a, h); velocities start at zero.
-  [[nodiscard]] KalmanState initiate(const std::array<double, 4>& measurement) const;
+  [[nodiscard]] static KalmanState initiate(const std::array<double, 4>& m);
 
   // Prediction step (the vectorised `multi_predict` in the reference, applied per track).
-  void predict(KalmanState& state) const;
+  static void predict(KalmanState& s);
 
   // Correction step with measurement (x, y, a, h).
-  void update(KalmanState& state, const std::array<double, 4>& measurement) const;
+  static void update(KalmanState& s, const std::array<double, 4>& measurement);
 
  private:
   static constexpr double kStdWeightPosition = 1.0 / 20;

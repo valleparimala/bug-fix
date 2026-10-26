@@ -8,10 +8,14 @@ namespace sentinel::vision {
 namespace {
 
 Box box_at(const std::vector<float>& boxes, std::size_t i) {
-  const float* b = boxes.data() + i * 4;
+  const std::size_t base = i * 4;
+  const float x0 = boxes[base];
+  const float y0 = boxes[base + 1];
+  const float x1 = boxes[base + 2];
+  const float y1 = boxes[base + 3];
   // ONNX NonMaxSuppression accepts either corner order; normalise like the reference.
-  return {static_cast<double>(std::min(b[0], b[2])), static_cast<double>(std::min(b[1], b[3])),
-          static_cast<double>(std::max(b[0], b[2])), static_cast<double>(std::max(b[1], b[3]))};
+  return {static_cast<double>(std::min(x0, x1)), static_cast<double>(std::min(y0, y1)),
+          static_cast<double>(std::max(x0, x1)), static_cast<double>(std::max(y0, y1))};
 }
 
 }  // namespace
@@ -26,16 +30,17 @@ std::vector<ClassBox> multiclass_nms(const std::vector<float>& boxes,
   std::vector<ClassBox> selected;
   std::vector<std::size_t> order;
   for (std::size_t c = 0; c < classes; ++c) {
-    const float* s = scores.data() + c * n;
+    const std::size_t offset = c * n;  // this class's row in the [C, N] score matrix
+    const auto score = [&](std::size_t i) { return scores[offset + i]; };
 
     order.clear();
     for (std::size_t i = 0; i < n; ++i) {
-      if (static_cast<double>(s[i]) > params.score_threshold) {
+      if (static_cast<double>(score(i)) > params.score_threshold) {
         order.push_back(i);
       }
     }
     std::stable_sort(order.begin(), order.end(),
-                     [&](std::size_t a, std::size_t b) { return s[a] > s[b]; });
+                     [&](std::size_t a, std::size_t b) { return score(a) > score(b); });
 
     std::vector<Box> kept;
     for (const std::size_t i : order) {
@@ -50,7 +55,7 @@ std::vector<ClassBox> multiclass_nms(const std::vector<float>& boxes,
         continue;
       }
       kept.push_back(candidate);
-      selected.push_back({static_cast<int>(c), static_cast<double>(s[i]), candidate});
+      selected.push_back({static_cast<int>(c), static_cast<double>(score(i)), candidate});
     }
   }
 

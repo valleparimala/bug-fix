@@ -83,6 +83,8 @@ class EnvReader {
     const std::string s = trim(*v);
     T parsed{};
     const char* first = s.data();
+    // std::from_chars takes a [first, last) pointer range.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     const char* last = first + s.size();
     const auto [ptr, ec] = std::from_chars(first, last, parsed);
     if (ec != std::errc{} || ptr != last || s.empty()) {

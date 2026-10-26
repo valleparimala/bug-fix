@@ -40,6 +40,21 @@ class StatsFlush {
   const alpr::VehicleRegistry& registry_;
 };
 
+void log_identity(const alpr::ObserveResult& observed, const std::string& camera_id, int track_id,
+                  const std::string& category) {
+  if (observed.stitched) {
+    core::log_debug("track stitched onto an existing vehicle",
+                    {{"camera", camera_id},
+                     {"vehicle", observed.state.stable_id},
+                     {"track", std::to_string(track_id)}});
+  } else if (observed.is_new && core::log_enabled(core::LogLevel::kDebug)) {
+    core::log_debug("new vehicle", {{"camera", camera_id},
+                                    {"vehicle", observed.state.stable_id},
+                                    {"track", std::to_string(track_id)},
+                                    {"class", category}});
+  }
+}
+
 }  // namespace
 
 AlprPipeline::AlprPipeline(core::AppConfig config,
@@ -100,38 +115,10 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
     const vision::Detection& d = t.detection;
     const alpr::IntBox box{static_cast<int>(d.box.x1), static_cast<int>(d.box.y1),
                            static_cast<int>(d.box.x2), static_cast<int>(d.box.y2)};
-    const char* raw_category = vehicle_class_name(d.class_id);
-
-    const alpr::Observation obs{camera_id, t.tracker_id, box,        raw_category,
-                                now,       frame.cols,   frame.rows, &live_track_ids};
-    const alpr::ObserveResult observed = registry_.observe(obs);
-    alpr::VehicleState* state_ptr = &observed.state;
-    if (observed.stitched) {
-      core::log_debug("track stitched onto an existing vehicle",
-                      {{"camera", camera_id},
-                       {"vehicle", observed.state.stable_id},
-                       {"track", std::to_string(t.tracker_id)}});
-    } else if (observed.is_new && core::log_enabled(core::LogLevel::kDebug)) {
-      core::log_debug("new vehicle", {{"camera", camera_id},
-                                      {"vehicle", observed.state.stable_id},
-                                      {"track", std::to_string(t.tracker_id)},
-                                      {"class", obs.category}});
-    }
-    ++state_ptr->frames_seen;
-
     const vision::PctBox pct =
         vision::to_percentage(frame.rows, frame.cols, box.x1, box.y1, box.x2, box.y2);
-    if (pct.w >= config_.min_plate_pct_w && pct.h >= config_.min_plate_pct_h) {
-      if (const auto skip = alpr::ocr_skip_reason(*state_ptr, config_)) {
-        stats_->count(std::string("skip_") + *skip);
-      } else {
-        reader_.read(frame, box, *state_ptr);
-        if (state_ptr->plates.split_pending()) {
-          state_ptr = &registry_.split_stitched(*state_ptr, now);
-        }
-      }
-    }
-    const alpr::VehicleState& state = *state_ptr;
+    const alpr::VehicleState& state =
+        update_vehicle(frame, camera_id, t, live_track_ids, now, box, pct);
 
     events::VehicleDetection out;
     out.class_name = state.final_category;
@@ -148,7 +135,48 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
     }
   }
 
-  // Debounced publish decision (updates each vehicle's publish state).
+  decide_publish(result, now);
+  if (core::log_enabled(core::LogLevel::kDebug)) {
+    core::log_debug("frame processed", {{"camera", camera_id},
+                                        {"raw_detections", std::to_string(raw.size())},
+                                        {"tracked", std::to_string(tracked.size())},
+                                        {"active_vehicles", std::to_string(registry_.size())},
+                                        {"publish", result.publish ? "true" : "false"}});
+  }
+  return result;
+}
+
+// Resolves the tracked vehicle's identity, then reads its plate when the OCR budget allows. Returns
+// the vehicle's state (a new one when a stitched track turned out to carry a different plate).
+alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const std::string& camera_id,
+                                                 const TrackedVehicle& tracked,
+                                                 const std::vector<int>& live_track_ids, double now,
+                                                 const alpr::IntBox& box,
+                                                 const vision::PctBox& pct) {
+  const alpr::Observation obs{
+      camera_id, tracked.tracker_id, box,        vehicle_class_name(tracked.detection.class_id),
+      now,       frame.cols,         frame.rows, &live_track_ids};
+  const alpr::ObserveResult observed = registry_.observe(obs);
+  log_identity(observed, camera_id, tracked.tracker_id, obs.category);
+
+  alpr::VehicleState* state = &observed.state;
+  ++state->frames_seen;
+  if (pct.w < config_.min_plate_pct_w || pct.h < config_.min_plate_pct_h) {
+    return *state;
+  }
+  if (const auto skip = alpr::ocr_skip_reason(*state, config_)) {
+    stats_->count(std::string("skip_") + *skip);
+    return *state;
+  }
+  reader_.read(frame, box, *state);
+  if (state->plates.split_pending()) {
+    state = &registry_.split_stitched(*state, now);
+  }
+  return *state;
+}
+
+// Debounced publish decision (updates each vehicle's publish state).
+void AlprPipeline::decide_publish(FrameResult& result, double now) {
   for (events::VehicleDetection& d : result.detections) {
     alpr::VehicleState* state = registry_.find(d.stable_vehicle_id);
     if (state == nullptr) {
@@ -159,14 +187,6 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
       result.publish = true;
     }
   }
-  if (core::log_enabled(core::LogLevel::kDebug)) {
-    core::log_debug("frame processed", {{"camera", camera_id},
-                                        {"raw_detections", std::to_string(raw.size())},
-                                        {"tracked", std::to_string(tracked.size())},
-                                        {"active_vehicles", std::to_string(registry_.size())},
-                                        {"publish", result.publish ? "true" : "false"}});
-  }
-  return result;
 }
 
 }  // namespace sentinel::pipeline

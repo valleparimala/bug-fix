@@ -39,7 +39,7 @@ class PlateReader {
   [[nodiscard]] bool passes_ocr_gates(const cv::Mat& plate_crop, double& sharpness);
   void recognise_and_vote(const cv::Mat& plate_crop, double sharpness, alpr::VehicleState& state);
   void submit(alpr::VehicleState& state, const core::LogFields& who,
-              const std::optional<std::string>& plate, double weight);
+              const std::optional<std::string>& plate, double weight) const;
 
   const core::AppConfig& config_;
   std::unique_ptr<infer::IObjectDetector> plate_detector_;

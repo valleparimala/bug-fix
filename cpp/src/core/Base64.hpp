@@ -12,7 +12,6 @@ namespace sentinel::core {
 // ASCII whitespace is ignored (Go's encoder never emits it, but be lenient on input).
 [[nodiscard]] std::optional<std::vector<unsigned char>> base64_decode(std::string_view text);
 
-[[nodiscard]] std::string base64_encode(const unsigned char* data, std::size_t size);
 [[nodiscard]] std::string base64_encode(const std::vector<unsigned char>& data);
 
 }  // namespace sentinel::core

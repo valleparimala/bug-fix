@@ -35,6 +35,7 @@ add_library(sentinel_core STATIC
   src/core/Base64.cpp
   src/core/Log.cpp
   src/core/Uuid.cpp
+  src/core/Shutdown.cpp
   src/events/EventJson.cpp
   src/core/Config.cpp
   src/vision/Geometry.cpp

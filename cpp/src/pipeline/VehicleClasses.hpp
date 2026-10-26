@@ -21,7 +21,7 @@ inline constexpr std::array<const char*, 15> kVehicleClassNames = {
   if (idx < 0 || idx >= static_cast<int>(kVehicleClassNames.size())) {
     return nullptr;
   }
-  return kVehicleClassNames[static_cast<std::size_t>(idx)];
+  return kVehicleClassNames.at(static_cast<std::size_t>(idx));
 }
 
 // Tall vehicles carry a low, bumper-mounted plate: when they fill the frame the top is cropped.

@@ -77,6 +77,8 @@ struct Dict {
 // Chooses the hardware pixel format when the decoder offers it (FFmpeg's hw_decode pattern).
 AVPixelFormat pick_hw_format(AVCodecContext* ctx, const AVPixelFormat* formats) {
   const AVPixelFormat wanted = *static_cast<const AVPixelFormat*>(ctx->opaque);
+  // libav passes the offered formats as a NONE-terminated C array.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
   for (const AVPixelFormat* p = formats; *p != AV_PIX_FMT_NONE; ++p) {
     if (*p == wanted) {
       return *p;
@@ -184,6 +186,8 @@ class FfmpegSource final : public IFrameSource {
     if (stream_index_ < 0 || codec == nullptr) {
       throw SourceError("no video stream in '" + core::redact_url(url) + "'");
     }
+    // libav exposes the streams as a C array; the index comes from av_find_best_stream.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     const AVStream* stream = format_->streams[stream_index_];
     time_base_ = av_q2d(stream->time_base);
     const double avg = av_q2d(stream->avg_frame_rate);

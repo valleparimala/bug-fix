@@ -1,7 +1,7 @@
 #include "pipeline/PipelineStats.hpp"
 
-#include <array>
-#include <cstdio>
+#include <iomanip>
+#include <sstream>
 
 namespace sentinel::pipeline {
 
@@ -11,10 +11,10 @@ std::string PipelineStats::avg_ms(const std::string& stage) const {
     return "-";
   }
   const auto it = seconds_.find(stage);
-  std::array<char, 48> buf{};
-  std::snprintf(buf.data(), buf.size(), "%.0fx%d",
-                (it == seconds_.end() ? 0.0 : it->second) / n * 1000.0, n);
-  return buf.data();
+  std::ostringstream out;
+  out << std::fixed << std::setprecision(0)
+      << (it == seconds_.end() ? 0.0 : it->second) / n * 1000.0 << 'x' << n;
+  return out.str();
 }
 
 void PipelineStats::reset(double now) {
@@ -35,15 +35,15 @@ std::optional<std::string> PipelineStats::maybe_flush(double now, std::size_t tr
     return std::nullopt;
   }
 
-  std::array<char, 320> head{};
-  std::snprintf(head.data(), head.size(),
-                "[STATS] in=%.1ffps proc=%.1ffps drop(stride=%d lag=%d fps=%d) tracks=%zu ocr=%d "
-                "skip(lock=%d stride=%d small=%d blur=%d cap=%d) ",
-                counter("frames_in") / elapsed, counter("frames_proc") / elapsed,
-                counter("drop_stride"), counter("drop_lag"), counter("drop_fps"), tracks,
-                calls("ocr"), counter("skip_lock"), counter("skip_stride"), counter("skip_small"),
-                counter("skip_blur"), counter("skip_cap"));
-  std::string line = head.data();
+  std::ostringstream head;
+  head << std::fixed << std::setprecision(1) << "[STATS] in=" << counter("frames_in") / elapsed
+       << "fps proc=" << counter("frames_proc") / elapsed
+       << "fps drop(stride=" << counter("drop_stride") << " lag=" << counter("drop_lag")
+       << " fps=" << counter("drop_fps") << ") tracks=" << tracks << " ocr=" << calls("ocr")
+       << " skip(lock=" << counter("skip_lock") << " stride=" << counter("skip_stride")
+       << " small=" << counter("skip_small") << " blur=" << counter("skip_blur")
+       << " cap=" << counter("skip_cap") << ") ";
+  std::string line = head.str();
   line += "avg_ms decode=" + avg_ms("decode") + " det=" + avg_ms("det") +
           " trk=" + avg_ms("track") + " plate=" + avg_ms("plate") + " ocr=" + avg_ms("ocr") +
           " frame=" + avg_ms("frame");

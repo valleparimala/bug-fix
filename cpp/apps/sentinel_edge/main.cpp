@@ -7,8 +7,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <csignal>
-#include <cstdlib>
 #include <exception>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -17,6 +15,7 @@
 
 #include "core/Config.hpp"
 #include "core/Log.hpp"
+#include "core/Shutdown.hpp"
 #include "core/Uuid.hpp"
 #include "edge/CameraDirectory.hpp"
 #include "edge/EdgeConfig.hpp"
@@ -27,19 +26,6 @@
 #include "pipeline/AlprPipeline.hpp"
 
 namespace {
-
-std::atomic<bool> g_stop{false};
-static_assert(std::atomic<bool>::is_always_lock_free, "stop flag is set from a signal handler");
-
-extern "C" void on_signal(int /*signum*/) { g_stop.store(true); }
-
-void install_signal_handlers() {
-  struct sigaction sa {};
-  sa.sa_handler = on_signal;
-  sigemptyset(&sa.sa_mask);
-  sigaction(SIGINT, &sa, nullptr);
-  sigaction(SIGTERM, &sa, nullptr);
-}
 
 double unix_seconds() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -53,7 +39,10 @@ std::vector<sentinel::edge::CameraConfig> parse_static_cameras(const std::string
 }  // namespace
 
 int main() {
-  using namespace sentinel;
+  namespace core = sentinel::core;
+  namespace edge = sentinel::edge;
+  namespace infer = sentinel::infer;
+  namespace ingest = sentinel::ingest;
   try {
     const core::EnvLookup env = core::AppConfig::process_env();
     core::init_logging(env);
@@ -64,14 +53,12 @@ int main() {
     const edge::EdgeConfig edge_config = edge::EdgeConfig::from_env(env);
     core::log_info("effective configuration:\n" + config.describe());
 
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): read once before any thread exists.
-    const char* models_env = std::getenv("SENTINEL_MODELS_DIR");
-    const std::string models = models_env != nullptr ? models_env : "/app/models";
+    const std::string models = env("SENTINEL_MODELS_DIR").value_or("/app/models");
     core::log_info("loading models from " + models);
 
     infer::ModelSet models_loaded = infer::load_models(config, models);
     core::UuidGenerator vehicle_ids;
-    pipeline::AlprPipeline pipeline(
+    sentinel::pipeline::AlprPipeline pipeline(
         config, std::move(models_loaded.vehicles), std::move(models_loaded.plates),
         std::move(models_loaded.ocr), [&vehicle_ids] { return vehicle_ids.next().substr(0, 8); },
         unix_seconds);
@@ -106,9 +93,9 @@ int main() {
         },
         pipeline, sink, [&event_ids] { return event_ids.next(); }, unix_seconds);
 
-    install_signal_handlers();
+    core::install_shutdown_handlers();
     core::log_info("edge service running");
-    service.run(g_stop);
+    service.run(core::shutdown_requested());
     core::log_info("edge service stopped cleanly");
     return 0;
   } catch (const core::ConfigError& e) {

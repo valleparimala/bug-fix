@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <list>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,6 +65,8 @@ class VehicleRegistry {
 
  private:
   VehicleState* resolve(const Observation& obs, bool& stitched);
+  [[nodiscard]] std::optional<double> stitch_score(const Observation& obs,
+                                                   const VehicleState& s) const;
 
   const core::AppConfig& cfg_;
   IdSuffixGenerator next_suffix_;

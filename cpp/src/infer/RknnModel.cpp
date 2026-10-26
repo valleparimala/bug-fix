@@ -6,6 +6,7 @@
 
 #include <rknn_api.h>
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -60,20 +61,19 @@ class RknnModel final : public IInferenceModel {
     if (!in) {
       throw InferenceError("model file not found: " + path);
     }
-    const std::vector<char> blob((std::istreambuf_iterator<char>(in)),
-                                 std::istreambuf_iterator<char>());
+    std::vector<char> blob((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     if (blob.empty()) {
       throw InferenceError("model file is empty: " + path);
     }
 
     // The runtime copies the model during init, so `blob` may go out of scope afterwards.
-    check(rknn_init(&ctx_, const_cast<char*>(blob.data()), static_cast<uint32_t>(blob.size()), 0,
-                    nullptr),
-          "init", path_);
+    check(rknn_init(&ctx_, blob.data(), static_cast<uint32_t>(blob.size()), 0, nullptr), "init",
+          path_);
     try {
       rknn_input_output_num io{};
       check(rknn_query(ctx_, RKNN_QUERY_IN_OUT_NUM, &io, sizeof io), "query(in/out)", path_);
       inputs_ = query_attrs(RKNN_QUERY_INPUT_ATTR, io.n_input);
+      input_staging_.resize(inputs_.size());
       outputs_ = query_attrs(RKNN_QUERY_OUTPUT_ATTR, io.n_output);
     } catch (...) {
       rknn_destroy(ctx_);
@@ -105,7 +105,9 @@ class RknnModel final : public IInferenceModel {
       rknn_input& slot = in[idx];
       std::memset(&slot, 0, sizeof slot);
       slot.index = static_cast<uint32_t>(idx);
-      slot.buf = const_cast<float*>(t.tensor.data.data());  // read-only for the runtime
+      // The runtime API takes a non-const pointer (it only reads): stage a copy instead of casting.
+      input_staging_[idx] = t.tensor.data;
+      slot.buf = input_staging_[idx].data();
       slot.size = static_cast<uint32_t>(t.tensor.data.size() * sizeof(float));
       slot.pass_through = 0;
       slot.type = RKNN_TENSOR_FLOAT32;
@@ -134,11 +136,10 @@ class RknnModel final : public IInferenceModel {
     result.reserve(out.size());
     for (std::size_t i = 0; i < out.size(); ++i) {
       Tensor t;
-      for (uint32_t d = 0; d < outputs_[i].n_dims; ++d) {
-        t.shape.push_back(outputs_[i].dims[d]);
-      }
-      const auto* values = static_cast<const float*>(out[i].buf);
-      t.data.assign(values, values + out[i].size / sizeof(float));
+      std::copy_n(outputs_[i].dims, std::min<uint32_t>(outputs_[i].n_dims, RKNN_MAX_DIMS),
+                  std::back_inserter(t.shape));
+      t.data.resize(out[i].size / sizeof(float));
+      std::memcpy(t.data.data(), out[i].buf, t.data.size() * sizeof(float));
       result.push_back(std::move(t));
     }
     rknn_outputs_release(ctx_, static_cast<uint32_t>(out.size()),
@@ -174,6 +175,7 @@ class RknnModel final : public IInferenceModel {
   rknn_context ctx_{0};
   std::vector<rknn_tensor_attr> inputs_;
   std::vector<rknn_tensor_attr> outputs_;
+  std::vector<std::vector<float>> input_staging_;  // per input, reused between runs
 };
 
 }  // namespace

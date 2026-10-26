@@ -5,8 +5,9 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
-#include <cstdio>
+#include <cstddef>
 #include <ctime>
+#include <iostream>
 #include <mutex>
 #include <nlohmann/json.hpp>
 
@@ -40,10 +41,15 @@ std::string utc_timestamp() {
   std::tm tm{};
   gmtime_r(&t, &tm);
   std::array<char, 32> buf{};
-  std::strftime(buf.data(), buf.size(), "%Y-%m-%dT%H:%M:%S", &tm);
-  std::array<char, 48> out{};
-  std::snprintf(out.data(), out.size(), "%s.%03dZ", buf.data(), static_cast<int>(ms));
-  return {out.data()};
+  const std::size_t len = std::strftime(buf.data(), buf.size(), "%Y-%m-%dT%H:%M:%S", &tm);
+  std::string out(buf.data(), len);
+  const auto millis = static_cast<int>(ms);  // 0..999, written as exactly three digits
+  out += '.';
+  out += static_cast<char>('0' + millis / 100);
+  out += static_cast<char>('0' + (millis / 10) % 10);
+  out += static_cast<char>('0' + millis % 10);
+  out += 'Z';
+  return out;
 }
 
 }  // namespace
@@ -105,8 +111,8 @@ void log(LogLevel level, std::string_view message, const LogFields& fields) {
     g_sink(line);
     return;
   }
-  std::fprintf(stderr, "%s\n", line.c_str());
-  std::fflush(stderr);
+  std::cerr << line << '\n';
+  std::cerr.flush();
 }
 
 std::string redact_url(std::string_view url) {

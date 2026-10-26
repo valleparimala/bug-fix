@@ -8,8 +8,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <csignal>
-#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <memory>
@@ -18,6 +16,7 @@
 
 #include "core/Config.hpp"
 #include "core/Log.hpp"
+#include "core/Shutdown.hpp"
 #include "core/Uuid.hpp"
 #include "infer/InferenceModel.hpp"
 #include "infer/ModelSet.hpp"
@@ -27,19 +26,6 @@
 
 namespace {
 
-std::atomic<bool> g_stop{false};
-static_assert(std::atomic<bool>::is_always_lock_free, "stop flag is set from a signal handler");
-
-extern "C" void on_signal(int /*signum*/) { g_stop.store(true); }
-
-void install_signal_handlers() {
-  struct sigaction sa {};
-  sa.sa_handler = on_signal;
-  sigemptyset(&sa.sa_mask);
-  sigaction(SIGINT, &sa, nullptr);
-  sigaction(SIGTERM, &sa, nullptr);
-}
-
 double unix_seconds() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
@@ -47,42 +33,43 @@ double unix_seconds() {
 }  // namespace
 
 int main() {
-  using namespace sentinel;
+  namespace core = sentinel::core;
+  namespace infer = sentinel::infer;
   try {
-    core::init_logging(core::AppConfig::process_env());
+    const core::EnvLookup env = core::AppConfig::process_env();
+    core::init_logging(env);
     core::log_info("starting", {{"service", "sentinel_worker"},
                                 {"openvino", infer::backend_available("openvino") ? "yes" : "no"},
                                 {"rknn", infer::backend_available("rknn") ? "yes" : "no"}});
-    const core::AppConfig config = core::AppConfig::from_env(core::AppConfig::process_env());
+    const core::AppConfig config = core::AppConfig::from_env(env);
     core::log_info("effective configuration:\n" + config.describe());
 
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): read once before any thread exists.
-    const char* models_env = std::getenv("SENTINEL_MODELS_DIR");
-    const std::string models = models_env != nullptr ? models_env : "/app/models";
+    const std::string models = env("SENTINEL_MODELS_DIR").value_or("/app/models");
 
     core::log_info("loading models from " + models);
     infer::ModelSet models_loaded = infer::load_models(config, models);
     core::UuidGenerator vehicle_ids;
-    pipeline::AlprPipeline pipeline(
+    sentinel::pipeline::AlprPipeline pipeline(
         config, std::move(models_loaded.vehicles), std::move(models_loaded.plates),
         std::move(models_loaded.ocr), [&vehicle_ids] { return vehicle_ids.next().substr(0, 8); },
         unix_seconds);
 
     core::UuidGenerator event_ids;
-    worker::Worker worker(
+    sentinel::worker::Worker worker(
         [&pipeline](const std::string& camera, const cv::Mat& frame) {
           return pipeline.process(camera, frame);
         },
         "events.detection", [&event_ids] { return event_ids.next(); }, unix_seconds);
     worker.set_frame_budget(config, pipeline.stats());
 
-    worker::AmqpConfig amqp;
+    sentinel::worker::AmqpConfig amqp;
     amqp.url = config.rabbitmq_url;
     amqp.exchange = config.rabbitmq_exchange;
     amqp.queue = config.rabbitmq_frames_queue;
 
-    install_signal_handlers();
-    worker.run([&amqp] { return worker::connect_amqp(amqp); }, g_stop);
+    core::install_shutdown_handlers();
+    worker.run([&amqp] { return sentinel::worker::connect_amqp(amqp); },
+               core::shutdown_requested());
 
     const auto& s = worker.stats();
     core::log_info("messages=" + std::to_string(s.messages) + " events=" +

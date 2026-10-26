@@ -11,8 +11,6 @@
 
 namespace sentinel::edge {
 
-using namespace std::chrono_literals;
-
 // Supervisor + inference loop. Reading cameras is CameraReader's job, building events
 // EventPublisher's.
 struct EdgeService::Impl {
@@ -28,7 +26,7 @@ struct EdgeService::Impl {
   // --- inference thread ----------------------------------------------------------------------
   void infer_loop() {
     while (true) {
-      std::optional<QueuedFrame> item = queue.pop(200ms);
+      std::optional<QueuedFrame> item = queue.pop(std::chrono::milliseconds(200));
       if (!item) {
         if (inference_stop.load()) {
           return;
@@ -130,7 +128,7 @@ struct EdgeService::Impl {
         log_stats();
         next_stats = now + options.stats_interval;
       }
-      std::this_thread::sleep_for(50ms);
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
 
     readers.clear();  // each reader's destructor stops and joins its thread

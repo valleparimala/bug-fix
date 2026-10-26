@@ -14,6 +14,7 @@
 #include "edge/CameraDirectory.hpp"
 #include "edge/EdgeOptions.hpp"
 #include "ingest/FrameSource.hpp"
+#include "ingest/MotionGate.hpp"
 
 namespace sentinel::edge {
 
@@ -46,6 +47,8 @@ class CameraReader {
 
  private:
   void run();
+  void stream_once(const ingest::SourceOptions& source_options);
+  void forward(ingest::Frame frame, ingest::MotionGate& gate);
   void set_current(ingest::IFrameSource* source);
   void interruptible_sleep(std::chrono::milliseconds total) const;
 

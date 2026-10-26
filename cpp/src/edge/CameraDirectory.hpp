@@ -44,7 +44,7 @@ class ICameraDirectory {
 // With `ai_substream`, each camera url is rewritten to its low-resolution stream (see
 // ai_stream_url) unless the entry carries an explicit `ai_rtsp_url`.
 // Throws DirectoryError on malformed JSON.
-[[nodiscard]] std::vector<CameraConfig> parse_cameras_json(const std::string& json,
+[[nodiscard]] std::vector<CameraConfig> parse_cameras_json(const std::string& text,
                                                            bool ai_substream = false);
 
 [[nodiscard]] std::unique_ptr<ICameraDirectory> make_static_directory(

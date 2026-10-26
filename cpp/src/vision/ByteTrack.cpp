@@ -237,7 +237,7 @@ struct ByteTrack::Impl {
   TrackList lost;
   TrackList removed;
 
-  std::vector<TrackPtr> update_tracks(const std::vector<Detection>& dets);
+  std::vector<TrackPtr> update_tracks(const std::vector<Detection>& all);
 };
 
 ByteTrack::ByteTrack(ByteTrackParams params, std::shared_ptr<TrackIdSource> ids)

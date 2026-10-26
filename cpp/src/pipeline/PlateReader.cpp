@@ -113,7 +113,7 @@ bool PlateReader::passes_ocr_gates(const cv::Mat& plate_crop, double& sharpness)
 }
 
 void PlateReader::submit(alpr::VehicleState& state, const core::LogFields& who,
-                         const std::optional<std::string>& plate, double weight) {
+                         const std::optional<std::string>& plate, double weight) const {
   const bool was_locked = state.plates.locked().has_value();
   const bool was_reverifying = state.plates.needs_reverify();
   const std::string before = state.plates.locked().value_or("");
@@ -140,20 +140,20 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
                                {"vehicle", state.stable_id},
                                {"track", std::to_string(state.track_id)}};
   try {
-    infer::OcrResult read;
+    infer::OcrResult text_read;
     {
       const auto timer = stats_->timer("ocr");
-      read = recognizer_->recognize(plate_crop);
+      text_read = recognizer_->recognize(plate_crop);
     }
-    const std::string clean = alpr::clean_plate_text(read.text);
+    const std::string clean = alpr::clean_plate_text(text_read.text);
     if (static_cast<int>(clean.size()) >= config_.min_ocr_text_len &&
-        read.conf >= config_.ocr_min_conf) {
+        text_read.conf >= config_.ocr_min_conf) {
       const std::optional<alpr::PlateRead> resolved = rules_.resolve(clean);
       if (!resolved) {
         if (core::log_enabled(core::LogLevel::kDebug)) {
           core::LogFields f = who;
           f.emplace_back("text", clean);
-          f.emplace_back("conf", std::to_string(read.conf));
+          f.emplace_back("conf", std::to_string(text_read.conf));
           core::log_debug("OCR read rejected (not a plate)", f);
         }
         submit(state, who, std::nullopt, 0.0);
@@ -163,13 +163,13 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
         core::LogFields f = who;
         f.emplace_back("text", clean);
         f.emplace_back("plate", resolved->plate);
-        f.emplace_back("conf", std::to_string(read.conf));
+        f.emplace_back("conf", std::to_string(text_read.conf));
         f.emplace_back("edits", std::to_string(resolved->edits));
         f.emplace_back("sharpness", std::to_string(sharpness));
         core::log_debug("OCR read", f);
       }
       submit(state, who, resolved->plate,
-             read.conf * std::pow(config_.plate_edit_penalty, resolved->edits));
+             text_read.conf * std::pow(config_.plate_edit_penalty, resolved->edits));
       return;
     }
   } catch (const infer::InferenceError& e) {

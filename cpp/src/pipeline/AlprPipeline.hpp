@@ -24,6 +24,7 @@
 #include "pipeline/PipelineStats.hpp"
 #include "pipeline/PlateReader.hpp"
 #include "pipeline/VehicleTracker.hpp"
+#include "vision/Geometry.hpp"
 
 namespace sentinel::pipeline {
 
@@ -59,6 +60,13 @@ class AlprPipeline final : public IFrameAnalyzer {
 
  private:
   [[nodiscard]] FrameResult process_frame(const std::string& camera_id, const cv::Mat& frame);
+  [[nodiscard]] alpr::VehicleState& update_vehicle(const cv::Mat& frame,
+                                                   const std::string& camera_id,
+                                                   const TrackedVehicle& tracked,
+                                                   const std::vector<int>& live_track_ids,
+                                                   double now, const alpr::IntBox& box,
+                                                   const vision::PctBox& pct);
+  void decide_publish(FrameResult& result, double now);
 
   core::AppConfig config_;
   std::unique_ptr<infer::IObjectDetector> vehicle_detector_;

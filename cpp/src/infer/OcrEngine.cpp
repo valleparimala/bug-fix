@@ -34,13 +34,13 @@ Tensor preprocess_ocr(const cv::Mat& bgr, int fixed_width) {
   t.shape = {1, 3, h, w};
   t.data.assign(3 * h * w, 0.0F);  // zero padding on the right
   for (int c = 0; c < 3; ++c) {
-    float* plane = t.data.data() + static_cast<std::size_t>(c) * h * w;
+    const std::size_t plane = static_cast<std::size_t>(c) * h * w;  // offset of this channel
     for (int y = 0; y < kImgH; ++y) {
-      const cv::Vec3b* row = resized.ptr<cv::Vec3b>(y);
       for (int x = 0; x < resized_w; ++x) {
-        const float v =
-            static_cast<float>(row[x][c]) / 255.0F;  // BGR order is kept, as PaddleOCR does
-        plane[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)] = (v - 0.5F) / 0.5F;
+        const float v = static_cast<float>(resized.at<cv::Vec3b>(y, x)[c]) /
+                        255.0F;  // BGR order is kept, as PaddleOCR does
+        t.data[plane + static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)] =
+            (v - 0.5F) / 0.5F;
       }
     }
   }
@@ -59,10 +59,10 @@ OcrResult ctc_decode(const Tensor& probs, const std::vector<std::string>& charse
   double sum = 0.0;
   int kept = 0;
   for (std::size_t t = 0; t < steps; ++t) {
-    const float* p = probs.data.data() + t * classes;
+    const std::size_t row = t * classes;  // this time step in the [1, T, C] probabilities
     std::size_t best = 0;
     for (std::size_t c = 1; c < classes; ++c) {
-      if (p[c] > p[best]) {
+      if (probs.data[row + c] > probs.data[row + best]) {
         best = c;
       }
     }
@@ -74,7 +74,7 @@ OcrResult ctc_decode(const Tensor& probs, const std::vector<std::string>& charse
     if (best < charset.size()) {
       out.text += charset[best];
     }
-    sum += static_cast<double>(p[best]);
+    sum += static_cast<double>(probs.data[row + best]);
     ++kept;
   }
   out.conf = kept > 0 ? sum / kept : 0.0;

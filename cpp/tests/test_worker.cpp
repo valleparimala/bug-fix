@@ -194,7 +194,7 @@ TEST(Worker, StopFlagEndsTheLoopWhileWaitingToReconnect) {
 
 TEST(Base64, Rfc4648Vectors) {
   const auto enc = [](const std::string& s) {
-    return core::base64_encode(reinterpret_cast<const unsigned char*>(s.data()), s.size());
+    return core::base64_encode(std::vector<unsigned char>(s.begin(), s.end()));
   };
   EXPECT_EQ(enc(""), "");
   EXPECT_EQ(enc("f"), "Zg==");

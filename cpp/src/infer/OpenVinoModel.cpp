@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <openvino/openvino.hpp>
@@ -48,8 +49,8 @@ class OpenVinoModel final : public IInferenceModel {
         const ov::Shape shape = o.get_shape();
         out.shape.assign(shape.begin(), shape.end());
         if (o.get_element_type() == ov::element::f32) {
-          const float* p = o.data<float>();
-          out.data.assign(p, p + o.get_size());
+          out.data.resize(o.get_size());
+          std::copy_n(o.data<float>(), o.get_size(), out.data.begin());
         } else {
           out.data.clear();  // non-float outputs (e.g. int counts) are not needed by the engines
         }

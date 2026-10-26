@@ -101,7 +101,7 @@ void PlateVoter::begin_reverify(double now) {
 
 PlateVoter PlateVoter::detach_stitched() {
   PlateVoter fresh;
-  fresh.candidates_ = std::move(stitch_candidates_);
+  fresh.candidates_.swap(stitch_candidates_);  // the stitched track's reads move to the new vehicle
   needs_reverify_ = false;
   split_pending_ = false;
   stitch_candidates_.clear();

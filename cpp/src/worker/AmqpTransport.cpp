@@ -123,9 +123,13 @@ class AmqpTransport final : public ITransport {
     props.content_type = amqp_cstring_bytes("application/json");
     props.delivery_mode = AMQP_DELIVERY_PERSISTENT;
 
+    // rabbitmq-c takes a non-const pointer but only reads: hand it a private copy rather than
+    // casting the caller's const string (one copy of the event per publish, small next to the
+    // network send).
+    std::string payload_copy = body;
     amqp_bytes_t payload;
-    payload.len = body.size();
-    payload.bytes = const_cast<char*>(body.data());  // rabbitmq-c takes non-const but only reads
+    payload.len = payload_copy.size();
+    payload.bytes = payload_copy.data();
     expect_status(amqp_basic_publish(conn_, kChannel, bytes_of(config_.exchange),
                                      bytes_of(routing_key), 0, 0, &props, payload),
                   "basic.publish");
@@ -154,6 +158,8 @@ class AmqpTransport final : public ITransport {
     expect_status(amqp_socket_open_noblock(socket, info.host, info.port, &tv), "connect");
 
     const std::string vhost = effective_vhost(info.vhost);
+    // amqp_login is a variadic C API (SASL arguments).
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
     expect_ok(amqp_login(conn_, vhost.c_str(), 0, 131072, config_.heartbeat_seconds,
                          AMQP_SASL_METHOD_PLAIN, info.user, info.password),
               "login");
@@ -194,6 +200,8 @@ class AmqpTransport final : public ITransport {
       if (frame.frame_type != AMQP_FRAME_METHOD || frame.channel != kChannel) {
         continue;
       }
+      // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access): amqp_frame_t is a C tagged union; the
+      // frame type was checked just above, so the `method` member is the active one.
       if (frame.payload.method.id == AMQP_BASIC_ACK_METHOD) {
         return;
       }
@@ -201,6 +209,7 @@ class AmqpTransport final : public ITransport {
         throw TransportError("broker rejected the event (nack)");
       }
       check_for_close(frame);
+      // NOLINTEND(cppcoreguidelines-pro-type-union-access)
     }
   }
 
@@ -208,10 +217,13 @@ class AmqpTransport final : public ITransport {
     if (frame.frame_type != AMQP_FRAME_METHOD) {
       return;
     }
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access): C tagged union, frame type checked
+    // above
     if (frame.payload.method.id == AMQP_CHANNEL_CLOSE_METHOD ||
         frame.payload.method.id == AMQP_CONNECTION_CLOSE_METHOD) {
       throw TransportError("broker closed the channel or connection");
     }
+    // NOLINTEND(cppcoreguidelines-pro-type-union-access)
   }
 
   void shutdown() noexcept {

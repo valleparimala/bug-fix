@@ -7,6 +7,9 @@
 namespace sentinel::vision {
 namespace {
 
+// NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index): every subscript in this file is a
+// loop counter bounded by the extent of the fixed-size std::array it indexes (8x8 and 4x4 filter
+// matrices); the results are pinned by the ByteTrack parity tests and the ASan/UBSan runs.
 constexpr std::size_t kN = 8;  // state size
 constexpr std::size_t kM = 4;  // measurement size
 
@@ -17,7 +20,7 @@ double& at(Cov& c, std::size_t r, std::size_t col) { return c[r * kN + col]; }
 
 }  // namespace
 
-KalmanState KalmanFilter::initiate(const std::array<double, 4>& m) const {
+KalmanState KalmanFilter::initiate(const std::array<double, 4>& m) {
   KalmanState s;
   for (std::size_t i = 0; i < kM; ++i) {
     s.mean[i] = m[i];
@@ -33,7 +36,7 @@ KalmanState KalmanFilter::initiate(const std::array<double, 4>& m) const {
   return s;
 }
 
-void KalmanFilter::predict(KalmanState& s) const {
+void KalmanFilter::predict(KalmanState& s) {
   const double h = s.mean[3];
   const std::array<double, kN> sd = {
       kStdWeightPosition * h, kStdWeightPosition * h, 1e-2, kStdWeightPosition * h,
@@ -59,7 +62,7 @@ void KalmanFilter::predict(KalmanState& s) const {
   }
 }
 
-void KalmanFilter::update(KalmanState& s, const std::array<double, 4>& measurement) const {
+void KalmanFilter::update(KalmanState& s, const std::array<double, 4>& measurement) {
   // Projected covariance S = H P H^T + R (4x4).
   const double h = s.mean[3];
   const std::array<double, kM> r_std = {kStdWeightPosition * h, kStdWeightPosition * h, 1e-1,
@@ -151,3 +154,5 @@ void KalmanFilter::update(KalmanState& s, const std::array<double, 4>& measureme
 }
 
 }  // namespace sentinel::vision
+
+// NOLINTEND(cppcoreguidelines-pro-bounds-constant-array-index)

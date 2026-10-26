@@ -16,7 +16,7 @@ constexpr std::array<std::int8_t, 256> make_table() {
     v = -1;
   }
   for (std::size_t i = 0; i < kAlphabet.size(); ++i) {
-    t[static_cast<unsigned char>(kAlphabet[i])] = static_cast<std::int8_t>(i);
+    t.at(static_cast<unsigned char>(kAlphabet[i])) = static_cast<std::int8_t>(i);
   }
   return t;
 }
@@ -43,7 +43,7 @@ std::optional<std::vector<unsigned char>> base64_decode(std::string_view text) {
     if (padding > 0) {
       return std::nullopt;  // data after padding
     }
-    const std::int8_t v = kTable[c];
+    const std::int8_t v = kTable.at(c);
     if (v < 0) {
       return std::nullopt;
     }
@@ -64,7 +64,8 @@ std::optional<std::vector<unsigned char>> base64_decode(std::string_view text) {
   return out;
 }
 
-std::string base64_encode(const unsigned char* data, std::size_t size) {
+std::string base64_encode(const std::vector<unsigned char>& data) {
+  const std::size_t size = data.size();
   std::string out;
   out.reserve((size + 2) / 3 * 4);
   std::size_t i = 0;
@@ -90,10 +91,6 @@ std::string base64_encode(const unsigned char* data, std::size_t size) {
     out.push_back('=');
   }
   return out;
-}
-
-std::string base64_encode(const std::vector<unsigned char>& data) {
-  return base64_encode(data.data(), data.size());
 }
 
 }  // namespace sentinel::core

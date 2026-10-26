@@ -23,12 +23,11 @@ DetectorInputs preprocess_detector(const cv::Mat& bgr, int target_size) {
   in.image.shape = {1, 3, t, t};
   in.image.data.resize(3 * t * t);
   for (int c = 0; c < 3; ++c) {
-    float* plane = in.image.data.data() + static_cast<std::size_t>(c) * t * t;
+    const std::size_t plane = static_cast<std::size_t>(c) * t * t;  // offset of this channel
     for (int y = 0; y < target_size; ++y) {
-      const cv::Vec3b* row = resized.ptr<cv::Vec3b>(y);
       for (int x = 0; x < target_size; ++x) {
-        plane[static_cast<std::size_t>(y) * t + static_cast<std::size_t>(x)] =
-            static_cast<float>(row[x][c]) / 255.0F;
+        in.image.data[plane + static_cast<std::size_t>(y) * t + static_cast<std::size_t>(x)] =
+            static_cast<float>(resized.at<cv::Vec3b>(y, x)[c]) / 255.0F;
       }
     }
   }

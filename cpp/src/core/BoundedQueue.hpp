@@ -27,7 +27,7 @@ class BoundedQueue {
 
   // Returns true when an older item had to be dropped. Pushing to a closed queue discards the item.
   bool push(T item) {
-    bool dropped = false;
+    bool evicted = false;
     {
       const std::lock_guard<std::mutex> lock(mutex_);
       if (closed_) {
@@ -36,12 +36,12 @@ class BoundedQueue {
       if (items_.size() >= capacity_) {
         items_.pop_front();
         ++dropped_;
-        dropped = true;
+        evicted = true;
       }
       items_.push_back(std::move(item));
     }
     not_empty_.notify_one();
-    return dropped;
+    return evicted;
   }
 
   // Waits up to `timeout` for an item; nullopt on timeout, or once the queue is closed and drained.
