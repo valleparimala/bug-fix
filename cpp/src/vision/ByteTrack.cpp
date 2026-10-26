@@ -86,8 +86,12 @@ struct STrack {
     has_state = true;
     tracklet_len = 0;
     state = TrackState::kTracked;
-    if (frame == 1) is_activated = true;
-    if (min_consecutive == 1) external_id = ids.next_external();
+    if (frame == 1) {
+      is_activated = true;
+    }
+    if (min_consecutive == 1) {
+      external_id = ids.next_external();
+    }
     frame_id = frame;
     start_frame = frame;
   }
@@ -107,7 +111,9 @@ struct STrack {
     state = TrackState::kTracked;
     if (tracklet_len == min_consecutive) {
       is_activated = true;
-      if (external_id == -1) external_id = ids.next_external();
+      if (external_id == -1) {
+        external_id = ids.next_external();
+      }
     }
     score = fresh.score;
   }
@@ -121,13 +127,17 @@ Matrix iou_distance(const TrackList& a, const TrackList& b) {
   Matrix cost(a.size(), b.size(), 1.0);
   for (std::size_t i = 0; i < a.size(); ++i) {
     const Box ba = a[i]->tlbr();
-    for (std::size_t j = 0; j < b.size(); ++j) cost.at(i, j) = 1 - box_iou_np(ba, b[j]->tlbr());
+    for (std::size_t j = 0; j < b.size(); ++j) {
+      cost.at(i, j) = 1 - box_iou_np(ba, b[j]->tlbr());
+    }
   }
   return cost;
 }
 
 void fuse_score(Matrix& cost, const TrackList& detections) {
-  if (cost.empty()) return;
+  if (cost.empty()) {
+    return;
+  }
   for (std::size_t i = 0; i < cost.rows(); ++i) {
     for (std::size_t j = 0; j < cost.cols(); ++j) {
       const double sim = 1 - cost.at(i, j);
@@ -141,7 +151,9 @@ TrackList joint_tracks(const TrackList& a, const TrackList& b) {
   TrackList out;
   for (const TrackList* list : {&a, &b}) {
     for (const TrackPtr& t : *list) {
-      if (seen.insert(t->internal_id).second) out.push_back(t);
+      if (seen.insert(t->internal_id).second) {
+        out.push_back(t);
+      }
     }
   }
   return out;
@@ -152,14 +164,20 @@ TrackList sub_tracks(const TrackList& a, const TrackList& b) {
   std::vector<int> order;
   std::map<int, TrackPtr> by_id;
   for (const TrackPtr& t : a) {
-    if (by_id.find(t->internal_id) == by_id.end()) order.push_back(t->internal_id);
+    if (by_id.find(t->internal_id) == by_id.end()) {
+      order.push_back(t->internal_id);
+    }
     by_id[t->internal_id] = t;
   }
-  for (const TrackPtr& t : b) by_id.erase(t->internal_id);
+  for (const TrackPtr& t : b) {
+    by_id.erase(t->internal_id);
+  }
   TrackList out;
   for (const int id : order) {
     const auto it = by_id.find(id);
-    if (it != by_id.end()) out.push_back(it->second);
+    if (it != by_id.end()) {
+      out.push_back(it->second);
+    }
   }
   return out;
 }
@@ -184,17 +202,23 @@ std::pair<TrackList, TrackList> remove_duplicate_tracks(const TrackList& a, cons
   TrackList ra;
   TrackList rb;
   for (std::size_t i = 0; i < a.size(); ++i) {
-    if (dup_a.count(i) == 0) ra.push_back(a[i]);
+    if (dup_a.count(i) == 0) {
+      ra.push_back(a[i]);
+    }
   }
   for (std::size_t j = 0; j < b.size(); ++j) {
-    if (dup_b.count(j) == 0) rb.push_back(b[j]);
+    if (dup_b.count(j) == 0) {
+      rb.push_back(b[j]);
+    }
   }
   return {ra, rb};
 }
 
 void multi_predict(const KalmanFilter& kalman, const TrackList& tracks) {
   for (const TrackPtr& t : tracks) {
-    if (t->state != TrackState::kTracked) t->kf.mean[7] = 0;
+    if (t->state != TrackState::kTracked) {
+      t->kf.mean[7] = 0;
+    }
     kalman.predict(t->kf);
   }
 }
@@ -283,7 +307,9 @@ TrackList ByteTrack::Impl::update_tracks(const std::vector<Detection>& all) {
   // Step 3: second association with low-score detections.
   TrackList r_tracked;
   for (const std::size_t i : first.unmatched_rows) {
-    if (pool[i]->state == TrackState::kTracked) r_tracked.push_back(pool[i]);
+    if (pool[i]->state == TrackState::kTracked) {
+      r_tracked.push_back(pool[i]);
+    }
   }
   const Matrix dists2 = iou_distance(r_tracked, detections_second);
   const AssignmentResult second = linear_assignment(dists2, 0.5);
@@ -308,7 +334,9 @@ TrackList ByteTrack::Impl::update_tracks(const std::vector<Detection>& all) {
 
   // Unconfirmed tracks (usually only one frame old) against the still-unmatched detections.
   TrackList remaining;
-  for (const std::size_t i : first.unmatched_cols) remaining.push_back(detections[i]);
+  for (const std::size_t i : first.unmatched_cols) {
+    remaining.push_back(detections[i]);
+  }
   Matrix dists3 = iou_distance(unconfirmed, remaining);
   fuse_score(dists3, remaining);
   const AssignmentResult third = linear_assignment(dists3, 0.7);
@@ -324,7 +352,9 @@ TrackList ByteTrack::Impl::update_tracks(const std::vector<Detection>& all) {
   // Step 4: start new tracks from confident leftover detections.
   for (const std::size_t inew : third.unmatched_cols) {
     const TrackPtr& track = remaining[inew];
-    if (track->score < det_thresh) continue;
+    if (track->score < det_thresh) {
+      continue;
+    }
     track->activate(kalman, frame_id, *ids);
     activated.push_back(track);
   }
@@ -338,7 +368,9 @@ TrackList ByteTrack::Impl::update_tracks(const std::vector<Detection>& all) {
   }
   TrackList still_tracked;
   for (const TrackPtr& t : tracked) {
-    if (t->state == TrackState::kTracked) still_tracked.push_back(t);
+    if (t->state == TrackState::kTracked) {
+      still_tracked.push_back(t);
+    }
   }
   tracked = joint_tracks(still_tracked, activated);
   tracked = joint_tracks(tracked, refind);
@@ -350,7 +382,9 @@ TrackList ByteTrack::Impl::update_tracks(const std::vector<Detection>& all) {
 
   TrackList output;
   for (const TrackPtr& t : tracked) {
-    if (t->is_activated) output.push_back(t);
+    if (t->is_activated) {
+      output.push_back(t);
+    }
   }
   return output;
 }
@@ -358,7 +392,9 @@ TrackList ByteTrack::Impl::update_tracks(const std::vector<Detection>& all) {
 std::vector<TrackedDetection> ByteTrack::update(const std::vector<Detection>& detections) {
   const TrackList tracks = impl_->update_tracks(detections);
   std::vector<TrackedDetection> out;
-  if (tracks.empty()) return out;
+  if (tracks.empty()) {
+    return out;
+  }
 
   Matrix cost(detections.size(), tracks.size(), 1.0);
   for (std::size_t i = 0; i < detections.size(); ++i) {
@@ -368,9 +404,13 @@ std::vector<TrackedDetection> ByteTrack::update(const std::vector<Detection>& de
   }
   const AssignmentResult m = linear_assignment(cost, 0.5);
   std::vector<int> tracker_id(detections.size(), -1);
-  for (const auto& [i_det, i_track] : m.matches) tracker_id[i_det] = tracks[i_track]->external_id;
+  for (const auto& [i_det, i_track] : m.matches) {
+    tracker_id[i_det] = tracks[i_track]->external_id;
+  }
   for (std::size_t i = 0; i < detections.size(); ++i) {
-    if (tracker_id[i] != -1) out.push_back({i, tracker_id[i]});
+    if (tracker_id[i] != -1) {
+      out.push_back({i, tracker_id[i]});
+    }
   }
   return out;
 }

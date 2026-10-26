@@ -30,7 +30,9 @@ class BoundedQueue {
     bool dropped = false;
     {
       const std::lock_guard<std::mutex> lock(mutex_);
-      if (closed_) return false;
+      if (closed_) {
+        return false;
+      }
       if (items_.size() >= capacity_) {
         items_.pop_front();
         ++dropped_;
@@ -46,7 +48,9 @@ class BoundedQueue {
   std::optional<T> pop(std::chrono::milliseconds timeout) {
     std::unique_lock<std::mutex> lock(mutex_);
     not_empty_.wait_for(lock, timeout, [this] { return !items_.empty() || closed_; });
-    if (items_.empty()) return std::nullopt;
+    if (items_.empty()) {
+      return std::nullopt;
+    }
     T item = std::move(items_.front());
     items_.pop_front();
     return item;

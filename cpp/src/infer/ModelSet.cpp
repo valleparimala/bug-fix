@@ -25,7 +25,9 @@ ModelSet load_models(const core::AppConfig& config, const std::string& models_di
     return o;
   };
   BackendOptions ocr_options = common;
-  if (config.ocr_cpu_threads > 0) ocr_options.threads = config.ocr_cpu_threads;
+  if (config.ocr_cpu_threads > 0) {
+    ocr_options.threads = config.ocr_cpu_threads;
+  }
 
   const auto path = [&](const std::string& stem) {
     return backends.resolve_model_file(models_dir, stem, config.inference_backend);

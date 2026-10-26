@@ -17,7 +17,9 @@ bool is_blank(const std::string& s) {
 }
 
 void require(bool ok, const std::string& message) {
-  if (!ok) throw ConfigError(message);
+  if (!ok) {
+    throw ConfigError(message);
+  }
 }
 
 void validate(const AppConfig& c) {
@@ -63,7 +65,9 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   const EnvReader r(lookup);
 
   const auto url = lookup("RABBITMQ_URL");
-  if (!url || is_blank(*url)) throw ConfigError("RABBITMQ_URL is required");
+  if (!url || is_blank(*url)) {
+    throw ConfigError("RABBITMQ_URL is required");
+  }
   c.rabbitmq_url = *url;
 
   r.read("rabbitmq_exchange", c.rabbitmq_exchange);
@@ -137,7 +141,9 @@ EnvLookup AppConfig::process_env() {
     const std::string key(name);
     // NOLINTNEXTLINE(concurrency-mt-unsafe): read once at start-up, before threads exist.
     const char* value = std::getenv(key.c_str());
-    if (value == nullptr) return std::nullopt;
+    if (value == nullptr) {
+      return std::nullopt;
+    }
     return std::string(value);
   };
 }

@@ -31,9 +31,13 @@ void CameraReader::stop() {
   stop_.store(true);
   {
     const std::lock_guard<std::mutex> lock(source_mutex_);
-    if (current_ != nullptr) current_->interrupt();
+    if (current_ != nullptr) {
+      current_->interrupt();
+    }
   }
-  if (thread_.joinable()) thread_.join();
+  if (thread_.joinable()) {
+    thread_.join();
+  }
 }
 
 void CameraReader::set_current(ingest::IFrameSource* source) {
@@ -72,26 +76,34 @@ void CameraReader::run() {
       ingest::MotionGate gate(options_.motion);
       while (!stop_.load()) {
         std::optional<ingest::Frame> frame = source->next();
-        if (!frame) break;  // end of stream, or interrupted
+        if (!frame) {
+          break;  // end of stream, or interrupted
+        }
         ++counters_.frames_read;
         if (options_.motion_gate && !gate.update(frame->bgr, frame->pts_seconds).pass) {
           ++counters_.frames_gated;
           continue;
         }
         ++counters_.frames_queued;
-        if (queue_.push({config_.id, std::move(frame->bgr)})) ++counters_.frames_dropped;
+        if (queue_.push({config_.id, std::move(frame->bgr)})) {
+          ++counters_.frames_dropped;
+        }
       }
       if (!stop_.load()) {
         core::log_warn("stream ended, reconnecting", who);
         interruptible_sleep(options_.reconnect_delay);
       }
     } catch (const ingest::SourceError& e) {
-      if (stop_.load()) break;
+      if (stop_.load()) {
+        break;
+      }
       ++counters_.source_errors;
       core::log_error(std::string("camera source error, retrying: ") + e.what(), who);
       interruptible_sleep(options_.reconnect_delay);
     } catch (const std::exception& e) {
-      if (stop_.load()) break;
+      if (stop_.load()) {
+        break;
+      }
       ++counters_.source_errors;
       core::log_error(std::string("unexpected camera error: ") + e.what(), who);
       interruptible_sleep(options_.reconnect_delay);

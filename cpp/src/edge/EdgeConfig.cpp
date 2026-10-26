@@ -6,7 +6,9 @@ namespace sentinel::edge {
 namespace {
 
 void require(bool ok, const char* message) {
-  if (!ok) throw core::ConfigError(message);
+  if (!ok) {
+    throw core::ConfigError(message);
+  }
 }
 
 }  // namespace

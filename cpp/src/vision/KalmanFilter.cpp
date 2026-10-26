@@ -27,7 +27,9 @@ KalmanState KalmanFilter::initiate(const std::array<double, 4>& m) const {
   const std::array<double, kN> sd = {
       2 * kStdWeightPosition * h,  2 * kStdWeightPosition * h,  1e-2, 2 * kStdWeightPosition * h,
       10 * kStdWeightVelocity * h, 10 * kStdWeightVelocity * h, 1e-5, 10 * kStdWeightVelocity * h};
-  for (std::size_t i = 0; i < kN; ++i) at(s.covariance, i, i) = sd[i] * sd[i];
+  for (std::size_t i = 0; i < kN; ++i) {
+    at(s.covariance, i, i) = sd[i] * sd[i];
+  }
   return s;
 }
 
@@ -38,7 +40,9 @@ void KalmanFilter::predict(KalmanState& s) const {
       kStdWeightVelocity * h, kStdWeightVelocity * h, 1e-5, kStdWeightVelocity * h};
 
   // mean' = F mean with F = I + dt on (i, i + 4)
-  for (std::size_t i = 0; i < kM; ++i) s.mean[i] += s.mean[i + kM];
+  for (std::size_t i = 0; i < kM; ++i) {
+    s.mean[i] += s.mean[i + kM];
+  }
 
   // P' = F P F^T + Q, evaluated as T = F P, P' = T F^T + Q
   Cov t{};
@@ -62,7 +66,9 @@ void KalmanFilter::update(KalmanState& s, const std::array<double, 4>& measureme
                                         kStdWeightPosition * h};
   Proj S{};
   for (std::size_t i = 0; i < kM; ++i) {
-    for (std::size_t j = 0; j < kM; ++j) S[i * kM + j] = at(s.covariance, i, j);
+    for (std::size_t j = 0; j < kM; ++j) {
+      S[i * kM + j] = at(s.covariance, i, j);
+    }
     S[i * kM + i] += r_std[i] * r_std[i];
   }
 
@@ -71,10 +77,13 @@ void KalmanFilter::update(KalmanState& s, const std::array<double, 4>& measureme
   for (std::size_t i = 0; i < kM; ++i) {
     for (std::size_t j = 0; j <= i; ++j) {
       double sum = S[i * kM + j];
-      for (std::size_t k = 0; k < j; ++k) sum -= L[i * kM + k] * L[j * kM + k];
+      for (std::size_t k = 0; k < j; ++k) {
+        sum -= L[i * kM + k] * L[j * kM + k];
+      }
       if (i == j) {
-        if (sum <= 0.0)
+        if (sum <= 0.0) {
           throw std::runtime_error("Kalman: projected covariance not positive definite");
+        }
         L[i * kM + i] = std::sqrt(sum);
       } else {
         L[i * kM + j] = sum / L[j * kM + j];
@@ -88,24 +97,34 @@ void KalmanFilter::update(KalmanState& s, const std::array<double, 4>& measureme
     std::array<double, kM> y{};
     for (std::size_t i = 0; i < kM; ++i) {  // forward substitution, L y = b
       double sum = at(s.covariance, c, i);
-      for (std::size_t k = 0; k < i; ++k) sum -= L[i * kM + k] * y[k];
+      for (std::size_t k = 0; k < i; ++k) {
+        sum -= L[i * kM + k] * y[k];
+      }
       y[i] = sum / L[i * kM + i];
     }
     std::array<double, kM> x{};
     for (std::size_t ii = kM; ii-- > 0;) {  // back substitution, L^T x = y
       double sum = y[ii];
-      for (std::size_t k = ii + 1; k < kM; ++k) sum -= L[k * kM + ii] * x[k];
+      for (std::size_t k = ii + 1; k < kM; ++k) {
+        sum -= L[k * kM + ii] * x[k];
+      }
       x[ii] = sum / L[ii * kM + ii];
     }
-    for (std::size_t i = 0; i < kM; ++i) K[c * kM + i] = x[i];
+    for (std::size_t i = 0; i < kM; ++i) {
+      K[c * kM + i] = x[i];
+    }
   }
 
   // mean' = mean + K . innovation
   std::array<double, kM> innovation{};
-  for (std::size_t i = 0; i < kM; ++i) innovation[i] = measurement[i] - s.mean[i];
+  for (std::size_t i = 0; i < kM; ++i) {
+    innovation[i] = measurement[i] - s.mean[i];
+  }
   for (std::size_t i = 0; i < kN; ++i) {
     double add = 0.0;
-    for (std::size_t j = 0; j < kM; ++j) add += innovation[j] * K[i * kM + j];
+    for (std::size_t j = 0; j < kM; ++j) {
+      add += innovation[j] * K[i * kM + j];
+    }
     s.mean[i] += add;
   }
 
@@ -114,14 +133,18 @@ void KalmanFilter::update(KalmanState& s, const std::array<double, 4>& measureme
   for (std::size_t i = 0; i < kN; ++i) {
     for (std::size_t j = 0; j < kM; ++j) {
       double sum = 0.0;
-      for (std::size_t k = 0; k < kM; ++k) sum += K[i * kM + k] * S[k * kM + j];
+      for (std::size_t k = 0; k < kM; ++k) {
+        sum += K[i * kM + k] * S[k * kM + j];
+      }
       KS[i * kM + j] = sum;
     }
   }
   for (std::size_t i = 0; i < kN; ++i) {
     for (std::size_t j = 0; j < kN; ++j) {
       double sum = 0.0;
-      for (std::size_t k = 0; k < kM; ++k) sum += KS[i * kM + k] * K[j * kM + k];
+      for (std::size_t k = 0; k < kM; ++k) {
+        sum += KS[i * kM + k] * K[j * kM + k];
+      }
       at(s.covariance, i, j) -= sum;
     }
   }

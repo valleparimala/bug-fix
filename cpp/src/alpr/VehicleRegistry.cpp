@@ -60,7 +60,9 @@ std::string vote(const std::vector<std::string>& buffer) {
 }  // namespace
 
 bool compatible_class(std::string_view a, std::string_view b) {
-  if (is_unknown(a) || is_unknown(b)) return true;  // not enough information to veto
+  if (is_unknown(a) || is_unknown(b)) {
+    return true;  // not enough information to veto
+  }
   return size_group(a) == size_group(b);
 }
 
@@ -72,7 +74,9 @@ VehicleState* VehicleRegistry::resolve(const Observation& obs, bool& stitched) {
 
   // 1. Exact tracker id on the same camera: cheapest and most reliable.
   for (VehicleState& s : states_) {
-    if (s.camera_id == obs.camera_id && s.track_id == obs.track_id) return &s;
+    if (s.camera_id == obs.camera_id && s.track_id == obs.track_id) {
+      return &s;
+    }
   }
 
   // 2. Tracker id changed: stitch to a recent, overlapping, nearby vehicle of a compatible class.
@@ -85,9 +89,15 @@ VehicleState* VehicleRegistry::resolve(const Observation& obs, bool& stitched) {
   VehicleState* best = nullptr;
   double best_score = -1.0;
   for (VehicleState& s : states_) {
-    if (s.camera_id != obs.camera_id) continue;
-    if (obs.now - s.last_seen > cfg_.track_grace_sec) continue;
-    if (!compatible_class(obs.category, s.final_category)) continue;
+    if (s.camera_id != obs.camera_id) {
+      continue;
+    }
+    if (obs.now - s.last_seen > cfg_.track_grace_sec) {
+      continue;
+    }
+    if (!compatible_class(obs.category, s.final_category)) {
+      continue;
+    }
     // Never steal a state whose own track is still visible this frame.
     if (cfg_.stitch_exclude_live &&
         (s.last_seen >= obs.now ||
@@ -98,14 +108,18 @@ VehicleState* VehicleRegistry::resolve(const Observation& obs, bool& stitched) {
     }
 
     const double overlap = vision::iou(to_box(obs.bbox), to_box(s.bbox));
-    if (overlap < cfg_.stitch_min_iou) continue;
+    if (overlap < cfg_.stitch_min_iou) {
+      continue;
+    }
 
     const double s_cx = (static_cast<double>(s.bbox.x1) + static_cast<double>(s.bbox.x2)) / 2.0;
     const double s_cy = (static_cast<double>(s.bbox.y1) + static_cast<double>(s.bbox.y2)) / 2.0;
     const double dist =
         std::pow((b_cx - s_cx) * (b_cx - s_cx) + (b_cy - s_cy) * (b_cy - s_cy), 0.5);
     const double norm_dist = frame_diag > 0.0 ? dist / frame_diag : 1.0;
-    if (norm_dist > cfg_.stitch_max_center_dist) continue;
+    if (norm_dist > cfg_.stitch_max_center_dist) {
+      continue;
+    }
 
     const double score = overlap - norm_dist;  // reward overlap, penalise centre distance
     if (score > best_score) {
@@ -113,7 +127,9 @@ VehicleState* VehicleRegistry::resolve(const Observation& obs, bool& stitched) {
       best = &s;
     }
   }
-  if (best != nullptr && best_score < cfg_.stitch_min_score) best = nullptr;
+  if (best != nullptr && best_score < cfg_.stitch_min_score) {
+    best = nullptr;
+  }
   if (best != nullptr) {
     stitched = true;
     // A new track brings no reads, so a locked plate must be re-confirmed by this track's own
@@ -191,7 +207,9 @@ std::size_t VehicleRegistry::expire(double now) {
 
 VehicleState* VehicleRegistry::find(std::string_view stable_id) {
   for (VehicleState& s : states_) {
-    if (s.stable_id == stable_id) return &s;
+    if (s.stable_id == stable_id) {
+      return &s;
+    }
   }
   return nullptr;
 }

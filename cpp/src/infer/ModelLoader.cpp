@@ -22,7 +22,9 @@ bool has_suffix(const std::string& s, const std::string& suffix) {
 
 std::string join(const std::vector<std::string>& items) {
   std::string out;
-  for (const std::string& item : items) out += (out.empty() ? "" : ", ") + item;
+  for (const std::string& item : items) {
+    out += (out.empty() ? "" : ", ") + item;
+  }
   return out.empty() ? "none" : out;
 }
 
@@ -46,7 +48,9 @@ bool BackendRegistry::available(std::string_view name) const {
 std::vector<std::string> BackendRegistry::names() const {
   std::vector<std::string> out;
   out.reserve(backends_.size());
-  for (const BackendDescriptor& b : backends_) out.push_back(b.name);
+  for (const BackendDescriptor& b : backends_) {
+    out.push_back(b.name);
+  }
   return out;
 }
 
@@ -64,31 +68,45 @@ const BackendDescriptor& BackendRegistry::get(std::string_view name) const {
 std::string BackendRegistry::resolve_model_file(const std::string& dir, const std::string& stem,
                                                 std::string_view backend) const {
   const std::filesystem::path base = std::filesystem::path(dir) / stem;
-  if (backend != "auto") return base.string() + get(backend).model_extension;
+  if (backend != "auto") {
+    return base.string() + get(backend).model_extension;
+  }
 
-  if (backends_.empty()) throw InferenceError("no inference backend is compiled into this build");
+  if (backends_.empty()) {
+    throw InferenceError("no inference backend is compiled into this build");
+  }
   std::vector<const BackendDescriptor*> by_priority;
   by_priority.reserve(backends_.size());
-  for (const BackendDescriptor& b : backends_) by_priority.push_back(&b);
+  for (const BackendDescriptor& b : backends_) {
+    by_priority.push_back(&b);
+  }
   std::stable_sort(by_priority.begin(), by_priority.end(),
                    [](const BackendDescriptor* a, const BackendDescriptor* b) {
                      return a->priority > b->priority;
                    });
   for (const BackendDescriptor* b : by_priority) {
     const std::string candidate = base.string() + b->model_extension;
-    if (std::filesystem::exists(candidate)) return candidate;
+    if (std::filesystem::exists(candidate)) {
+      return candidate;
+    }
   }
   return base.string() + by_priority.back()->model_extension;
 }
 
 std::unique_ptr<IInferenceModel> BackendRegistry::load(const std::string& path,
                                                        const BackendOptions& options) const {
-  if (options.backend != "auto") return get(options.backend).load(path, options);
+  if (options.backend != "auto") {
+    return get(options.backend).load(path, options);
+  }
 
-  if (backends_.empty()) throw InferenceError("no inference backend is compiled into this build");
+  if (backends_.empty()) {
+    throw InferenceError("no inference backend is compiled into this build");
+  }
   const BackendDescriptor* chosen = nullptr;
   for (const BackendDescriptor& b : backends_) {
-    if (has_suffix(path, b.model_extension)) chosen = &b;
+    if (has_suffix(path, b.model_extension)) {
+      chosen = &b;
+    }
   }
   if (chosen == nullptr) {  // unknown extension: the lowest-priority (default) backend
     chosen = &*std::min_element(backends_.begin(), backends_.end(),

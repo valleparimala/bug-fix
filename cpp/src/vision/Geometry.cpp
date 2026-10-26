@@ -13,7 +13,9 @@ double iou(const Box& a, const Box& b) noexcept {
   const double iw = std::max(0.0, ix2 - ix1);
   const double ih = std::max(0.0, iy2 - iy1);
   const double inter = iw * ih;
-  if (inter <= 0.0) return 0.0;
+  if (inter <= 0.0) {
+    return 0.0;
+  }
   const double area_a = std::max(0.0, a.x2 - a.x1) * std::max(0.0, a.y2 - a.y1);
   const double area_b = std::max(0.0, b.x2 - b.x1) * std::max(0.0, b.y2 - b.y1);
   const double uni = area_a + area_b - inter;
@@ -31,7 +33,9 @@ double box_iou_np(const Box& a, const Box& b) noexcept {
 }
 
 PctBox to_percentage(int img_h, int img_w, double x1, double y1, double x2, double y2) {
-  if (img_h <= 0 || img_w <= 0) throw std::invalid_argument("frame size must be positive");
+  if (img_h <= 0 || img_w <= 0) {
+    throw std::invalid_argument("frame size must be positive");
+  }
   const auto w = static_cast<double>(img_w);
   const auto h = static_cast<double>(img_h);
   PctBox out;

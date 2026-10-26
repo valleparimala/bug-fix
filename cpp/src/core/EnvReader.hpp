@@ -21,12 +21,16 @@ class EnvReader {
   // Each `read` leaves `out` untouched when the variable is not set; the variable name is the
   // upper-cased `field`. Throws ConfigError when a value cannot be parsed.
   void read(std::string_view field, std::string& out) const {
-    if (const auto v = lookup_(upper(field))) out = *v;
+    if (const auto v = lookup_(upper(field))) {
+      out = *v;
+    }
   }
 
   void read(std::string_view field, bool& out) const {
     const auto v = lookup_(upper(field));
-    if (!v) return;
+    if (!v) {
+      return;
+    }
     std::string s = trim(*v);
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -56,8 +60,12 @@ class EnvReader {
 
   static std::string trim(std::string_view s) {
     const auto is_space = [](unsigned char c) { return std::isspace(c) != 0; };
-    while (!s.empty() && is_space(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && is_space(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
+    while (!s.empty() && is_space(static_cast<unsigned char>(s.front()))) {
+      s.remove_prefix(1);
+    }
+    while (!s.empty() && is_space(static_cast<unsigned char>(s.back()))) {
+      s.remove_suffix(1);
+    }
     return std::string(s);
   }
 
@@ -69,13 +77,17 @@ class EnvReader {
   template <typename T>
   void parse_number(std::string_view field, T& out, const char* kind) const {
     const auto v = lookup_(upper(field));
-    if (!v) return;
+    if (!v) {
+      return;
+    }
     const std::string s = trim(*v);
     T parsed{};
     const char* first = s.data();
     const char* last = first + s.size();
     const auto [ptr, ec] = std::from_chars(first, last, parsed);
-    if (ec != std::errc{} || ptr != last || s.empty()) bad_value(upper(field), *v, kind);
+    if (ec != std::errc{} || ptr != last || s.empty()) {
+      bad_value(upper(field), *v, kind);
+    }
     out = parsed;
   }
 

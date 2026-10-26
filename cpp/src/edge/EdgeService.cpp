@@ -30,7 +30,9 @@ struct EdgeService::Impl {
     while (true) {
       std::optional<QueuedFrame> item = queue.pop(200ms);
       if (!item) {
-        if (inference_stop.load()) return;
+        if (inference_stop.load()) {
+          return;
+        }
         continue;
       }
       try {
@@ -65,7 +67,9 @@ struct EdgeService::Impl {
       }
     }
     for (const CameraConfig& cfg : wanted) {
-      if (readers.count(cfg.id) != 0) continue;
+      if (readers.count(cfg.id) != 0) {
+        continue;
+      }
       auto reader = std::make_unique<CameraReader>(cfg, options, open_source, queue, counters);
       reader->start();
       readers.emplace(cfg.id, std::move(reader));
@@ -113,9 +117,10 @@ struct EdgeService::Impl {
           reconcile(directory.list());
           directory_failing = false;
         } catch (const DirectoryError& e) {
-          if (!directory_failing)
+          if (!directory_failing) {
             core::log_error(std::string("camera list unavailable, keeping current cameras: ") +
                             e.what());
+          }
           directory_failing = true;
         }
         cameras_running.store(readers.size());  // the truth, whether or not the poll succeeded

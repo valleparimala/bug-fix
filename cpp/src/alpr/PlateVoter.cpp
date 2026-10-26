@@ -24,8 +24,12 @@ const PlateVote* best_vote(const std::vector<PlateVote>& votes, Less less,
                            const std::string* exclude = nullptr) {
   const PlateVote* best = nullptr;
   for (const PlateVote& v : votes) {
-    if (exclude != nullptr && v.plate == *exclude) continue;
-    if (best == nullptr || less(*best, v)) best = &v;
+    if (exclude != nullptr && v.plate == *exclude) {
+      continue;
+    }
+    if (best == nullptr || less(*best, v)) {
+      best = &v;
+    }
   }
   return best;
 }
@@ -57,9 +61,13 @@ PlateVoter::Outcome PlateVoter::submit(const std::optional<std::string>& plate, 
     return {locked_, false};
   }
 
-  if (locked_ && cfg.plate_relock_ratio <= 0.0) return {locked_, false};
+  if (locked_ && cfg.plate_relock_ratio <= 0.0) {
+    return {locked_, false};
+  }
 
-  if (plate) add_vote(candidates_, *plate, weight);
+  if (plate) {
+    add_vote(candidates_, *plate, weight);
+  }
 
   if (locked_) {
     const auto locked_it = std::find_if(candidates_.begin(), candidates_.end(),

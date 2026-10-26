@@ -28,13 +28,16 @@ class AmqpEventSink final : public IEventSink {
     // stall.
     for (int attempt = 0; attempt < 2; ++attempt) {
       try {
-        if (!transport_) transport_ = worker::connect_amqp(config_);
+        if (!transport_) {
+          transport_ = worker::connect_amqp(config_);
+        }
         transport_->publish(routing_key_, body);
         return;
       } catch (const worker::TransportError& e) {
         transport_.reset();
-        if (attempt == 1)
+        if (attempt == 1) {
           throw std::runtime_error(std::string("RabbitMQ publish failed: ") + e.what());
+        }
         core::log_warn(std::string("RabbitMQ connection lost, reconnecting: ") + e.what());
       }
     }
@@ -60,7 +63,9 @@ class MqttEventSink final : public IEventSink {
     light.frame_data.clear();  // keep MQTT messages small; the frame travels via RabbitMQ / storage
     const std::string topic = prefix_ + "/" + event.camera_id + "/events";
     try {
-      if (!client_.is_connected()) client_.connect(options_);
+      if (!client_.is_connected()) {
+        client_.connect(options_);
+      }
       client_.publish(
           mqtt::make_message(topic, events::to_json(light, /*include_frame=*/false), 1, false));
     } catch (const mqtt::exception& e) {
@@ -85,7 +90,9 @@ void CompositeSink::publish(const events::DetectionEvent& event) {
       failures += std::string(failures.empty() ? "" : "; ") + e.what();
     }
   }
-  if (!failures.empty()) throw std::runtime_error(failures);
+  if (!failures.empty()) {
+    throw std::runtime_error(failures);
+  }
 }
 
 std::unique_ptr<IEventSink> make_amqp_sink(const std::string& url, const std::string& exchange,

@@ -30,7 +30,9 @@ class StatsFlush {
   ~StatsFlush() {
     const double wall =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    if (const auto line = stats_.maybe_flush(wall, registry_.size())) core::log_info(*line);
+    if (const auto line = stats_.maybe_flush(wall, registry_.size())) {
+      core::log_info(*line);
+    }
   }
 
  private:
@@ -68,7 +70,9 @@ FrameResult AlprPipeline::process(const std::string& camera_id, const cv::Mat& f
 
 FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::Mat& frame) {
   FrameResult result;
-  if (frame.empty()) return result;
+  if (frame.empty()) {
+    return result;
+  }
 
   // Stage 1: vehicles. The clock is read afterwards, as the Python worker does.
   std::vector<infer::RawBox> raw;
@@ -81,12 +85,16 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
   registry_.expire(now);
   tracker_.forget_inactive(
       [this](const std::string& camera) { return registry_.has_camera(camera); });
-  if (raw.empty()) return result;
+  if (raw.empty()) {
+    return result;
+  }
 
   const std::vector<TrackedVehicle> tracked = tracker_.track(camera_id, raw);
   std::vector<int> live_track_ids;
   live_track_ids.reserve(tracked.size());
-  for (const TrackedVehicle& t : tracked) live_track_ids.push_back(t.tracker_id);
+  for (const TrackedVehicle& t : tracked) {
+    live_track_ids.push_back(t.tracker_id);
+  }
 
   for (const TrackedVehicle& t : tracked) {
     const vision::Detection& d = t.detection;
@@ -118,8 +126,9 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
         stats_->count(std::string("skip_") + *skip);
       } else {
         reader_.read(frame, box, *state_ptr);
-        if (state_ptr->plates.split_pending())
+        if (state_ptr->plates.split_pending()) {
           state_ptr = &registry_.split_stitched(*state_ptr, now);
+        }
       }
     }
     const alpr::VehicleState& state = *state_ptr;
@@ -142,10 +151,13 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
   // Debounced publish decision (updates each vehicle's publish state).
   for (events::VehicleDetection& d : result.detections) {
     alpr::VehicleState* state = registry_.find(d.stable_vehicle_id);
-    if (state == nullptr) continue;
+    if (state == nullptr) {
+      continue;
+    }
     d.first_seen = state->first_seen;
-    if (events::should_publish(*state, d.license_plate.has_value(), now, config_))
+    if (events::should_publish(*state, d.license_plate.has_value(), now, config_)) {
       result.publish = true;
+    }
   }
   if (core::log_enabled(core::LogLevel::kDebug)) {
     core::log_debug("frame processed", {{"camera", camera_id},

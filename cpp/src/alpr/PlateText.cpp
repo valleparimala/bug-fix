@@ -75,7 +75,9 @@ std::string clean_plate_text(std::string_view raw) {
 }
 
 std::string sanitize_plate_text(std::string text) {
-  if (text.size() != kStandardPlateLength) return text;
+  if (text.size() != kStandardPlateLength) {
+    return text;
+  }
   for (std::size_t i = 0; i < text.size(); ++i) {
     if (is_digit_position(i)) {
       text[i] = to_digit(text[i]);
@@ -178,7 +180,9 @@ bool apply_layout(std::string_view text, const std::string& slots, std::string& 
         continue;
       }
       const char fixed = layout_digit(ch, ok);
-      if (!ok) return false;
+      if (!ok) {
+        return false;
+      }
       out.push_back(fixed);
     } else {
       if (is_ascii_alpha(ch)) {
@@ -186,7 +190,9 @@ bool apply_layout(std::string_view text, const std::string& slots, std::string& 
         continue;
       }
       const char fixed = layout_letter(ch, ok);
-      if (!ok) return false;
+      if (!ok) {
+        return false;
+      }
       out.push_back(fixed);
     }
     ++subs;
@@ -219,8 +225,12 @@ PlateRules::PlateRules(const core::AppConfig& cfg)
 
 bool PlateRules::is_valid(const std::string& plate, bool is_bh) const {
   static const std::regex bh_pattern(R"(^[0-9]{2}BH[0-9]{4}[A-Z]{1,2}$)");
-  if (is_bh) return std::regex_match(plate, bh_pattern);
-  if (!match_from_start(pattern_, plate)) return false;
+  if (is_bh) {
+    return std::regex_match(plate, bh_pattern);
+  }
+  if (!match_from_start(pattern_, plate)) {
+    return false;
+  }
   return !validate_state_ || state_codes().count(std::string_view(plate).substr(0, 2)) > 0;
 }
 
@@ -230,14 +240,20 @@ std::optional<PlateRead> PlateRules::normalize(std::string_view text) const {
   for (int lead = 0; lead <= max_trim_; ++lead) {
     for (int trail = 0; trail <= max_trim_ - lead; ++trail) {
       const auto len = static_cast<int>(text.size());
-      if (len - trail <= lead) continue;  // empty: no layout fits
+      if (len - trail <= lead) {
+        continue;  // empty: no layout fits
+      }
       const std::string_view sub =
           text.substr(static_cast<std::size_t>(lead), static_cast<std::size_t>(len - trail - lead));
       for (const Layout& layout : plate_layouts(sub.size(), allow_bh_)) {
         int subs = 0;
-        if (!apply_layout(sub, layout.slots, plate, subs) || !is_valid(plate, layout.bh)) continue;
+        if (!apply_layout(sub, layout.slots, plate, subs) || !is_valid(plate, layout.bh)) {
+          continue;
+        }
         const int edits = subs + lead + trail;
-        if (!best || edits < best->edits) best = PlateRead{plate, edits};
+        if (!best || edits < best->edits) {
+          best = PlateRead{plate, edits};
+        }
       }
     }
   }
@@ -245,15 +261,21 @@ std::optional<PlateRead> PlateRules::normalize(std::string_view text) const {
 }
 
 std::optional<PlateRead> PlateRules::resolve(std::string_view clean_text) const {
-  if (positional_fix_) return normalize(clean_text);
+  if (positional_fix_) {
+    return normalize(clean_text);
+  }
   std::string fixed = sanitize_plate_text(std::string(clean_text));
-  if (match_from_start(pattern_, fixed)) return PlateRead{std::move(fixed), 0};
+  if (match_from_start(pattern_, fixed)) {
+    return PlateRead{std::move(fixed), 0};
+  }
   return std::nullopt;
 }
 
 int plate_edit_distance(std::string_view a, std::string_view b) {
   std::vector<int> prev(b.size() + 1);
-  for (std::size_t j = 0; j <= b.size(); ++j) prev[j] = static_cast<int>(j);
+  for (std::size_t j = 0; j <= b.size(); ++j) {
+    prev[j] = static_cast<int>(j);
+  }
   for (std::size_t i = 1; i <= a.size(); ++i) {
     std::vector<int> cur(b.size() + 1);
     cur[0] = static_cast<int>(i);

@@ -22,7 +22,9 @@ struct CurlDeleter {
 
 std::string replace_first(std::string text, const std::string& from, const std::string& to) {
   const std::size_t at = text.find(from);
-  if (at != std::string::npos) text.replace(at, from.size(), to);
+  if (at != std::string::npos) {
+    text.replace(at, from.size(), to);
+  }
   return text;
 }
 
@@ -42,7 +44,9 @@ class ApiDirectory final : public ICameraDirectory {
 
   std::vector<CameraConfig> list() override {
     const std::unique_ptr<CURL, CurlDeleter> curl(curl_easy_init());
-    if (!curl) throw DirectoryError("cannot initialise libcurl");
+    if (!curl) {
+      throw DirectoryError("cannot initialise libcurl");
+    }
     std::string body;
     curl_easy_setopt(curl.get(), CURLOPT_URL, url_.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, &append_to_string);
@@ -52,7 +56,9 @@ class ApiDirectory final : public ICameraDirectory {
     curl_easy_setopt(curl.get(), CURLOPT_FAILONERROR, 1L);  // HTTP >= 400 -> error
     curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);     // required for multi-threaded programs
     const CURLcode rc = curl_easy_perform(curl.get());
-    if (rc != CURLE_OK) throw DirectoryError("GET " + url_ + " failed: " + curl_easy_strerror(rc));
+    if (rc != CURLE_OK) {
+      throw DirectoryError("GET " + url_ + " failed: " + curl_easy_strerror(rc));
+    }
     return parse_cameras_json(body, ai_substream_);
   }
 
@@ -64,13 +70,16 @@ class ApiDirectory final : public ICameraDirectory {
 }  // namespace
 
 std::string ai_stream_url(const std::string& url) {
-  if (url.find("subtype=0") != std::string::npos)
+  if (url.find("subtype=0") != std::string::npos) {
     return replace_first(url, "subtype=0", "subtype=1");
+  }
   // Hikvision: channel N main stream is N01, sub stream N02 (".../Channels/101" ->
   // ".../Channels/102").
   static const std::regex hikvision(R"(/Streaming/Channels/\d+01(?![0-9]))", std::regex::icase);
   std::smatch m;
-  if (!std::regex_search(url, m, hikvision)) return url;
+  if (!std::regex_search(url, m, hikvision)) {
+    return url;
+  }
   std::string out = url;
   out[static_cast<std::size_t>(m.position(0) + m.length(0)) - 1] = '2';  // ...01 -> ...02
   return out;
@@ -84,12 +93,18 @@ std::vector<CameraConfig> parse_cameras_json(const std::string& text, bool ai_su
     throw DirectoryError(std::string("camera list is not valid JSON: ") + e.what());
   }
   const nlohmann::json& items = j.is_object() && j.contains("items") ? j["items"] : j;
-  if (!items.is_array()) throw DirectoryError("camera list has no 'items' array");
+  if (!items.is_array()) {
+    throw DirectoryError("camera list has no 'items' array");
+  }
 
   std::vector<CameraConfig> out;
   for (const auto& c : items) {
-    if (!c.is_object()) continue;
-    if (c.value("status", std::string("active")) != "active") continue;
+    if (!c.is_object()) {
+      continue;
+    }
+    if (c.value("status", std::string("active")) != "active") {
+      continue;
+    }
     CameraConfig cam;
     cam.id = c.value("id", std::string());
     cam.name = c.value("name", std::string());
@@ -100,7 +115,9 @@ std::vector<CameraConfig> parse_cameras_json(const std::string& text, bool ai_su
     } else if (ai_substream) {
       cam.url = ai_stream_url(cam.url);
     }
-    if (!cam.id.empty() && !cam.url.empty()) out.push_back(std::move(cam));
+    if (!cam.id.empty() && !cam.url.empty()) {
+      out.push_back(std::move(cam));
+    }
   }
   return out;
 }

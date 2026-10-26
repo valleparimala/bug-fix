@@ -7,7 +7,9 @@ namespace sentinel::pipeline {
 
 std::string PipelineStats::avg_ms(const std::string& stage) const {
   const int n = calls(stage);
-  if (n == 0) return "-";
+  if (n == 0) {
+    return "-";
+  }
   const auto it = seconds_.find(stage);
   std::array<char, 48> buf{};
   std::snprintf(buf.data(), buf.size(), "%.0fx%d",
@@ -29,7 +31,9 @@ std::optional<std::string> PipelineStats::maybe_flush(double now, std::size_t tr
     return std::nullopt;
   }
   const double elapsed = now - window_start_;
-  if (interval_ <= 0.0 || elapsed < interval_) return std::nullopt;
+  if (interval_ <= 0.0 || elapsed < interval_) {
+    return std::nullopt;
+  }
 
   std::array<char, 320> head{};
   std::snprintf(head.data(), head.size(),

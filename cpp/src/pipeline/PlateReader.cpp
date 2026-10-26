@@ -59,7 +59,9 @@ std::optional<cv::Mat> PlateReader::locate_plate(const cv::Mat& frame, const alp
   if (is_tall_vehicle(state.final_category) && area_ratio > config_.tall_vehicle_area_threshold) {
     vy1 += static_cast<int>(vh * config_.tall_vehicle_slice_ratio);
   }
-  if (vx2 <= vx1 || vy2 <= vy1) return std::nullopt;
+  if (vx2 <= vx1 || vy2 <= vy1) {
+    return std::nullopt;
+  }
   const cv::Mat vehicle_crop = frame(cv::Rect(vx1, vy1, vx2 - vx1, vy2 - vy1));
 
   // Stage 2: plate localisation.
@@ -70,10 +72,14 @@ std::optional<cv::Mat> PlateReader::locate_plate(const cv::Mat& frame, const alp
       plates.push_back({b.x1, b.y1, b.x2, b.y2, b.conf, b.cls_id});
     }
   }
-  if (plates.empty()) return std::nullopt;
+  if (plates.empty()) {
+    return std::nullopt;
+  }
   const auto selected =
       alpr::choose_plate_candidate(vehicle_crop.cols, vehicle_crop.rows, plates, config_);
-  if (!selected) return std::nullopt;
+  if (!selected) {
+    return std::nullopt;
+  }
 
   const int plate_pad_w =
       static_cast<int>((selected->x2 - selected->x1) * config_.plate_crop_padding);
@@ -83,7 +89,9 @@ std::optional<cv::Mat> PlateReader::locate_plate(const cv::Mat& frame, const alp
   const int cy1 = std::max(0, selected->y1 - plate_pad_h);
   const int cx2 = std::min(vehicle_crop.cols, selected->x2 + plate_pad_w);
   const int cy2 = std::min(vehicle_crop.rows, selected->y2 + plate_pad_h);
-  if (cx2 <= cx1 || cy2 <= cy1) return std::nullopt;
+  if (cx2 <= cx1 || cy2 <= cy1) {
+    return std::nullopt;
+  }
   return vehicle_crop(cv::Rect(cx1, cy1, cx2 - cx1, cy2 - cy1));
 }
 
@@ -111,7 +119,9 @@ void PlateReader::submit(alpr::VehicleState& state, const core::LogFields& who,
   const std::string before = state.plates.locked().value_or("");
   const auto outcome = state.plates.submit(plate, weight, config_);
   core::LogFields fields = who;
-  if (outcome.locked) fields.emplace_back("plate", *outcome.locked);
+  if (outcome.locked) {
+    fields.emplace_back("plate", *outcome.locked);
+  }
   fields.emplace_back("reads", std::to_string(state.ocr_reads));
   if (outcome.relocked) {
     state.has_plate = false;  // re-publish with the corrected plate
@@ -174,9 +184,13 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
 void PlateReader::read(const cv::Mat& frame, const alpr::IntBox& vehicle,
                        alpr::VehicleState& state) {
   const std::optional<cv::Mat> plate_crop = locate_plate(frame, vehicle, state);
-  if (!plate_crop) return;
+  if (!plate_crop) {
+    return;
+  }
   double sharpness = -1.0;
-  if (!passes_ocr_gates(*plate_crop, sharpness)) return;
+  if (!passes_ocr_gates(*plate_crop, sharpness)) {
+    return;
+  }
   state.last_ocr_frame = state.frames_seen;
   ++state.ocr_reads;
   recognise_and_vote(*plate_crop, sharpness, state);

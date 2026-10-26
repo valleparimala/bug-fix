@@ -31,7 +31,9 @@ std::vector<std::size_t> solve_wide(const Matrix& a) {
       double delta = kInf;
       std::size_t j1 = 0;
       for (std::size_t j = 1; j <= m; ++j) {
-        if (used[j]) continue;
+        if (used[j]) {
+          continue;
+        }
         const double cur = a.at(i0 - 1, j - 1) - u[i0] - v[j];
         if (cur < minv[j]) {
           minv[j] = cur;
@@ -61,7 +63,9 @@ std::vector<std::size_t> solve_wide(const Matrix& a) {
 
   std::vector<std::size_t> row_to_col(n, 0);
   for (std::size_t j = 1; j <= m; ++j) {
-    if (p[j] != 0) row_to_col[p[j] - 1] = j - 1;
+    if (p[j] != 0) {
+      row_to_col[p[j] - 1] = j - 1;
+    }
   }
   return row_to_col;
 }
@@ -70,18 +74,26 @@ std::vector<std::size_t> solve_wide(const Matrix& a) {
 
 std::vector<IndexPair> linear_sum_assignment(const Matrix& cost) {
   std::vector<IndexPair> pairs;
-  if (cost.empty()) return pairs;
+  if (cost.empty()) {
+    return pairs;
+  }
 
   if (cost.rows() <= cost.cols()) {
     const auto row_to_col = solve_wide(cost);
-    for (std::size_t r = 0; r < row_to_col.size(); ++r) pairs.emplace_back(r, row_to_col[r]);
+    for (std::size_t r = 0; r < row_to_col.size(); ++r) {
+      pairs.emplace_back(r, row_to_col[r]);
+    }
   } else {
     Matrix t(cost.cols(), cost.rows());
     for (std::size_t r = 0; r < cost.rows(); ++r) {
-      for (std::size_t c = 0; c < cost.cols(); ++c) t.at(c, r) = cost.at(r, c);
+      for (std::size_t c = 0; c < cost.cols(); ++c) {
+        t.at(c, r) = cost.at(r, c);
+      }
     }
     const auto col_to_row = solve_wide(t);
-    for (std::size_t c = 0; c < col_to_row.size(); ++c) pairs.emplace_back(col_to_row[c], c);
+    for (std::size_t c = 0; c < col_to_row.size(); ++c) {
+      pairs.emplace_back(col_to_row[c], c);
+    }
   }
   std::sort(pairs.begin(), pairs.end());
   return pairs;
@@ -99,7 +111,9 @@ AssignmentResult linear_assignment(Matrix cost, double thresh) {
 
   for (std::size_t r = 0; r < cost.rows(); ++r) {
     for (std::size_t c = 0; c < cost.cols(); ++c) {
-      if (cost.at(r, c) > thresh) cost.at(r, c) = thresh + 1e-4;
+      if (cost.at(r, c) > thresh) {
+        cost.at(r, c) = thresh + 1e-4;
+      }
     }
   }
 
@@ -113,10 +127,14 @@ AssignmentResult linear_assignment(Matrix cost, double thresh) {
     }
   }
   for (std::size_t r = 0; r < cost.rows(); ++r) {
-    if (!row_used[r]) out.unmatched_rows.push_back(r);
+    if (!row_used[r]) {
+      out.unmatched_rows.push_back(r);
+    }
   }
   for (std::size_t c = 0; c < cost.cols(); ++c) {
-    if (!col_used[c]) out.unmatched_cols.push_back(c);
+    if (!col_used[c]) {
+      out.unmatched_cols.push_back(c);
+    }
   }
   return out;
 }

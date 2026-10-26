@@ -49,7 +49,9 @@ Tensor preprocess_ocr(const cv::Mat& bgr, int fixed_width) {
 
 OcrResult ctc_decode(const Tensor& probs, const std::vector<std::string>& charset) {
   OcrResult out;
-  if (probs.shape.size() != 3 || probs.shape[0] != 1) return out;
+  if (probs.shape.size() != 3 || probs.shape[0] != 1) {
+    return out;
+  }
   const std::size_t steps = probs.shape[1];
   const std::size_t classes = probs.shape[2];
 
@@ -60,12 +62,18 @@ OcrResult ctc_decode(const Tensor& probs, const std::vector<std::string>& charse
     const float* p = probs.data.data() + t * classes;
     std::size_t best = 0;
     for (std::size_t c = 1; c < classes; ++c) {
-      if (p[c] > p[best]) best = c;
+      if (p[c] > p[best]) {
+        best = c;
+      }
     }
     const bool is_repeat = (t > 0 && best == prev);
     prev = best;
-    if (best == 0 || is_repeat) continue;  // blank or collapsed duplicate
-    if (best < charset.size()) out.text += charset[best];
+    if (best == 0 || is_repeat) {
+      continue;  // blank or collapsed duplicate
+    }
+    if (best < charset.size()) {
+      out.text += charset[best];
+    }
     sum += static_cast<double>(p[best]);
     ++kept;
   }
@@ -75,13 +83,19 @@ OcrResult ctc_decode(const Tensor& probs, const std::vector<std::string>& charse
 
 OcrEngine::OcrEngine(std::unique_ptr<IInferenceModel> model, const std::string& dict_path)
     : model_(std::move(model)), static_shapes_(model_ && model_->has_static_input_shapes()) {
-  if (!model_) throw InferenceError("OcrEngine needs a model");
+  if (!model_) {
+    throw InferenceError("OcrEngine needs a model");
+  }
   std::ifstream in(dict_path);
-  if (!in) throw InferenceError("character dictionary not found: " + dict_path);
+  if (!in) {
+    throw InferenceError("character dictionary not found: " + dict_path);
+  }
   charset_.emplace_back("blank");
   std::string line;
   while (std::getline(in, line)) {
-    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) {
+      line.pop_back();
+    }
     charset_.push_back(line);
   }
   charset_.emplace_back(" ");  // use_space_char
@@ -90,7 +104,9 @@ OcrEngine::OcrEngine(std::unique_ptr<IInferenceModel> model, const std::string& 
 OcrResult OcrEngine::recognize(const cv::Mat& bgr) {
   const std::vector<Tensor> outputs =
       model_->run({{"x", preprocess_ocr(bgr, static_shapes_ ? kBaseW : 0)}});
-  if (outputs.empty()) throw InferenceError("OCR model produced no outputs");
+  if (outputs.empty()) {
+    throw InferenceError("OCR model produced no outputs");
+  }
   return ctc_decode(outputs.front(), charset_);
 }
 

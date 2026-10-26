@@ -63,9 +63,13 @@ void Worker::handle(ITransport& transport, const Delivery& delivery) {
     cv::Mat frame;
     {
       std::optional<pipeline::PipelineStats::Timer> decode_timer;
-      if (pipeline_stats_) decode_timer.emplace(*pipeline_stats_, "decode");
+      if (pipeline_stats_) {
+        decode_timer.emplace(*pipeline_stats_, "decode");
+      }
       const auto bytes = core::base64_decode(frame_b64);
-      if (!bytes) throw std::invalid_argument("frame_data is not valid base64");
+      if (!bytes) {
+        throw std::invalid_argument("frame_data is not valid base64");
+      }
       frame = cv::imdecode(*bytes, cv::IMREAD_COLOR);
     }
     if (frame.empty()) {
@@ -122,7 +126,9 @@ void Worker::run(const std::function<std::unique_ptr<ITransport>()>& connect,
         }
       }
     } catch (const TransportError& e) {
-      if (stop.load()) break;
+      if (stop.load()) {
+        break;
+      }
       core::log_error(std::string("broker connection error, retrying: ") + e.what());
       interruptible_sleep(retry_delay, stop);
     }

@@ -73,7 +73,9 @@ class OpenVinoModel final : public IInferenceModel {
 
 std::unique_ptr<IInferenceModel> load_openvino_model(const std::string& path,
                                                      const BackendOptions& options) {
-  if (!std::ifstream(path).good()) throw InferenceError("model file not found: " + path);
+  if (!std::ifstream(path).good()) {
+    throw InferenceError("model file not found: " + path);
+  }
   return std::make_unique<OpenVinoModel>(path, options);
 }
 

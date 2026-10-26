@@ -18,7 +18,9 @@ inline constexpr std::array<const char*, 15> kVehicleClassNames = {
 // nullptr when `class_id` is not a vehicle class.
 [[nodiscard]] inline const char* vehicle_class_name(int class_id) {
   const int idx = class_id - kFirstVehicleClass;
-  if (idx < 0 || idx >= static_cast<int>(kVehicleClassNames.size())) return nullptr;
+  if (idx < 0 || idx >= static_cast<int>(kVehicleClassNames.size())) {
+    return nullptr;
+  }
   return kVehicleClassNames[static_cast<std::size_t>(idx)];
 }
 

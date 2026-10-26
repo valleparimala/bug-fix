@@ -56,16 +56,26 @@ std::optional<LogLevel> parse_log_level(std::string_view name) {
   std::string s(name);
   std::transform(s.begin(), s.end(), s.begin(),
                  [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-  if (s == "debug") return LogLevel::kDebug;
-  if (s == "info") return LogLevel::kInfo;
-  if (s == "warn" || s == "warning") return LogLevel::kWarn;
-  if (s == "error") return LogLevel::kError;
+  if (s == "debug") {
+    return LogLevel::kDebug;
+  }
+  if (s == "info") {
+    return LogLevel::kInfo;
+  }
+  if (s == "warn" || s == "warning") {
+    return LogLevel::kWarn;
+  }
+  if (s == "error") {
+    return LogLevel::kError;
+  }
   return std::nullopt;
 }
 
 void init_logging(const EnvLookup& env) {
   const auto value = env("LOG_LEVEL");
-  if (!value || value->empty()) return;
+  if (!value || value->empty()) {
+    return;
+  }
   if (const auto level = parse_log_level(*value)) {
     set_log_level(*level);
   } else {
@@ -79,12 +89,16 @@ void set_log_sink(std::function<void(const std::string&)> sink) {
 }
 
 void log(LogLevel level, std::string_view message, const LogFields& fields) {
-  if (!log_enabled(level)) return;
+  if (!log_enabled(level)) {
+    return;
+  }
   nlohmann::ordered_json j;
   j["time"] = utc_timestamp();
   j["level"] = level_name(level);
   j["msg"] = std::string(message);
-  for (const auto& [key, value] : fields) j[key] = value;
+  for (const auto& [key, value] : fields) {
+    j[key] = value;
+  }
   const std::string line = j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
   const std::lock_guard<std::mutex> lock(g_mutex);
   if (g_sink) {
@@ -97,13 +111,17 @@ void log(LogLevel level, std::string_view message, const LogFields& fields) {
 
 std::string redact_url(std::string_view url) {
   const std::size_t scheme = url.find("://");
-  if (scheme == std::string_view::npos) return std::string(url);
+  if (scheme == std::string_view::npos) {
+    return std::string(url);
+  }
   const std::size_t authority = scheme + 3;
   const std::size_t end = url.find_first_of("/?#", authority);
   const std::string_view host_part = url.substr(
       authority, end == std::string_view::npos ? std::string_view::npos : end - authority);
   const std::size_t at = host_part.rfind('@');
-  if (at == std::string_view::npos) return std::string(url);
+  if (at == std::string_view::npos) {
+    return std::string(url);
+  }
   std::string out(url.substr(0, authority));
   out += "***@";
   out += url.substr(authority + at + 1);

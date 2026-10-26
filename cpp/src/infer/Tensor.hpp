@@ -15,7 +15,9 @@ struct Tensor {
 
   [[nodiscard]] std::size_t element_count() const noexcept {
     std::size_t n = shape.empty() ? 0 : 1;
-    for (const std::size_t d : shape) n *= d;
+    for (const std::size_t d : shape) {
+      n *= d;
+    }
     return n;
   }
 };

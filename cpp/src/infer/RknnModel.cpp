@@ -57,10 +57,14 @@ class RknnModel final : public IInferenceModel {
  public:
   RknnModel(const std::string& path, const BackendOptions& /*options*/) : path_(path) {
     std::ifstream in(path, std::ios::binary);
-    if (!in) throw InferenceError("model file not found: " + path);
+    if (!in) {
+      throw InferenceError("model file not found: " + path);
+    }
     const std::vector<char> blob((std::istreambuf_iterator<char>(in)),
                                  std::istreambuf_iterator<char>());
-    if (blob.empty()) throw InferenceError("model file is empty: " + path);
+    if (blob.empty()) {
+      throw InferenceError("model file is empty: " + path);
+    }
 
     // The runtime copies the model during init, so `blob` may go out of scope afterwards.
     check(rknn_init(&ctx_, const_cast<char*>(blob.data()), static_cast<uint32_t>(blob.size()), 0,
@@ -90,7 +94,9 @@ class RknnModel final : public IInferenceModel {
     std::vector<bool> bound(inputs_.size(), false);
     for (const NamedTensor& t : named) {
       const std::size_t idx = input_index(t.name);
-      if (bound[idx]) throw InferenceError("input '" + t.name + "' given twice");
+      if (bound[idx]) {
+        throw InferenceError("input '" + t.name + "' given twice");
+      }
       if (t.tensor.data.size() != inputs_[idx].n_elems) {
         throw InferenceError("input '" + t.name + "' has " + std::to_string(t.tensor.data.size()) +
                              " values, the model expects " + std::to_string(inputs_[idx].n_elems) +
@@ -107,7 +113,9 @@ class RknnModel final : public IInferenceModel {
       bound[idx] = true;
     }
     for (std::size_t i = 0; i < bound.size(); ++i) {
-      if (!bound[i]) throw InferenceError("missing input '" + std::string(inputs_[i].name) + "'");
+      if (!bound[i]) {
+        throw InferenceError("missing input '" + std::string(inputs_[i].name) + "'");
+      }
     }
 
     check(rknn_inputs_set(ctx_, static_cast<uint32_t>(in.size()), in.data()), "inputs_set", path_);
@@ -126,7 +134,9 @@ class RknnModel final : public IInferenceModel {
     result.reserve(out.size());
     for (std::size_t i = 0; i < out.size(); ++i) {
       Tensor t;
-      for (uint32_t d = 0; d < outputs_[i].n_dims; ++d) t.shape.push_back(outputs_[i].dims[d]);
+      for (uint32_t d = 0; d < outputs_[i].n_dims; ++d) {
+        t.shape.push_back(outputs_[i].dims[d]);
+      }
       const auto* values = static_cast<const float*>(out[i].buf);
       t.data.assign(values, values + out[i].size / sizeof(float));
       result.push_back(std::move(t));
@@ -150,9 +160,13 @@ class RknnModel final : public IInferenceModel {
   // Binds by tensor name; a model whose inputs are unnamed is bound positionally.
   [[nodiscard]] std::size_t input_index(const std::string& name) const {
     for (std::size_t i = 0; i < inputs_.size(); ++i) {
-      if (name == inputs_[i].name) return i;
+      if (name == inputs_[i].name) {
+        return i;
+      }
     }
-    if (inputs_.size() == 1 && inputs_[0].name[0] == '\0') return 0;
+    if (inputs_.size() == 1 && inputs_[0].name[0] == '\0') {
+      return 0;
+    }
     throw InferenceError("the model has no input named '" + name + "'");
   }
 

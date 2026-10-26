@@ -78,7 +78,9 @@ struct Dict {
 AVPixelFormat pick_hw_format(AVCodecContext* ctx, const AVPixelFormat* formats) {
   const AVPixelFormat wanted = *static_cast<const AVPixelFormat*>(ctx->opaque);
   for (const AVPixelFormat* p = formats; *p != AV_PIX_FMT_NONE; ++p) {
-    if (*p == wanted) return *p;
+    if (*p == wanted) {
+      return *p;
+    }
   }
   return AV_PIX_FMT_NONE;  // decoder cannot do it: the read loop reports the failure
 }
@@ -92,8 +94,12 @@ class FfmpegSource final : public IFrameSource {
   std::optional<Frame> next() override {
     while (!cancelled()) {
       // 1) Anything already decoded?
-      if (auto frame = receive()) return frame;
-      if (end_of_stream_) return std::nullopt;
+      if (auto frame = receive()) {
+        return frame;
+      }
+      if (end_of_stream_) {
+        return std::nullopt;
+      }
 
       // 2) Feed the decoder with the next packet.
       deadline_.store(deadline_from_now());
@@ -108,7 +114,9 @@ class FfmpegSource final : public IFrameSource {
         continue;
       }
       if (rc < 0) {
-        if (cancelled()) return std::nullopt;
+        if (cancelled()) {
+          return std::nullopt;
+        }
         throw SourceError("read failed: " + av_error(rc));
       }
       const bool is_video = packet_->stream_index == stream_index_;
@@ -129,7 +137,9 @@ class FfmpegSource final : public IFrameSource {
  private:
   static int interrupt_callback(void* opaque) {
     const auto* self = static_cast<const FfmpegSource*>(opaque);
-    if (self->cancelled()) return 1;
+    if (self->cancelled()) {
+      return 1;
+    }
     return Clock::now().time_since_epoch().count() > self->deadline_.load() ? 1 : 0;
   }
 
@@ -145,19 +155,25 @@ class FfmpegSource final : public IFrameSource {
 
   void open(const std::string& url) {
     AVFormatContext* ctx = avformat_alloc_context();
-    if (ctx == nullptr) throw SourceError("out of memory");
+    if (ctx == nullptr) {
+      throw SourceError("out of memory");
+    }
     ctx->interrupt_callback.callback = &FfmpegSource::interrupt_callback;
     ctx->interrupt_callback.opaque = this;
     deadline_.store(deadline_from_now());
 
     Dict opts;
     if (url.rfind("rtsp://", 0) == 0 || url.rfind("rtsps://", 0) == 0) {
-      if (options_.tcp) av_dict_set(&opts.d, "rtsp_transport", "tcp", 0);
+      if (options_.tcp) {
+        av_dict_set(&opts.d, "rtsp_transport", "tcp", 0);
+      }
       av_dict_set(&opts.d, "stimeout", std::to_string(options_.read_timeout_ms * 1000).c_str(), 0);
     }
     const int rc =
         avformat_open_input(&ctx, url.c_str(), nullptr, &opts.d);  // frees ctx on failure
-    if (rc < 0) throw SourceError("cannot open '" + core::redact_url(url) + "': " + av_error(rc));
+    if (rc < 0) {
+      throw SourceError("cannot open '" + core::redact_url(url) + "': " + av_error(rc));
+    }
     format_.reset(ctx);
     if (const int info = avformat_find_stream_info(format_.get(), nullptr); info < 0) {
       throw SourceError("no stream information: " + av_error(info));
@@ -165,17 +181,21 @@ class FfmpegSource final : public IFrameSource {
 
     const AVCodec* codec = nullptr;
     stream_index_ = av_find_best_stream(format_.get(), AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
-    if (stream_index_ < 0 || codec == nullptr)
+    if (stream_index_ < 0 || codec == nullptr) {
       throw SourceError("no video stream in '" + core::redact_url(url) + "'");
+    }
     const AVStream* stream = format_->streams[stream_index_];
     time_base_ = av_q2d(stream->time_base);
     const double avg = av_q2d(stream->avg_frame_rate);
     nominal_fps_ = avg > 0.0 ? avg : 25.0;
 
     codec_.reset(avcodec_alloc_context3(codec));
-    if (!codec_) throw SourceError("out of memory");
-    if (avcodec_parameters_to_context(codec_.get(), stream->codecpar) < 0)
+    if (!codec_) {
+      throw SourceError("out of memory");
+    }
+    if (avcodec_parameters_to_context(codec_.get(), stream->codecpar) < 0) {
       throw SourceError("bad codec parameters");
+    }
     codec_->thread_count = options_.decode_threads;
     setup_hardware(codec);
     if (const int o = avcodec_open2(codec_.get(), codec, nullptr); o < 0) {
@@ -185,20 +205,27 @@ class FfmpegSource final : public IFrameSource {
     frame_.reset(av_frame_alloc());
     sw_frame_.reset(av_frame_alloc());
     packet_.reset(av_packet_alloc());
-    if (!frame_ || !sw_frame_ || !packet_) throw SourceError("out of memory");
+    if (!frame_ || !sw_frame_ || !packet_) {
+      throw SourceError("out of memory");
+    }
     interval_ = options_.target_fps > 0.0 ? 1.0 / options_.target_fps : 0.0;
   }
 
   void setup_hardware(const AVCodec* codec) {
-    if (options_.hwaccel.empty()) return;
+    if (options_.hwaccel.empty()) {
+      return;
+    }
     const AVHWDeviceType type = av_hwdevice_find_type_by_name(options_.hwaccel.c_str());
-    if (type == AV_HWDEVICE_TYPE_NONE)
+    if (type == AV_HWDEVICE_TYPE_NONE) {
       throw SourceError("unknown hardware acceleration '" + options_.hwaccel + "'");
+    }
 
     AVPixelFormat hw_fmt = AV_PIX_FMT_NONE;
     for (int i = 0;; ++i) {
       const AVCodecHWConfig* cfg = avcodec_get_hw_config(codec, i);
-      if (cfg == nullptr) break;
+      if (cfg == nullptr) {
+        break;
+      }
       if ((cfg->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) != 0 &&
           cfg->device_type == type) {
         hw_fmt = cfg->pix_fmt;
@@ -235,12 +262,16 @@ class FfmpegSource final : public IFrameSource {
   std::optional<Frame> receive() {
     for (;;) {
       const int rc = avcodec_receive_frame(codec_.get(), frame_.get());
-      if (rc == AVERROR(EAGAIN)) return std::nullopt;
+      if (rc == AVERROR(EAGAIN)) {
+        return std::nullopt;
+      }
       if (rc == AVERROR_EOF) {
         end_of_stream_ = true;
         return std::nullopt;
       }
-      if (rc < 0) throw SourceError("decode failed: " + av_error(rc));
+      if (rc < 0) {
+        throw SourceError("decode failed: " + av_error(rc));
+      }
 
       const AVFrame* source = frame_.get();
       if (hw_pix_fmt_ != AV_PIX_FMT_NONE && frame_->format == hw_pix_fmt_) {
@@ -254,7 +285,9 @@ class FfmpegSource final : public IFrameSource {
       const std::int64_t ts = frame_->best_effort_timestamp;
       double pts = ts == kNoTimestamp ? last_pts_ + 1.0 / nominal_fps_
                                       : static_cast<double>(ts) * time_base_;
-      if (first_loop_pts_ < 0.0) first_loop_pts_ = pts;
+      if (first_loop_pts_ < 0.0) {
+        first_loop_pts_ = pts;
+      }
       pts = pts - first_loop_pts_ + pts_offset_;
       last_pts_ = pts;
 
@@ -264,7 +297,9 @@ class FfmpegSource final : public IFrameSource {
         continue;
       }
       // Next emission one interval after this one, but never in the past (stream stalls resync).
-      if (interval_ > 0.0) next_emit_ = std::max(next_emit_ + interval_, pts + 0.5 * interval_);
+      if (interval_ > 0.0) {
+        next_emit_ = std::max(next_emit_ + interval_, pts + 0.5 * interval_);
+      }
       pace(pts);
       if (cancelled()) {  // interrupted while waiting for the frame's due time: do not deliver it
         av_frame_unref(frame_.get());
@@ -283,7 +318,9 @@ class FfmpegSource final : public IFrameSource {
                                     static_cast<AVPixelFormat>(src.format), options_.width,
                                     options_.height, AV_PIX_FMT_BGR24, SWS_BILINEAR, nullptr,
                                     nullptr, nullptr));
-    if (!sws_) throw SourceError("cannot create the pixel format converter");
+    if (!sws_) {
+      throw SourceError("cannot create the pixel format converter");
+    }
     cv::Mat bgr(options_.height, options_.width, CV_8UC3);
     const std::array<std::uint8_t*, 1> dst = {bgr.data};
     const std::array<int, 1> dst_stride = {static_cast<int>(bgr.step)};
@@ -293,7 +330,9 @@ class FfmpegSource final : public IFrameSource {
 
   // File playback at real speed (a stand-in for a live camera); interruptible.
   void pace(double pts) {
-    if (!options_.realtime) return;
+    if (!options_.realtime) {
+      return;
+    }
     if (!clock_started_) {
       clock_started_ = true;
       clock_origin_ = Clock::now();

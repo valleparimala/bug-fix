@@ -12,7 +12,9 @@ constexpr std::string_view kAlphabet =
 // 0..63 for alphabet characters, -1 otherwise.
 constexpr std::array<std::int8_t, 256> make_table() {
   std::array<std::int8_t, 256> t{};
-  for (auto& v : t) v = -1;
+  for (auto& v : t) {
+    v = -1;
+  }
   for (std::size_t i = 0; i < kAlphabet.size(); ++i) {
     t[static_cast<unsigned char>(kAlphabet[i])] = static_cast<std::int8_t>(i);
   }
@@ -31,14 +33,20 @@ std::optional<std::vector<unsigned char>> base64_decode(std::string_view text) {
   std::size_t padding = 0;
   for (const char ch : text) {
     const auto c = static_cast<unsigned char>(ch);
-    if (c == ' ' || c == '\n' || c == '\r' || c == '\t') continue;
+    if (c == ' ' || c == '\n' || c == '\r' || c == '\t') {
+      continue;
+    }
     if (c == '=') {
       ++padding;
       continue;
     }
-    if (padding > 0) return std::nullopt;  // data after padding
+    if (padding > 0) {
+      return std::nullopt;  // data after padding
+    }
     const std::int8_t v = kTable[c];
-    if (v < 0) return std::nullopt;
+    if (v < 0) {
+      return std::nullopt;
+    }
     buffer = (buffer << 6) | static_cast<std::uint32_t>(v);
     bits += 6;
     if (bits >= 8) {
@@ -46,9 +54,13 @@ std::optional<std::vector<unsigned char>> base64_decode(std::string_view text) {
       out.push_back(static_cast<unsigned char>((buffer >> bits) & 0xFFU));
     }
   }
-  if (padding > 2) return std::nullopt;
+  if (padding > 2) {
+    return std::nullopt;
+  }
   // Leftover bits must be zero padding bits of a final group.
-  if (bits >= 6) return std::nullopt;
+  if (bits >= 6) {
+    return std::nullopt;
+  }
   return out;
 }
 
