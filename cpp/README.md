@@ -1,6 +1,6 @@
 # sentinel_edge (C++ migration of the inference worker)
 
-Branch: `migration-to-cpp`. Phase plan and standards: [docs/MIGRATION_PHASES.md](docs/MIGRATION_PHASES.md).
+Branch: `cpp-on-pi-optimization`. Phase plan and standards: [docs/MIGRATION_PHASES.md](docs/MIGRATION_PHASES.md).
 
 ## Build and test (Docker, no local compiler needed)
 ```powershell
