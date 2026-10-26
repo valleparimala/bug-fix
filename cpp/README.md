@@ -3,19 +3,22 @@
 Branch: `cpp-on-pi-optimization`. Phase plan and standards: [docs/MIGRATION_PHASES.md](docs/MIGRATION_PHASES.md).
 
 ## Build and test (Docker, no local compiler needed)
-```powershell
-cd cpp\scripts
-.\dev.ps1 image      # once: build the Ubuntu 24.04 toolchain image
-.\dev.ps1 golden     # regenerate tests/golden/golden.json from the Python reference
-.\dev.ps1 export     # Paddle weights -> cpp/models/*.onnx (needed by the ModelParity tests)
-.\dev.ps1 golden-infer  # regenerate image fixtures + golden_infer.json from Paddle / PaddleOCR
-.\dev.ps1 test       # build with -Werror and run all tests
-.\dev.ps1 sanitize   # same under AddressSanitizer + UBSan (leaks, overflows, UB)
-.\dev.ps1 tidy       # clang-tidy
-.\dev.ps1 format     # clang-format check
+
+**Linux / macOS** (bash). `dev.ps1` is the Windows twin and cannot run in bash (it fails with
+"Permission denied" / syntax errors), so use `dev.sh`:
+```bash
+cpp/scripts/dev.sh image        # once: build the Ubuntu 24.04 toolchain image
+cpp/scripts/dev.sh tools-image  # once: build the Paddle tooling image (export + test-data generators only)
+cpp/scripts/dev.sh export       # Paddle weights (cpp/weights) -> cpp/models/*.onnx, needed by the ModelParity tests
+cpp/scripts/dev.sh test         # build with -Werror and run all tests
+cpp/scripts/dev.sh sanitize     # same under AddressSanitizer + UBSan (leaks, overflows, UB)
+cpp/scripts/dev.sh tsan | rknn | tidy | format
 ```
-`golden` needs the `sentinel-ai-inference` image from the main compose build (it has Python,
-numpy and pydantic-settings). The golden file is produced by executing the original functions
+
+**Windows** (PowerShell), from `cpp\scripts`: the same tasks as `.\dev.ps1 <task>`.
+
+`export`, `golden`, `golden-infer` and `golden-e2e` run in the `sentinel-cpp-tools` image
+(`cpp/tools/Dockerfile`: Python, Paddle, numpy, supervision). The golden file is produced by executing the original functions
 from `cpp/tests/golden/reference/demo_paddle.py (the former Python worker)`, so C++ results are compared with Python's, not with
 hand-written expectations.
 
