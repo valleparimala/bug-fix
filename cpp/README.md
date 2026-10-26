@@ -17,6 +17,9 @@ cpp/scripts/dev.sh tsan | rknn | tidy | format
 
 **Windows** (PowerShell), from `cpp\scripts`: the same tasks as `.\dev.ps1 <task>`.
 
+Prerequisites per OS, Apple Silicon notes, running the stack and troubleshooting:
+**[docs/BUILDING.md](docs/BUILDING.md)**.
+
 `export`, `golden`, `golden-infer` and `golden-e2e` run in the `sentinel-cpp-tools` image
 (`cpp/tools/Dockerfile`: Python, Paddle, numpy, supervision). The golden file is produced by executing the original functions
 from `cpp/tests/golden/reference/demo_paddle.py (the former Python worker)`, so C++ results are compared with Python's, not with

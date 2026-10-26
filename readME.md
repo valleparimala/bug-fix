@@ -97,13 +97,19 @@ cp .env.example .env
 Inference runs as a single C++ service (`cpp/`): it reads the camera streams itself (libav, optional hardware decode), skips static frames, runs the detection / plate / OCR models and publishes events to RabbitMQ (and optionally MQTT). There is no Python in the runtime.
 
 1. Download the model weights from **GitHub Releases** into `cpp/weights/` (see `cpp/docs/MIGRATION_PHASES.md`).
-2. Build the toolchain image and convert the weights to ONNX (once):
+2. Build the toolchain image and convert the weights to ONNX (once). Everything runs in Docker; the helper has a bash entry point for Linux and macOS and a PowerShell one for Windows:
 
 ```bash
-docker build -f cpp/docker/Dockerfile.dev -t sentinel-cpp-dev cpp
-docker build -f cpp/tools/Dockerfile -t sentinel-cpp-tools cpp/tools   # offline converter only
-cpp/scripts/dev.sh export    # Linux/macOS (Windows: cpp\scripts\dev.ps1 export) - writes cpp/models/*.onnx
+# Linux and macOS (Intel or Apple Silicon)
+cpp/scripts/dev.sh image         # C++ toolchain image
+cpp/scripts/dev.sh tools-image   # offline Python/Paddle converter image
+cpp/scripts/dev.sh export        # writes cpp/models/*.onnx
 ```
+```powershell
+# Windows (PowerShell)
+cpp\scripts\dev.ps1 image; cpp\scripts\dev.ps1 tools-image; cpp\scripts\dev.ps1 export
+```
+Prerequisites, Apple Silicon notes and troubleshooting (for example `Permission denied` when a `.ps1` is run from bash): `cpp/docs/BUILDING.md`.
 
 3. Add your cameras in the dashboard (RTSP or ONVIF), or set `SENTINEL_CAMERAS` on the `edge` service in `infra/docker/docker-compose.yml`.
 4. Start the stack (Step 3). Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail when debugging.

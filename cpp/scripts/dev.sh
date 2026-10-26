@@ -1,46 +1,61 @@
 #!/usr/bin/env bash
-# Build / test helper for Linux and macOS: the same tasks as dev.ps1 (Windows PowerShell).
-# Everything runs in Docker so the toolchain matches the Linux targets.
+# Build / test helper for Linux and macOS (Intel and Apple Silicon): the same tasks as dev.ps1
+# (Windows PowerShell). Everything runs in Docker so the toolchain matches the Linux targets.
 #
 #   cpp/scripts/dev.sh image        build the dev image (once)
 #   cpp/scripts/dev.sh tools-image  build the offline Python tooling image (paddle): export + golden only
 #   cpp/scripts/dev.sh export       convert the Paddle weights to ONNX (cpp/models/*.onnx, git-ignored)
 #   cpp/scripts/dev.sh test         configure + build + run tests (warnings are errors)
 #   cpp/scripts/dev.sh sanitize     same, under AddressSanitizer + UBSan
-#   cpp/scripts/dev.sh tsan         ThreadSanitizer on the worker / pipeline tests
+#   cpp/scripts/dev.sh tsan         ThreadSanitizer on the worker / pipeline tests (x86 Linux only)
 #   cpp/scripts/dev.sh rknn         RKNN backend against the runtime test double
 #   cpp/scripts/dev.sh tidy         clang-tidy over src/
 #   cpp/scripts/dev.sh format       check clang-format (format-fix rewrites)
 #   cpp/scripts/dev.sh golden | golden-infer | golden-e2e [generator args]   regenerate test data
 #
-# Run it with bash (the script is executable: ./cpp/scripts/dev.sh export). dev.ps1 is the
-# Windows PowerShell twin and cannot be run from bash.
+# Environment: SENTINEL_PLATFORM=linux/amd64|linux/arm64|"" overrides the image platform (see below).
+# Run it with bash: ./cpp/scripts/dev.sh export. dev.ps1 is the Windows PowerShell twin and cannot be
+# run from bash.
 set -euo pipefail
 
 task="${1:-}"
 shift || true
 
-repo="${SENTINEL_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"  # override only for odd setups
+repo="${SENTINEL_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 dev_image=sentinel-cpp-dev
 tools_image=sentinel-cpp-tools
 owner="$(id -u):$(id -g)"
 
-command -v docker >/dev/null || { echo "docker is not installed or not on PATH" >&2; exit 1; }
+command -v docker >/dev/null || { echo "docker is not installed or not on PATH (install Docker Engine on Linux, Docker Desktop on macOS)" >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "the Docker daemon is not running (start Docker Desktop, or: sudo systemctl start docker)" >&2; exit 1; }
+
+# The toolchain image bundles the x86_64 OpenVINO runtime and the recorded test data comes from x86, so on
+# ARM hosts (Apple Silicon Macs, ARM Linux) the images run as linux/amd64 under emulation: slower, exact.
+case "$(uname -m)" in
+  arm64 | aarch64) default_platform=linux/amd64 ;;
+  *) default_platform="" ;;
+esac
+platform="${SENTINEL_PLATFORM-$default_platform}"
+PLATFORM=""  # kept as a plain string: an empty array is an error under `set -u` on the bash 3.2 macOS ships
+[ -z "$platform" ] || PLATFORM="--platform $platform"
+
+build() { docker build ${PLATFORM} "$@"; }
+run() { docker run --rm ${PLATFORM} "$@"; }
 
 # Containers run as root (pip installs, the build volume); files they write into the repo are
 # handed back to the calling user afterwards.
-container() { # container <command...>   (the dev image, repo at /src, build volume at /build)
-  docker run --rm -v "$repo:/src" -v sentinel-cpp-build:/build -w /src/cpp "$dev_image" bash -ec "$1"
+container() { # container <command>   (the dev image, repo at /src, build volume at /build)
+  run -v "$repo:/src" -v sentinel-cpp-build:/build -w /src/cpp "$dev_image" bash -ec "$1"
 }
 tools() { # tools <entrypoint> <args...>   (the Python tooling image)
   local entry="$1"; shift
-  docker run --rm -e PYTHONHASHSEED=0 -v "$repo:/src" -w /tmp --entrypoint "$entry" "$tools_image" "$@"
+  run -e PYTHONHASHSEED=0 -v "$repo:/src" -w /tmp --entrypoint "$entry" "$tools_image" "$@"
 }
-chown_back() { docker run --rm -v "$repo:/src" --entrypoint chown "$tools_image" -R "$owner" "$@" 2>/dev/null || true; }
+chown_back() { run -v "$repo:/src" --entrypoint chown "$tools_image" -R "$owner" "$@" 2>/dev/null || true; }
 
 case "$task" in
-  image)       docker build -t "$dev_image" -f "$repo/cpp/docker/Dockerfile.dev" "$repo/cpp" ;;
-  tools-image) docker build -t "$tools_image" -f "$repo/cpp/tools/Dockerfile" "$repo/cpp/tools" ;;
+  image)       build -t "$dev_image" -f "$repo/cpp/docker/Dockerfile.dev" "$repo/cpp" ;;
+  tools-image) build -t "$tools_image" -f "$repo/cpp/tools/Dockerfile" "$repo/cpp/tools" ;;
   export)
     tools bash /src/cpp/scripts/export_models.sh
     chown_back /src/cpp/models
@@ -65,8 +80,13 @@ case "$task" in
     container 'cmake -S . -B /build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_SANITIZE=ON && cmake --build /build/asan && ctest --test-dir /build/asan --output-on-failure'
     ;;
   tsan)
+    if [ -n "$platform" ]; then
+      echo "tsan needs a native x86_64 Linux host (ThreadSanitizer cannot start under emulation)." >&2
+      echo "Run it on an x86 Linux machine, or leave it to CI." >&2
+      exit 2
+    fi
     # TSan cannot start with a high ASLR entropy: run with ASLR off (needs a relaxed seccomp profile).
-    docker run --rm --security-opt seccomp=unconfined -v "$repo:/src" -v sentinel-cpp-build:/build \
+    run --security-opt seccomp=unconfined -v "$repo:/src" -v sentinel-cpp-build:/build \
       -w /src/cpp "$dev_image" setarch x86_64 -R bash /src/cpp/scripts/tsan.sh
     ;;
   rknn)
@@ -81,7 +101,7 @@ case "$task" in
     chown_back /src/cpp/src /src/cpp/tests
     ;;
   *)
-    sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

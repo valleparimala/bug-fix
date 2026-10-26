@@ -1,0 +1,82 @@
+# Building, testing and running on Linux, macOS and Windows
+
+Everything (compiler, OpenVINO, OpenCV, ffmpeg, the Python tooling) runs **inside Docker**, so the only
+things you install on the host are Git and Docker. The helper script has one entry point per OS family:
+
+| Your machine | Run | Notes |
+|---|---|---|
+| Linux (x86_64 or ARM64) | `cpp/scripts/dev.sh <task>` | needs Docker Engine and permission to use it |
+| macOS (Intel or Apple Silicon) | `cpp/scripts/dev.sh <task>` | needs Docker Desktop |
+| Windows | `cpp\scripts\dev.ps1 <task>` (PowerShell) | needs Docker Desktop |
+
+`dev.ps1` is PowerShell: running it from bash fails with `Permission denied`. `dev.sh` is bash: on Windows use the `.ps1`.
+
+## 1. Prerequisites
+
+**Linux**
+```bash
+sudo apt-get install -y git docker.io          # or Docker's own repository / docker-ce
+sudo usermod -aG docker "$USER"                 # then log out and in: run docker without sudo
+docker run --rm hello-world                     # must work without sudo
+```
+
+**macOS**: install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (and Git: `xcode-select --install`
+or `brew install git`), start it, and give it enough memory (Settings, Resources: 8 GB or more).
+macOS ships bash 3.2; `dev.sh` works with it, nothing to install.
+
+**Windows**: Docker Desktop (WSL2 backend) and Git. Use PowerShell for `dev.ps1`.
+
+## 2. First run (all systems)
+
+```bash
+git clone <repo> && cd EDGE-SENTINEL-AI
+git checkout cpp-on-pi-optimization
+
+# model weights: download the release assets into cpp/weights/stage1_vehicle and cpp/weights/stage2_plate
+# (model.pdmodel + model.pdiparams); `export` checks them against cpp/weights/CHECKSUMS.sha256.
+
+cpp/scripts/dev.sh image         # once: C++ toolchain image (Ubuntu 24.04, OpenVINO, OpenCV, ffmpeg)
+cpp/scripts/dev.sh tools-image   # once: Python/Paddle image, used only to convert models
+cpp/scripts/dev.sh export        # weights -> cpp/models/*.onnx and en_dict.txt
+cpp/scripts/dev.sh test          # build with -Werror and run every test
+```
+Windows: the same four tasks as `.\dev.ps1 image | tools-image | export | test` from `cpp\scripts`.
+
+More tasks: `sanitize` (AddressSanitizer + UBSan), `tsan`, `rknn` (Rockchip backend on a test double), `tidy`,
+`format` / `format-fix`, and `golden`, `golden-infer`, `golden-e2e` (regenerate the recorded test data).
+Run the script without arguments to list them.
+
+## 3. Run the stack with the C++ edge service
+
+```bash
+docker compose -f infra/docker/docker-compose.yml up -d
+```
+Add cameras in the dashboard (RTSP or ONVIF), or set `SENTINEL_CAMERAS` on the `edge` service. `LOG_LEVEL=debug`
+on the `edge` service shows per-frame detail. The model files must exist first (`export`).
+
+## 4. Platform notes
+
+* **Apple Silicon and other ARM hosts.** The toolchain image bundles the x86_64 OpenVINO runtime and the
+  recorded test data comes from x86, so `dev.sh` runs the images as `linux/amd64` under emulation
+  (Docker Desktop: Rosetta / QEMU). It is exact but slower: expect the first `image` and `test` to take
+  several times longer. Override with `SENTINEL_PLATFORM=linux/arm64` (OpenVINO is then not available) or
+  `SENTINEL_PLATFORM=` (no flag). `tsan` is not available under emulation; run it on x86 Linux or leave it to CI.
+* **Building for an ARM64 board** (Rockchip RK3588, Raspberry Pi class): `docker buildx build --platform
+  linux/arm64 -f cpp/docker/Dockerfile.edge.arm64 -t sentinel-edge:arm64 --load cpp`. This works from any host.
+* **Files written by containers.** The containers run as root; `dev.sh` hands anything it writes into the repo
+  (models, test data, formatted sources) back to your user. On Windows the question does not arise.
+* **Line endings.** `.gitattributes` keeps `*.sh`, Dockerfiles and `models/en_dict.txt` as LF even on a Windows
+  checkout. With CRLF the OCR dictionary silently breaks every plate read.
+
+## 5. Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `bash: cpp/scripts/dev.ps1: Permission denied` | `dev.ps1` is the PowerShell script. On Linux/macOS use `cpp/scripts/dev.sh`. |
+| `dev.sh: Permission denied` | the executable bit was lost: `chmod +x cpp/scripts/dev.sh`. |
+| `permission denied while trying to connect to the Docker daemon` (Linux) | add yourself to the docker group (section 1) and log in again. |
+| `the Docker daemon is not running` | start Docker Desktop, or `sudo systemctl start docker`. |
+| `export` prints `weights: ... FAILED` or `WARNING - these are not the files the tests were recorded with` | the weights differ from the release the tests were recorded with; re-download both models. A mismatched `.pdmodel` / `.pdiparams` pair gives a malformed export. |
+| `export` ends with `the exported model is malformed` | it lists the offending tensors; see the weights line above and the versions printed under `versions:`. |
+| Build is very slow or runs out of memory on macOS | give Docker Desktop more memory and CPUs; on Apple Silicon see the emulation note. |
+| Files in `cpp/models` are owned by root | you ran the container by hand; `sudo chown -R "$USER" cpp/models`, or use `dev.sh`. |
