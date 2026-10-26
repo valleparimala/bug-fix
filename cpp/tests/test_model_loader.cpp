@@ -1,11 +1,12 @@
-// Backend selection (always built) and the OCR fixed-width path used by static-shape NPUs.
+// Backend selection through the BackendRegistry (always built), config handling of the backend
+// name, and the OCR fixed-width path used by static-shape NPUs.
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <fstream>
 #include <opencv2/core.hpp>
 #include <optional>
-#include <stdexcept>
 #include <string_view>
 
 #include "core/Config.hpp"
@@ -14,23 +15,97 @@
 
 using namespace sentinel::infer;
 
-TEST(ModelLoader, ExplicitBackendsPickTheirFileExtension) {
-  EXPECT_EQ(resolve_model_file("m", "ocr_rec", "openvino"),
+namespace {
+
+class TaggedModel final : public IInferenceModel {
+ public:
+  explicit TaggedModel(std::string label) : tag(std::move(label)) {}
+  std::vector<Tensor> run(const std::vector<NamedTensor>&) override { return {}; }
+  std::string tag;
+};
+
+// A registry with two made-up backends, to show that backends plug in without any other change.
+BackendRegistry fake_registry() {
+  BackendRegistry r;
+  r.add({"cpu-fake", ".onnx", 0, [](const std::string& path, const BackendOptions&) {
+           return std::make_unique<TaggedModel>("cpu-fake:" + path);
+         }});
+  r.add({"npu-fake", ".npu", 10, [](const std::string& path, const BackendOptions&) {
+           return std::make_unique<TaggedModel>("npu-fake:" + path);
+         }});
+  return r;
+}
+
+std::string tag_of(const std::unique_ptr<IInferenceModel>& m) {
+  return dynamic_cast<TaggedModel&>(*m).tag;
+}
+
+std::filesystem::path temp_dir(const std::string& name) {
+  const auto dir = std::filesystem::temp_directory_path() / name;
+  std::filesystem::create_directories(dir);
+  return dir;
+}
+
+}  // namespace
+
+TEST(BackendRegistry, ExplicitBackendsPickTheirFileExtension) {
+  const BackendRegistry r = fake_registry();
+  EXPECT_EQ(r.resolve_model_file("m", "ocr_rec", "cpu-fake"),
             (std::filesystem::path("m") / "ocr_rec.onnx").string());
-  EXPECT_EQ(resolve_model_file("m", "ocr_rec", "rknn"),
-            (std::filesystem::path("m") / "ocr_rec.rknn").string());
+  EXPECT_EQ(r.resolve_model_file("m", "ocr_rec", "npu-fake"),
+            (std::filesystem::path("m") / "ocr_rec.npu").string());
 }
 
-TEST(ModelLoader, AutoFallsBackToOnnxWhenNoRknnFileExists) {
-  EXPECT_EQ(resolve_model_file("no_such_dir", "x", "auto"),
-            (std::filesystem::path("no_such_dir") / "x.onnx").string());
+TEST(BackendRegistry, AutoPrefersTheHighestPriorityBackendWhoseFileExists) {
+  const BackendRegistry r = fake_registry();
+  const auto dir = temp_dir("sentinel_registry_auto");
+  std::ofstream(dir / "x.onnx") << "a";
+  EXPECT_EQ(r.resolve_model_file(dir.string(), "x", "auto"), (dir / "x.onnx").string());
+  std::ofstream(dir / "x.npu") << "b";
+  EXPECT_EQ(r.resolve_model_file(dir.string(), "x", "auto"), (dir / "x.npu").string());
+  // Nothing exists: the lowest-priority (default) backend's name, so the error mentions that file.
+  EXPECT_EQ(r.resolve_model_file(dir.string(), "absent", "auto"), (dir / "absent.onnx").string());
+  std::filesystem::remove_all(dir);
 }
 
-TEST(ModelLoader, UnknownBackendIsRejected) {
-  EXPECT_THROW((void)resolve_model_file("m", "x", "tensorrt"), std::invalid_argument);
+TEST(BackendRegistry, LoadDispatchesByNameOrByFileExtension) {
+  const BackendRegistry r = fake_registry();
+  BackendOptions by_name;
+  by_name.backend = "npu-fake";
+  EXPECT_EQ(tag_of(r.load("any.bin", by_name)), "npu-fake:any.bin");
+  const BackendOptions automatic;  // "auto"
+  EXPECT_EQ(tag_of(r.load("m/x.npu", automatic)), "npu-fake:m/x.npu");
+  EXPECT_EQ(tag_of(r.load("m/x.ONNX", automatic)), "cpu-fake:m/x.ONNX");
+  EXPECT_EQ(tag_of(r.load("m/x.unknown", automatic)), "cpu-fake:m/x.unknown");
+}
+
+TEST(BackendRegistry, AnUnregisteredBackendIsAClearError) {
+  const BackendRegistry r = fake_registry();
   BackendOptions o;
   o.backend = "tensorrt";
-  EXPECT_THROW((void)load_model("x.onnx", o), InferenceError);
+  try {
+    (void)r.load("x.engine", o);
+    FAIL() << "expected InferenceError";
+  } catch (const InferenceError& e) {
+    const std::string msg = e.what();
+    EXPECT_NE(msg.find("tensorrt"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("not compiled"), std::string::npos) << msg;
+    EXPECT_NE(msg.find("cpu-fake"), std::string::npos) << "lists what is available: " << msg;
+  }
+  EXPECT_THROW((void)r.resolve_model_file("m", "x", "tensorrt"), InferenceError);
+  EXPECT_THROW((void)BackendRegistry{}.resolve_model_file("m", "x", "auto"), InferenceError);
+  EXPECT_THROW((void)BackendRegistry{}.load("x.onnx", BackendOptions{}), InferenceError);
+}
+
+TEST(BackendRegistry, ReRegisteringANameReplacesIt) {
+  BackendRegistry r = fake_registry();
+  r.add({"cpu-fake", ".bin", 0, [](const std::string&, const BackendOptions&) {
+           return std::make_unique<TaggedModel>("replaced");
+         }});
+  EXPECT_EQ(r.names(), (std::vector<std::string>{"cpu-fake", "npu-fake"}));
+  BackendOptions o;
+  o.backend = "cpu-fake";
+  EXPECT_EQ(tag_of(r.load("p", o)), "replaced");
 }
 
 TEST(ModelLoader, MissingFileIsAnInferenceError) {
@@ -38,7 +113,12 @@ TEST(ModelLoader, MissingFileIsAnInferenceError) {
   EXPECT_THROW((void)load_model("definitely_missing.onnx", o), InferenceError);
 }
 
-TEST(ModelLoader, AvailabilityMatchesTheBuild) {
+TEST(ModelLoader, DefaultBackendsMatchTheBuild) {
+#ifdef SENTINEL_HAVE_OPENVINO
+  EXPECT_TRUE(backend_available("openvino"));
+#else
+  EXPECT_FALSE(backend_available("openvino"));
+#endif
 #ifdef SENTINEL_HAVE_RKNN
   EXPECT_TRUE(backend_available("rknn"));
 #else
@@ -55,7 +135,7 @@ TEST(ModelLoader, AvailabilityMatchesTheBuild) {
   EXPECT_FALSE(backend_available("nonsense"));
 }
 
-TEST(Config, InferenceBackendIsValidated) {
+TEST(Config, InferenceBackendNameIsOpenAndCheckedAtModelLoad) {
   using sentinel::core::AppConfig;
   const auto with = [](const std::string& value) {
     return AppConfig::from_env([&](std::string_view key) -> std::optional<std::string> {
@@ -66,7 +146,8 @@ TEST(Config, InferenceBackendIsValidated) {
   };
   EXPECT_EQ(AppConfig{}.inference_backend, "auto");
   EXPECT_EQ(with("rknn").inference_backend, "rknn");
-  EXPECT_THROW((void)with("cuda"), std::exception);
+  EXPECT_EQ(with("some-new-backend").inference_backend, "some-new-backend");
+  EXPECT_THROW((void)with(""), sentinel::core::ConfigError);
 }
 
 TEST(OcrPreprocess, FixedWidthIsHonouredForNarrowAndWidePlates) {

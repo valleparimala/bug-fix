@@ -1,0 +1,53 @@
+#pragma once
+// Settings and counters of the edge service, shared by its parts (camera readers, event publisher,
+// supervisor).
+
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+
+#include "ingest/FrameSource.hpp"
+#include "ingest/MotionGate.hpp"
+
+namespace sentinel::edge {
+
+struct EdgeOptions {
+  std::size_t queue_capacity{8};  // frames waiting for inference, across all cameras (drop-oldest)
+  bool motion_gate{true};
+  ingest::MotionGateParams motion;
+  ingest::SourceOptions source;
+  std::chrono::milliseconds directory_poll{5000};
+  std::chrono::milliseconds reconnect_delay{5000};
+  std::chrono::milliseconds stats_interval{30000};
+  int jpeg_quality{85};  // of the frame attached to published events
+};
+
+// Monotonic counters (a consistent-enough snapshot; each value is read atomically).
+struct EdgeStats {
+  std::uint64_t frames_read{0};     // delivered by sources
+  std::uint64_t frames_gated{0};    // dropped by the motion gate (nothing moved)
+  std::uint64_t frames_queued{0};   // handed to inference
+  std::uint64_t frames_dropped{0};  // evicted from a full queue (inference too slow)
+  std::uint64_t frames_inferred{0};
+  std::uint64_t events_published{0};
+  std::uint64_t event_failures{0};
+  std::uint64_t source_errors{0};
+  std::uint64_t inference_errors{0};
+  std::size_t cameras_running{0};
+};
+
+// The live counters behind EdgeStats, written by several threads.
+struct EdgeCounters {
+  std::atomic<std::uint64_t> frames_read{0};
+  std::atomic<std::uint64_t> frames_gated{0};
+  std::atomic<std::uint64_t> frames_queued{0};
+  std::atomic<std::uint64_t> frames_dropped{0};
+  std::atomic<std::uint64_t> frames_inferred{0};
+  std::atomic<std::uint64_t> events_published{0};
+  std::atomic<std::uint64_t> event_failures{0};
+  std::atomic<std::uint64_t> source_errors{0};
+  std::atomic<std::uint64_t> inference_errors{0};
+};
+
+}  // namespace sentinel::edge

@@ -43,7 +43,7 @@ class AmqpEventSink final : public IEventSink {
  private:
   worker::AmqpConfig config_;
   std::string routing_key_;
-  std::unique_ptr<worker::ITransport> transport_;
+  std::unique_ptr<worker::IMessagePublisher> transport_;
 };
 
 class MqttEventSink final : public IEventSink {

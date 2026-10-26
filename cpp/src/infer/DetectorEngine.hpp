@@ -8,17 +8,9 @@
 #include <vector>
 
 #include "infer/InferenceModel.hpp"
+#include "infer/Interfaces.hpp"
 
 namespace sentinel::infer {
-
-struct RawBox {
-  int x1{0};
-  int y1{0};
-  int x2{0};
-  int y2{0};
-  double conf{0.0};
-  int cls_id{0};
-};
 
 // BGR frame -> model inputs: RGB, resized to target x target (bilinear), /255, CHW, plus
 // scale_factor = [target/h, target/w]. Exposed for testing.
@@ -28,13 +20,13 @@ struct DetectorInputs {
 };
 [[nodiscard]] DetectorInputs preprocess_detector(const cv::Mat& bgr, int target_size);
 
-class DetectorEngine {
+class DetectorEngine final : public IObjectDetector {
  public:
   DetectorEngine(std::unique_ptr<IInferenceModel> model, int target_size);
 
   // Detections with confidence >= threshold, boxes clipped to the image and larger than 5 px,
   // in model order. Images smaller than 10 px on a side yield nothing.
-  [[nodiscard]] std::vector<RawBox> predict(const cv::Mat& bgr, double threshold);
+  [[nodiscard]] std::vector<RawBox> predict(const cv::Mat& bgr, double threshold) override;
 
  private:
   std::unique_ptr<IInferenceModel> model_;

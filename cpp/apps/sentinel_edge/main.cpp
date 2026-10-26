@@ -22,6 +22,7 @@
 #include "edge/EdgeConfig.hpp"
 #include "edge/EdgeService.hpp"
 #include "edge/EventSink.hpp"
+#include "infer/InferenceModel.hpp"
 #include "infer/ModelSet.hpp"
 #include "pipeline/AlprPipeline.hpp"
 

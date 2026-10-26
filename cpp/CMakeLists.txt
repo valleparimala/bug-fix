@@ -65,6 +65,8 @@ add_library(sentinel_infer STATIC
   src/infer/DetectorEngine.cpp
   src/infer/OcrEngine.cpp
   src/pipeline/AlprPipeline.cpp
+  src/pipeline/VehicleTracker.cpp
+  src/pipeline/PlateReader.cpp
   src/ingest/MotionGate.cpp
   src/worker/Worker.cpp)
 target_include_directories(sentinel_infer PUBLIC src)
@@ -115,6 +117,8 @@ add_library(sentinel_edge_lib STATIC
   src/edge/CameraDirectory.cpp
   src/edge/EdgeConfig.cpp
   src/edge/EdgeService.cpp
+  src/edge/CameraReader.cpp
+  src/edge/EventPublisher.cpp
   src/edge/EventSink.cpp)
 target_include_directories(sentinel_edge_lib PUBLIC src)
 target_link_libraries(sentinel_edge_lib PUBLIC sentinel_infer sentinel_amqp PkgConfig::FFMPEG CURL::libcurl

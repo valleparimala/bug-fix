@@ -22,20 +22,36 @@ struct Delivery {
   std::string body;
 };
 
-class ITransport {
+// Receiving side: what a consumer needs.
+class IMessageConsumer {
  public:
-  ITransport() = default;
-  virtual ~ITransport() = default;
-  ITransport(const ITransport&) = delete;
-  ITransport& operator=(const ITransport&) = delete;
-  ITransport(ITransport&&) = delete;
-  ITransport& operator=(ITransport&&) = delete;
+  IMessageConsumer() = default;
+  virtual ~IMessageConsumer() = default;
+  IMessageConsumer(const IMessageConsumer&) = delete;
+  IMessageConsumer& operator=(const IMessageConsumer&) = delete;
+  IMessageConsumer(IMessageConsumer&&) = delete;
+  IMessageConsumer& operator=(IMessageConsumer&&) = delete;
 
   // Next message, or nullopt when nothing arrived within `timeout`. Throws TransportError.
   virtual std::optional<Delivery> next(std::chrono::milliseconds timeout) = 0;
   virtual void ack(std::uint64_t tag) = 0;
+};
+
+// Sending side: what a producer needs (the event sinks depend on this alone).
+class IMessagePublisher {
+ public:
+  IMessagePublisher() = default;
+  virtual ~IMessagePublisher() = default;
+  IMessagePublisher(const IMessagePublisher&) = delete;
+  IMessagePublisher& operator=(const IMessagePublisher&) = delete;
+  IMessagePublisher(IMessagePublisher&&) = delete;
+  IMessagePublisher& operator=(IMessagePublisher&&) = delete;
+
   // Persistent publish; returns once the broker confirmed it. Throws TransportError.
   virtual void publish(const std::string& routing_key, const std::string& body) = 0;
 };
+
+// A full broker connection (the queue worker consumes, acknowledges and publishes on one).
+class ITransport : public IMessageConsumer, public IMessagePublisher {};
 
 }  // namespace sentinel::worker

@@ -48,9 +48,8 @@ void validate(const AppConfig& c) {
   } catch (const std::regex_error& e) {
     throw ConfigError(std::string("PLATE_REGEX is not a valid regular expression: ") + e.what());
   }
-  require(c.inference_backend == "auto" || c.inference_backend == "openvino" ||
-              c.inference_backend == "rknn",
-          "INFERENCE_BACKEND must be auto, openvino or rknn");
+  // Which names exist depends on the build (BackendRegistry): an unknown one fails at model load.
+  require(!c.inference_backend.empty(), "INFERENCE_BACKEND must not be empty (use auto)");
   require(c.category_buffer_size >= 1, "CATEGORY_BUFFER_SIZE must be >= 1");
   require(c.track_grace_sec >= 0.0, "TRACK_GRACE_SEC must be >= 0");
   require(c.plate_min_aspect > 0.0 && c.plate_min_aspect <= c.plate_max_aspect,

@@ -1,115 +1,29 @@
 #include "edge/EdgeService.hpp"
 
 #include <algorithm>
-#include <condition_variable>
-#include <mutex>
-#include <opencv2/imgcodecs.hpp>
-#include <set>
+#include <map>
+#include <optional>
 #include <thread>
 #include <utility>
 
-#include "core/Base64.hpp"
-#include "core/BoundedQueue.hpp"
 #include "core/Log.hpp"
+#include "edge/EventPublisher.hpp"
 
 namespace sentinel::edge {
-namespace {
-
-struct QueuedFrame {
-  std::string camera_id;
-  cv::Mat bgr;
-};
 
 using namespace std::chrono_literals;
 
-}  // namespace
-
+// Supervisor + inference loop. Reading cameras is CameraReader's job, building events
+// EventPublisher's.
 struct EdgeService::Impl {
-  // One reader thread per camera.
-  struct Runner {
-    CameraConfig config;
-    std::atomic<bool> stop{false};
-    std::mutex source_mutex;
-    ingest::IFrameSource* current{
-        nullptr};  // guarded by source_mutex; lets the supervisor interrupt
-    std::thread thread;
-
-    explicit Runner(CameraConfig c) : config(std::move(c)) {}
-  };
-
-  Impl(EdgeOptions o, ICameraDirectory& d, SourceFactory f, pipeline::AlprPipeline& p,
+  Impl(EdgeOptions o, ICameraDirectory& d, SourceFactory f, pipeline::IFrameAnalyzer& a,
        IEventSink& s, std::function<std::string()> ids, WallClock c)
       : options(std::move(o)),
         directory(d),
         open_source(std::move(f)),
-        pipeline(p),
-        sink(s),
-        event_ids(std::move(ids)),
-        clock(std::move(c)),
+        analyzer(a),
+        publisher(s, std::move(ids), std::move(c), options.jpeg_quality),
         queue(options.queue_capacity) {}
-
-  // --- camera reader thread ------------------------------------------------------------------
-  void interruptible_sleep(Runner& r, std::chrono::milliseconds total) const {
-    for (auto waited = 0ms; waited < total && !r.stop.load(); waited += 50ms)
-      std::this_thread::sleep_for(50ms);
-  }
-
-  void read_camera(Runner& r) {
-    ingest::SourceOptions source_options = options.source;
-    source_options.cancel = &r.stop;  // also aborts a connection attempt in progress
-    while (!r.stop.load()) {
-      try {
-        std::unique_ptr<ingest::IFrameSource> source = open_source(r.config, source_options);
-        {
-          const std::lock_guard<std::mutex> lock(r.source_mutex);
-          r.current = source.get();
-        }
-        core::log_info("camera connected",
-                       {{"camera", r.config.id},
-                        {"decode", source->hardware_decoding() ? "hardware" : "software"}});
-        ingest::MotionGate gate(options.motion);
-        while (!r.stop.load()) {
-          std::optional<ingest::Frame> frame = source->next();
-          if (!frame) break;  // end of stream, or interrupted
-          ++counters.frames_read;
-          if (options.motion_gate && !gate.update(frame->bgr, frame->pts_seconds).pass) {
-            ++counters.frames_gated;
-            continue;
-          }
-          ++counters.frames_queued;
-          if (queue.push({r.config.id, std::move(frame->bgr)})) ++counters.frames_dropped;
-        }
-        {
-          const std::lock_guard<std::mutex> lock(r.source_mutex);
-          r.current = nullptr;
-        }
-        if (!r.stop.load()) {
-          core::log_warn("stream ended, reconnecting", {{"camera", r.config.id}});
-          interruptible_sleep(r, options.reconnect_delay);
-        }
-      } catch (const ingest::SourceError& e) {
-        {
-          const std::lock_guard<std::mutex> lock(r.source_mutex);
-          r.current = nullptr;
-        }
-        if (r.stop.load()) break;
-        ++counters.source_errors;
-        core::log_error(std::string("camera source error, retrying: ") + e.what(),
-                        {{"camera", r.config.id}});
-        interruptible_sleep(r, options.reconnect_delay);
-      } catch (const std::exception& e) {
-        {
-          const std::lock_guard<std::mutex> lock(r.source_mutex);
-          r.current = nullptr;
-        }
-        if (r.stop.load()) break;
-        ++counters.source_errors;
-        core::log_error(std::string("unexpected camera error: ") + e.what(),
-                        {{"camera", r.config.id}});
-        interruptible_sleep(r, options.reconnect_delay);
-      }
-    }
-  }
 
   // --- inference thread ----------------------------------------------------------------------
   void infer_loop() {
@@ -120,9 +34,15 @@ struct EdgeService::Impl {
         continue;
       }
       try {
-        const pipeline::FrameResult result = pipeline.process(item->camera_id, item->bgr);
+        const pipeline::FrameResult result = analyzer.process(item->camera_id, item->bgr);
         ++counters.frames_inferred;
-        if (result.publish) publish_event(item->camera_id, item->bgr, result);
+        if (result.publish) {
+          if (publisher.publish(item->camera_id, item->bgr, result)) {
+            ++counters.events_published;
+          } else {
+            ++counters.event_failures;
+          }
+        }
       } catch (const std::exception& e) {
         ++counters.inference_errors;
         core::log_error(std::string("inference failed: ") + e.what(),
@@ -131,62 +51,24 @@ struct EdgeService::Impl {
     }
   }
 
-  void publish_event(const std::string& camera_id, const cv::Mat& frame,
-                     const pipeline::FrameResult& result) {
-    std::vector<unsigned char> jpeg;
-    cv::imencode(".jpg", frame, jpeg, {cv::IMWRITE_JPEG_QUALITY, options.jpeg_quality});
-
-    events::DetectionEvent event;
-    event.event_id = event_ids();
-    event.camera_id = camera_id;
-    event.timestamp = clock();
-    event.detections = result.detections;
-    event.situations = result.situations;
-    event.frame_data = core::base64_encode(jpeg);
-    try {
-      sink.publish(event);
-      ++counters.events_published;
-    } catch (const std::exception& e) {
-      ++counters.event_failures;
-      core::log_error(std::string("event not delivered: ") + e.what());
-    }
-  }
-
   // --- supervisor ----------------------------------------------------------------------------
-  void start_runner(const CameraConfig& cfg) {
-    auto runner = std::make_unique<Runner>(cfg);
-    Runner* raw = runner.get();
-    raw->thread = std::thread([this, raw] { read_camera(*raw); });
-    runners.emplace(cfg.id, std::move(runner));
-    core::log_info("camera started", {{"camera", cfg.id}, {"source", core::redact_url(cfg.url)}});
-  }
-
-  void stop_runner(Runner& r) {
-    r.stop.store(true);
-    {
-      const std::lock_guard<std::mutex> lock(r.source_mutex);
-      if (r.current != nullptr) r.current->interrupt();
-    }
-    if (r.thread.joinable()) r.thread.join();
-  }
-
   void reconcile(const std::vector<CameraConfig>& wanted) {
-    std::set<std::string> wanted_ids;
-    for (const CameraConfig& cfg : wanted) wanted_ids.insert(cfg.id);
-
-    for (auto it = runners.begin(); it != runners.end();) {
+    for (auto it = readers.begin(); it != readers.end();) {
       const auto cfg = std::find_if(wanted.begin(), wanted.end(),
                                     [&](const CameraConfig& c) { return c.id == it->first; });
-      if (cfg == wanted.end() || cfg->url != it->second->config.url) {
+      if (cfg == wanted.end() || cfg->url != it->second->config().url) {
         core::log_info("camera stopped (removed or changed)", {{"camera", it->first}});
-        stop_runner(*it->second);
-        it = runners.erase(it);
+        it->second->stop();
+        it = readers.erase(it);
       } else {
         ++it;
       }
     }
     for (const CameraConfig& cfg : wanted) {
-      if (runners.count(cfg.id) == 0) start_runner(cfg);
+      if (readers.count(cfg.id) != 0) continue;
+      auto reader = std::make_unique<CameraReader>(cfg, options, open_source, queue, counters);
+      reader->start();
+      readers.emplace(cfg.id, std::move(reader));
     }
   }
 
@@ -236,7 +118,7 @@ struct EdgeService::Impl {
                             e.what());
           directory_failing = true;
         }
-        cameras_running.store(runners.size());  // the truth, whether or not the poll succeeded
+        cameras_running.store(readers.size());  // the truth, whether or not the poll succeeded
         next_poll = now + options.directory_poll;
       }
       if (now >= next_stats) {
@@ -246,8 +128,7 @@ struct EdgeService::Impl {
       std::this_thread::sleep_for(50ms);
     }
 
-    for (auto& entry : runners) stop_runner(*entry.second);
-    runners.clear();
+    readers.clear();  // each reader's destructor stops and joins its thread
     cameras_running.store(0);
     inference_stop.store(true);
     queue.close();
@@ -255,36 +136,23 @@ struct EdgeService::Impl {
     log_stats();
   }
 
-  struct Counters {
-    std::atomic<std::uint64_t> frames_read{0};
-    std::atomic<std::uint64_t> frames_gated{0};
-    std::atomic<std::uint64_t> frames_queued{0};
-    std::atomic<std::uint64_t> frames_dropped{0};
-    std::atomic<std::uint64_t> frames_inferred{0};
-    std::atomic<std::uint64_t> events_published{0};
-    std::atomic<std::uint64_t> event_failures{0};
-    std::atomic<std::uint64_t> source_errors{0};
-    std::atomic<std::uint64_t> inference_errors{0};
-  };
-
   EdgeOptions options;
   ICameraDirectory& directory;
   SourceFactory open_source;
-  pipeline::AlprPipeline& pipeline;
-  IEventSink& sink;
-  std::function<std::string()> event_ids;
-  WallClock clock;
-  core::BoundedQueue<QueuedFrame> queue;
-  std::map<std::string, std::unique_ptr<Runner>> runners;  // supervisor thread only
-  Counters counters;
+  pipeline::IFrameAnalyzer& analyzer;
+  EventPublisher publisher;
+  FrameQueue queue;
+  EdgeCounters counters;
   std::atomic<std::size_t> cameras_running{0};
   std::atomic<bool> inference_stop{false};
+  // Declared last so it is destroyed first: readers hold references to the members above.
+  std::map<std::string, std::unique_ptr<CameraReader>> readers;  // supervisor thread only
 };
 
 EdgeService::EdgeService(EdgeOptions options, ICameraDirectory& directory,
-                         SourceFactory open_source, pipeline::AlprPipeline& pipeline,
+                         SourceFactory open_source, pipeline::IFrameAnalyzer& analyzer,
                          IEventSink& sink, std::function<std::string()> event_ids, WallClock clock)
-    : impl_(std::make_unique<Impl>(std::move(options), directory, std::move(open_source), pipeline,
+    : impl_(std::make_unique<Impl>(std::move(options), directory, std::move(open_source), analyzer,
                                    sink, std::move(event_ids), std::move(clock))) {}
 
 EdgeService::~EdgeService() = default;

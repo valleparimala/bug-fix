@@ -19,6 +19,7 @@
 #include "core/Config.hpp"
 #include "core/Log.hpp"
 #include "core/Uuid.hpp"
+#include "infer/InferenceModel.hpp"
 #include "infer/ModelSet.hpp"
 #include "pipeline/AlprPipeline.hpp"
 #include "worker/AmqpTransport.hpp"

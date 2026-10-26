@@ -4,11 +4,14 @@
 #include <utility>
 
 #include "core/Log.hpp"
+#include "infer/DetectorEngine.hpp"
 #include "infer/InferenceModel.hpp"
+#include "infer/OcrEngine.hpp"
 
 namespace sentinel::infer {
 
-ModelSet load_models(const core::AppConfig& config, const std::string& models_dir) {
+ModelSet load_models(const core::AppConfig& config, const std::string& models_dir,
+                     const BackendRegistry& backends) {
   BackendOptions common;
   common.backend = config.inference_backend;
   common.threads = config.cpu_threads;
@@ -25,14 +28,14 @@ ModelSet load_models(const core::AppConfig& config, const std::string& models_di
   if (config.ocr_cpu_threads > 0) ocr_options.threads = config.ocr_cpu_threads;
 
   const auto path = [&](const std::string& stem) {
-    return resolve_model_file(models_dir, stem, config.inference_backend);
+    return backends.resolve_model_file(models_dir, stem, config.inference_backend);
   };
 
   ModelSet set;
   const auto load_timed = [&](const std::string& stem, const BackendOptions& options) {
     const std::string file = path(stem);
     const auto start = std::chrono::steady_clock::now();
-    auto model = load_model(file, options);
+    auto model = backends.load(file, options);
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now() - start)
                         .count();

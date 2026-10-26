@@ -14,6 +14,8 @@
 #include <set>
 
 #include "GoldenConfig.hpp"
+#include "infer/DetectorEngine.hpp"
+#include "infer/OcrEngine.hpp"
 #include "pipeline/AlprPipeline.hpp"
 #include "pipeline/FrameBudget.hpp"
 
