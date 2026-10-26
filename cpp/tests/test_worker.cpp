@@ -271,7 +271,9 @@ TEST(Worker, FrameBudgetStrideDropsFramesBeforeDecodingButAcksThem) {
 
   EXPECT_EQ(rig.handler_calls, 2) << "every 3rd frame is processed";
   EXPECT_EQ(t.acked.size(), 6U) << "dropped frames are acknowledged";
-  EXPECT_EQ(stats->counter("frames_in"), 6);
+  // The fake handler does not count processed frames (the real pipeline does): only drops show
+  // here.
+  EXPECT_EQ(stats->counter("frames_in"), 4);
   EXPECT_EQ(stats->counter("drop_stride"), 4);
   EXPECT_EQ(stats->calls("decode"), 2) << "dropped frames are never decoded";
 }

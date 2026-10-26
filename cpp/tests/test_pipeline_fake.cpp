@@ -324,3 +324,13 @@ TEST(AlprPipelineFake, BoxesBelowTheSizeGateAreDropped) {
                                   {0.9F, 0.9F}, dict);
   EXPECT_TRUE(pipe->process("cam1", cv::Mat(400, 640, CV_8UC3)).detections.empty());
 }
+
+// The [STATS] line's `in` / `proc` rates come from these two counters; the edge service has no
+// other place that counts frames as they reach the AI.
+TEST(AlprPipelineFake, CountsEveryFrameItReceivesAndProcesses) {
+  const auto dict = std::filesystem::temp_directory_path() / "sentinel_pipeline_dict_counts.txt";
+  auto pipe = pipeline_with_boxes({{{100, 100, 300, 300}}}, {1}, {0.9F}, dict);
+  for (int i = 0; i < 3; ++i) (void)pipe->process("cam1", cv::Mat(400, 640, CV_8UC3));
+  EXPECT_EQ(pipe->stats()->counter("frames_in"), 3);
+  EXPECT_EQ(pipe->stats()->counter("frames_proc"), 3);
+}

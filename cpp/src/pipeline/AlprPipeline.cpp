@@ -59,6 +59,7 @@ AlprPipeline::AlprPipeline(core::AppConfig config,
 }
 
 FrameResult AlprPipeline::process(const std::string& camera_id, const cv::Mat& frame) {
+  stats_->count("frames_in");
   stats_->count("frames_proc");
   const StatsFlush flush(*stats_, registry_);
   const auto frame_timer = stats_->timer("frame");

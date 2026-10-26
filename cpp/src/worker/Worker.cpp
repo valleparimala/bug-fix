@@ -46,10 +46,12 @@ void Worker::handle(ITransport& transport, const Delivery& delivery) {
     const double timestamp = msg.value("timestamp", clock_());
     const std::string frame_b64 = msg.at("frame_data").get<std::string>();
 
-    // Frame budget: drop before paying for base64 / JPEG decode.
-    if (pipeline_stats_) pipeline_stats_->count("frames_in");
+    // Frame budget: drop before paying for base64 / JPEG decode. A processed frame is counted as
+    // "frames_in" by the pipeline itself; only the frames dropped here are counted here, so `in`
+    // = processed + dropped for the queue worker and = processed for the edge service.
     if (budget_) {
       if (const auto reason = budget_->drop_reason(camera_id, timestamp, clock_())) {
+        pipeline_stats_->count("frames_in");
         pipeline_stats_->count(std::string("drop_") + pipeline::drop_reason_name(*reason));
         core::log_debug("frame dropped by the budget",
                         {{"camera", camera_id}, {"reason", pipeline::drop_reason_name(*reason)}});
