@@ -103,9 +103,11 @@ Run: `docker compose -f docker-compose.yml -f docker-compose.edge.yml up -d` (ad
 for MQTT) in infra/docker, after `dev.ps1 image` and `dev.ps1 export`.
 
 ## Phase 6 findings and honest gaps
-- Hardware decoding (`EDGE_HWACCEL=vaapi|qsv|...`) is implemented with automatic software fallback, but
-  this laptop/container has no GPU video device, so only the fallback path was exercised. It must be
-  validated on the real N100 (QSV/VAAPI) and RK3588 (RKMPP needs a Rockchip FFmpeg build).
+- Hardware decoding: `EDGE_HWACCEL=auto` (the default) tries cuda, vaapi, qsv and falls back to software;
+  a name (`vaapi`, `qsv`, `cuda`, ...) forces one device, empty forces software. NVIDIA NVDEC is verified on
+  an RTX 5050 laptop (Docker `--gpus all`, `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`): about 85%
+  less CPU time on 1080p H.264 (0.79 s vs 5.1 s per minute of video). VAAPI/QSV (N100) and RK3588 (RKMPP
+  needs a Rockchip FFmpeg build) still need the real hardware.
 - Sub-stream: the edge service reads whatever URL the `cameras` table holds. The Go ONVIF helper still
   rewrites sub-stream URLs to the main stream (`subtype=0`); that one-line Go change (use the sub-stream
   for AI) is outside the C++ tree and still to be made.

@@ -18,6 +18,8 @@ extern "C" {
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -29,6 +31,10 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr std::int64_t kNoTimestamp = std::numeric_limits<std::int64_t>::min();  // AV_NOPTS_VALUE
+constexpr std::string_view kAutoHwaccel = "auto";
+// Tried in this order by hwaccel "auto": Nvidia NVDEC, then Intel/AMD VA-API, then Intel Quick
+// Sync.
+constexpr std::array<std::string_view, 3> kAutoCandidates = {"cuda", "vaapi", "qsv"};
 
 std::string av_error(int code) {
   std::array<char, AV_ERROR_MAX_STRING_SIZE> buf{};
@@ -215,15 +221,37 @@ class FfmpegSource final : public IFrameSource {
     interval_ = options_.target_fps > 0.0 ? 1.0 / options_.target_fps : 0.0;
   }
 
+  // "" = software, "auto" = first device that works (cuda, vaapi, qsv), otherwise one FFmpeg device
+  // type name. A device that cannot be used is never fatal: decoding falls back to the CPU.
   void setup_hardware(const AVCodec* codec) {
     if (options_.hwaccel.empty()) {
       return;
     }
-    const AVHWDeviceType type = av_hwdevice_find_type_by_name(options_.hwaccel.c_str());
-    if (type == AV_HWDEVICE_TYPE_NONE) {
+    if (options_.hwaccel == kAutoHwaccel) {
+      for (const std::string_view candidate : kAutoCandidates) {
+        if (try_hardware(codec, std::string(candidate))) {
+          return;
+        }
+      }
+      core::log_info("no hardware decoder found; using software decoding");
+      return;
+    }
+    if (av_hwdevice_find_type_by_name(options_.hwaccel.c_str()) == AV_HWDEVICE_TYPE_NONE) {
       throw SourceError("unknown hardware acceleration '" + options_.hwaccel + "'");
     }
+    if (!try_hardware(codec, options_.hwaccel)) {
+      core::log_warn("hardware decoding '" + options_.hwaccel +
+                     "' is not available here; using software decoding");
+    }
+  }
 
+  // Enables the named device for this decoder; returns false (and changes nothing) when the codec
+  // or the device does not support it.
+  bool try_hardware(const AVCodec* codec, const std::string& name) {
+    const AVHWDeviceType type = av_hwdevice_find_type_by_name(name.c_str());
+    if (type == AV_HWDEVICE_TYPE_NONE) {
+      return false;
+    }
     AVPixelFormat hw_fmt = AV_PIX_FMT_NONE;
     for (int i = 0;; ++i) {
       const AVCodecHWConfig* cfg = avcodec_get_hw_config(codec, i);
@@ -236,19 +264,23 @@ class FfmpegSource final : public IFrameSource {
         break;
       }
     }
+    if (hw_fmt == AV_PIX_FMT_NONE) {
+      return false;
+    }
+    // The device path names a render node (vaapi, qsv); cuda picks its GPU by ordinal.
+    const bool use_path = !options_.hwaccel_device.empty() && name != "cuda";
     AVBufferRef* device = nullptr;
-    const char* path = options_.hwaccel_device.empty() ? nullptr : options_.hwaccel_device.c_str();
-    if (hw_fmt == AV_PIX_FMT_NONE || av_hwdevice_ctx_create(&device, type, path, nullptr, 0) < 0) {
-      core::log_warn("hardware decoding '" + options_.hwaccel +
-                     "' is not available here; using software decoding");
-      return;
+    if (av_hwdevice_ctx_create(&device, type, use_path ? options_.hwaccel_device.c_str() : nullptr,
+                               nullptr, 0) < 0) {
+      return false;
     }
     hw_device_.reset(device);
     hw_pix_fmt_ = hw_fmt;
     codec_->hw_device_ctx = av_buffer_ref(hw_device_.get());
     codec_->opaque = &hw_pix_fmt_;
     codec_->get_format = &pick_hw_format;
-    core::log_info("hardware decoding enabled: " + options_.hwaccel);
+    core::log_info("hardware decoding enabled: " + name);
+    return true;
   }
 
   void rewind() {

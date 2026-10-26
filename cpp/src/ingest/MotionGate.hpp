@@ -39,6 +39,12 @@ class MotionGate {
  private:
   MotionGateParams params_;
   cv::Mat background_;  // CV_32F, analysis size
+  // Scratch images reused on every frame (same size each time), so update() does not allocate.
+  cv::Mat small_;
+  cv::Mat grey_;
+  cv::Mat current_;
+  cv::Mat diff_;
+  cv::Mat changed_mask_;
   int frames_seen_{0};
   double last_motion_{-1e18};
 };

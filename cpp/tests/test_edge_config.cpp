@@ -30,7 +30,7 @@ TEST(EdgeConfig, DefaultsMatchTheDocumentedBehaviour) {
   EXPECT_DOUBLE_EQ(c.options.source.target_fps, 5.0);
   EXPECT_TRUE(c.options.source.loop) << "video files act as live cameras by default";
   EXPECT_TRUE(c.options.source.realtime);
-  EXPECT_TRUE(c.options.source.hwaccel.empty()) << "software decoding unless asked otherwise";
+  EXPECT_EQ(c.options.source.hwaccel, "auto") << "hardware decoding when a device exists";
   EXPECT_TRUE(c.options.motion_gate);
   EXPECT_EQ(c.options.queue_capacity, 8U);
   EXPECT_EQ(c.options.stats_interval, std::chrono::seconds(30));

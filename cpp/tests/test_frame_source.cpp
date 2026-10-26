@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <opencv2/imgproc.hpp>
@@ -161,4 +162,32 @@ TEST(FrameSource, HardwareDecodingIsOptionalAndFallsBackToSoftware) {
   auto source = open_ffmpeg_source(path, o);
   EXPECT_FALSE(source->hardware_decoding()) << "no device -> software decoding with a warning";
   EXPECT_TRUE(source->next().has_value()) << "and decoding still works";
+}
+
+TEST(FrameSource, AutoHardwareDetectionNeverFailsAndFallsBackToSoftware) {
+  const std::string path = make_video("sentinel_src_auto.avi");
+  SourceOptions o = base_options();
+  o.hwaccel = "auto";  // no GPU in the test container: every candidate is skipped
+  auto source = open_ffmpeg_source(path, o);
+  EXPECT_FALSE(source->hardware_decoding());
+  EXPECT_TRUE(source->next().has_value()) << "software decoding still delivers frames";
+}
+
+// Opt-in check on a machine with a GPU: SENTINEL_TEST_VIDEO=<h264 file>
+// SENTINEL_TEST_HWACCEL=<name>.
+TEST(FrameSource, HardwareDecodeOnThisMachineWhenRequested) {
+  const char* video = std::getenv("SENTINEL_TEST_VIDEO");    // NOLINT(concurrency-mt-unsafe)
+  const char* accel = std::getenv("SENTINEL_TEST_HWACCEL");  // NOLINT(concurrency-mt-unsafe)
+  if (video == nullptr || accel == nullptr) {
+    GTEST_SKIP() << "set SENTINEL_TEST_VIDEO and SENTINEL_TEST_HWACCEL to run";
+  }
+  SourceOptions o = base_options();
+  o.hwaccel = accel;
+  auto source = open_ffmpeg_source(video, o);
+  EXPECT_TRUE(source->hardware_decoding()) << accel << " was requested but is not in use";
+  int frames = 0;
+  while (source->next().has_value()) {
+    ++frames;
+  }
+  EXPECT_GE(frames, 5);
 }

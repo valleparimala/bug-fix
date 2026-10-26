@@ -11,7 +11,7 @@
 //   FRAME_WIDTH, FRAME_HEIGHT AI frame size (default 1280 x 720; existing variable names)
 //   EDGE_MOTION_GATE          on/off (default on); EDGE_MOTION_MIN_CHANGED, EDGE_MOTION_HOLD_SECONDS
 //   EDGE_QUEUE_CAPACITY       frames buffered for inference (default 8, oldest dropped)
-//   EDGE_HWACCEL              "", vaapi, qsv, cuda, drm ...; EDGE_HWACCEL_DEVICE e.g. /dev/dri/renderD128
+//   EDGE_HWACCEL              auto (default), "" = software, or vaapi, qsv, cuda, drm ...; EDGE_HWACCEL_DEVICE e.g. /dev/dri/renderD128
 //   EDGE_DECODE_THREADS       software decoder threads per camera (default 2)
 //   EDGE_STATS_INTERVAL_SECONDS  how often the counters are logged (default 30)
 //   EDGE_LOOP_FILES, EDGE_REALTIME_FILES   play video files like live cameras (default on, on)

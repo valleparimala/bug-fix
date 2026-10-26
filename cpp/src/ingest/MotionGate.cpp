@@ -28,30 +28,25 @@ MotionDecision MotionGate::update(const cv::Mat& bgr, double now_seconds) {
 
   const double scale = static_cast<double>(params_.analysis_width) / bgr.cols;
   const int h = std::max(1, static_cast<int>(bgr.rows * scale));
-  cv::Mat small;
   // INTER_AREA averages whole blocks of pixels, which already suppresses sensor noise.
-  cv::resize(bgr, small, cv::Size(params_.analysis_width, h), 0, 0, cv::INTER_AREA);
-  cv::Mat grey;
-  cv::cvtColor(small, grey, cv::COLOR_BGR2GRAY);
-  cv::Mat current;
-  grey.convertTo(current, CV_32F);
+  cv::resize(bgr, small_, cv::Size(params_.analysis_width, h), 0, 0, cv::INTER_AREA);
+  cv::cvtColor(small_, grey_, cv::COLOR_BGR2GRAY);
+  grey_.convertTo(current_, CV_32F);
 
   MotionDecision decision;
   ++frames_seen_;
-  if (background_.empty() || background_.size() != current.size()) {
-    current.copyTo(background_);
+  if (background_.empty() || background_.size() != current_.size()) {
+    current_.copyTo(background_);
     decision.pass = true;  // nothing to compare against yet
     return decision;
   }
 
-  cv::Mat diff;
-  cv::absdiff(current, background_, diff);
-  cv::Mat changed_mask;
-  cv::threshold(diff, changed_mask, params_.pixel_threshold, 255, cv::THRESH_BINARY);
+  cv::absdiff(current_, background_, diff_);
+  cv::threshold(diff_, changed_mask_, params_.pixel_threshold, 255, cv::THRESH_BINARY);
   decision.changed =
-      static_cast<double>(cv::countNonZero(changed_mask)) / static_cast<double>(current.total());
+      static_cast<double>(cv::countNonZero(changed_mask_)) / static_cast<double>(current_.total());
   decision.motion = decision.changed >= params_.min_changed_fraction;
-  cv::accumulateWeighted(current, background_, params_.background_rate);
+  cv::accumulateWeighted(current_, background_, params_.background_rate);
 
   if (decision.motion) {
     last_motion_ = now_seconds;
