@@ -11,7 +11,7 @@
 #   cpp/scripts/dev.sh rknn         RKNN backend against the runtime test double
 #   cpp/scripts/dev.sh tidy         clang-tidy over src/
 #   cpp/scripts/dev.sh format       check clang-format (format-fix rewrites)
-#   cpp/scripts/dev.sh golden | golden-infer | golden-e2e [generator args]   regenerate test data
+#   cpp/scripts/dev.sh golden | golden-infer | golden-e2e [generator args] | golden-e2e-pi   regenerate test data
 #
 # Environment: SENTINEL_PLATFORM=linux/amd64|linux/arm64|"" overrides the image platform (see below).
 # Run it with bash: ./cpp/scripts/dev.sh export. dev.ps1 is the Windows PowerShell twin and cannot be
@@ -73,6 +73,15 @@ case "$task" in
     tools python /src/cpp/tests/golden/gen_e2e_golden.py "$@"
     chown_back /src/cpp/tests/golden /src/cpp/tests/fixtures_e2e
     ;;
+  golden-e2e-pi)
+    # The second end-to-end recording: the .env.example values plus every pi_optimization feature on.
+    pi_args=(--reuse-frames --out-json /src/cpp/tests/golden/golden_e2e_pi.json)
+    for setting in CONF_VEHICLE=0.40 CONF_PLATE=0.15 OCR_MIN_CONF=0.20 PLATE_LOCK_SCORE=0.8 \n      EVENT_HEARTBEAT_SECONDS=3.0 OCR_EVERY_N_FRAMES=2 OCR_AFTER_LOCK_EVERY_N=3 OCR_MAX_READS_PER_TRACK=12 \n      OCR_MIN_CROP_W=40 OCR_MIN_CROP_H=12 OCR_MIN_SHARPNESS=20 PLATE_MIN_AGREEING_READS=2 \n      PLATE_RELOCK_RATIO=1.0 PLATE_EDIT_PENALTY=0.9 PLATE_VALIDATE_STATE_CODE=true PLATE_ALLOW_BH=true \n      STITCH_EXCLUDE_LIVE=true STITCH_SPLIT_ON_PLATE_CONFLICT=true STITCH_MIN_SCORE=0.0 TARGET_FPS=4.5; do
+      pi_args+=("--env=$setting")
+    done
+    tools python /src/cpp/tests/golden/gen_e2e_golden.py "${pi_args[@]}"
+    chown_back /src/cpp/tests/golden
+    ;;
   test)
     container 'cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build /build/release && ctest --test-dir /build/release --output-on-failure'
     ;;
@@ -101,7 +110,7 @@ case "$task" in
     chown_back /src/cpp/src /src/cpp/tests
     ;;
   *)
-    sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac
