@@ -20,8 +20,16 @@ EOF
 REC=/root/.paddleocr/whl/rec/en/en_PP-OCRv4_rec_infer
 ls "$REC"
 
+# 1b) The recorded test data and the C++ parity tests come from one specific set of weights. Say so
+#     when yours differ (a different release or a mismatched .pdmodel / .pdiparams pair is the usual
+#     cause of a malformed export).
+if ! ( cd "$W" && sha256sum -c CHECKSUMS.sha256 ); then
+  echo "weights: WARNING - these are not the files the tests were recorded with (see above)"
+fi
+
 # 2) Convert.
 pip install -q "paddle2onnx==1.2.9" "onnx<1.17" 2>&1 | tail -1
+echo "versions:" $(pip list 2>/dev/null | grep -iE "^(paddle2onnx|onnx|numpy|protobuf|paddlepaddle|paddleocr) " | tr -s ' ' '=' | tr '\n' ' ')
 # Detectors: export, then CUT THE GRAPH BEFORE NMS. The built-in NMS ends in a Squeeze whose rank
 # depends on the number of detections; OpenVINO's CPU plugin rejects that, and NPUs (RKNN) cannot
 # run NMS at all. The model now outputs boxes [1,N,4] and scores [1,C,N]; C++ does the NMS
@@ -29,20 +37,7 @@ pip install -q "paddle2onnx==1.2.9" "onnx<1.17" 2>&1 | tail -1
 for s in stage1_vehicle stage2_plate; do
   paddle2onnx --model_dir "$W/$s" --model_filename model.pdmodel --params_filename model.pdiparams \
       --save_file "/tmp/$s.full.onnx" --opset_version 14 --enable_onnx_checker True 2>&1 | tail -1
-  python - "$s" <<'EOF'
-import sys, onnx
-from onnx import numpy_helper
-s = sys.argv[1]
-src, dst = f"/tmp/{s}.full.onnx", f"/src/cpp/models/{s}.onnx"
-m = onnx.load(src)
-nms = [n for n in m.graph.node if n.op_type == "NonMaxSuppression"][0]
-consts = {n.output[0]: numpy_helper.to_array(n.attribute[0].t) for n in m.graph.node if n.op_type == "Constant"}
-params = [float(consts[i].reshape(-1)[0]) for i in nms.input[2:5]]
-assert params == [1000.0, 0.7, 0.01] or abs(params[1] - 0.7) < 1e-6, f"NMS parameters changed: {params}"
-print(f"{s}: NMS max_per_class={params[0]:.0f} iou={params[1]:.2f} score={params[2]:.2f} (hard-coded in C++)")
-onnx.utils.extract_model(src, dst, ["image", "scale_factor"], [nms.input[0], nms.input[1]])
-print(f"{s}: wrote {dst} with outputs boxes={nms.input[0]} scores={nms.input[1]}")
-EOF
+  python /src/cpp/scripts/cut_detector_graph.py "$s" "/tmp/$s.full.onnx" "$OUT/$s.onnx"
 done
 paddle2onnx --model_dir "$REC" --model_filename inference.pdmodel --params_filename inference.pdiparams \
     --save_file "$OUT/ocr_rec.onnx" --opset_version 14 --enable_onnx_checker True 2>&1 | tail -2
