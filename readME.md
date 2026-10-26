@@ -102,7 +102,7 @@ Inference runs as a single C++ service (`cpp/`): it reads the camera streams its
 ```bash
 docker build -f cpp/docker/Dockerfile.dev -t sentinel-cpp-dev cpp
 docker build -f cpp/tools/Dockerfile -t sentinel-cpp-tools cpp/tools   # offline converter only
-cpp/scripts/dev.sh export    # Linux/macOS (Windows: cppscriptsdev.ps1 export) - writes cpp/models/*.onnx
+cpp/scripts/dev.sh export    # Linux/macOS (Windows: cpp\scripts\dev.ps1 export) - writes cpp/models/*.onnx
 ```
 
 3. Add your cameras in the dashboard (RTSP or ONVIF), or set `SENTINEL_CAMERAS` on the `edge` service in `infra/docker/docker-compose.yml`.
