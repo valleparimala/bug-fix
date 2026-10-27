@@ -37,7 +37,7 @@ struct SourceOptions {
   // "auto" = first working device of cuda, vaapi, qsv; or one FFmpeg device type name ("vaapi",
   // "qsv", "cuda", "drm", ...); empty = software decode. If the device cannot be created the source
   // logs a warning and falls back to software.
-  std::string hwaccel{"auto"};
+  std::string hwaccel;
   std::string hwaccel_device;  // e.g. /dev/dri/renderD128 (optional)
   // Optional external cancel flag (owned by the caller, must outlive the source). Unlike
   // IFrameSource::interrupt it also aborts a connection attempt that is still in progress.

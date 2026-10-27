@@ -221,10 +221,12 @@ class FfmpegSource final : public IFrameSource {
     interval_ = options_.target_fps > 0.0 ? 1.0 / options_.target_fps : 0.0;
   }
 
-  // "" = software, "auto" = first device that works (cuda, vaapi, qsv), otherwise one FFmpeg device
-  // type name. A device that cannot be used is never fatal: decoding falls back to the CPU.
+  // ""/off/false/none = software, "auto" = first device that works (cuda, vaapi, qsv), else one
+  // FFmpeg device type name. A device that cannot be used is never fatal: decoding falls back to
+  // the CPU.
   void setup_hardware(const AVCodec* codec) {
-    if (options_.hwaccel.empty()) {
+    if (options_.hwaccel.empty() || options_.hwaccel == "off" || options_.hwaccel == "false" ||
+        options_.hwaccel == "none") {
       return;
     }
     if (options_.hwaccel == kAutoHwaccel) {

@@ -7,5 +7,5 @@ cd /src/cpp
 cmake -S . -B /build/tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_TSAN=ON
 cmake --build /build/tsan
 export TSAN_OPTIONS="suppressions=/src/cpp/tsan.supp"
-ctest --test-dir /build/tsan -R "Worker|Base64|Uuid|AmqpTransport|EventJson|AlprPipelineFake|EdgeService|FrameSource|BoundedQueue|MotionGate|CameraDirectory|CompositeSink|EdgeConfig" \
+ctest --test-dir /build/tsan -R "Worker|Base64|Uuid|AmqpTransport|EventJson|AlprPipelineFake|EdgeService|FrameSource|BoundedQueue|MotionGate|CameraDirectory|CompositeSink|EdgeConfig|FramePreview" \
       -E ModelParity --output-on-failure

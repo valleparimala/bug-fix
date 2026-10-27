@@ -28,10 +28,11 @@ class EdgeService {
   using SourceFactory = edge::SourceFactory;
   using WallClock = std::function<double()>;  // unix seconds, stamps published events
 
-  // `directory`, `analyzer` and `sink` must outlive the service.
+  // `directory`, `analyzer`, `sink` and `preview` (may be null) must outlive the service.
   EdgeService(EdgeOptions options, ICameraDirectory& directory, SourceFactory open_source,
               pipeline::IFrameAnalyzer& analyzer, IEventSink& sink,
-              std::function<std::string()> event_ids, WallClock clock);
+              std::function<std::string()> event_ids, WallClock clock,
+              IFramePreview* preview = nullptr);
   ~EdgeService();
 
   EdgeService(const EdgeService&) = delete;

@@ -120,7 +120,8 @@ add_library(sentinel_edge_lib STATIC
   src/edge/EdgeService.cpp
   src/edge/CameraReader.cpp
   src/edge/EventPublisher.cpp
-  src/edge/EventSink.cpp)
+  src/edge/EventSink.cpp
+  src/edge/FramePreview.cpp)
 target_include_directories(sentinel_edge_lib PUBLIC src)
 target_link_libraries(sentinel_edge_lib PUBLIC sentinel_infer sentinel_amqp PkgConfig::FFMPEG CURL::libcurl
                       PahoMqttCpp::paho-mqttpp3)

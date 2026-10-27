@@ -15,13 +15,14 @@ namespace sentinel::edge {
 // EventPublisher's.
 struct EdgeService::Impl {
   Impl(EdgeOptions o, ICameraDirectory& d, SourceFactory f, pipeline::IFrameAnalyzer& a,
-       IEventSink& s, std::function<std::string()> ids, WallClock c)
+       IEventSink& s, std::function<std::string()> ids, WallClock c, IFramePreview* p)
       : options(std::move(o)),
         directory(d),
         open_source(std::move(f)),
         analyzer(a),
         publisher(s, std::move(ids), std::move(c), options.jpeg_quality),
-        queue(options.queue_capacity) {}
+        queue(options.queue_capacity),
+        preview(p) {}
 
   // --- inference thread ----------------------------------------------------------------------
   void infer_loop() {
@@ -68,7 +69,8 @@ struct EdgeService::Impl {
       if (readers.count(cfg.id) != 0) {
         continue;
       }
-      auto reader = std::make_unique<CameraReader>(cfg, options, open_source, queue, counters);
+      auto reader =
+          std::make_unique<CameraReader>(cfg, options, open_source, queue, counters, preview);
       reader->start();
       readers.emplace(cfg.id, std::move(reader));
     }
@@ -146,6 +148,7 @@ struct EdgeService::Impl {
   EventPublisher publisher;
   FrameQueue queue;
   EdgeCounters counters;
+  IFramePreview* preview;  // may be null
   std::atomic<std::size_t> cameras_running{0};
   std::atomic<bool> inference_stop{false};
   // Declared last so it is destroyed first: readers hold references to the members above.
@@ -154,9 +157,10 @@ struct EdgeService::Impl {
 
 EdgeService::EdgeService(EdgeOptions options, ICameraDirectory& directory,
                          SourceFactory open_source, pipeline::IFrameAnalyzer& analyzer,
-                         IEventSink& sink, std::function<std::string()> event_ids, WallClock clock)
+                         IEventSink& sink, std::function<std::string()> event_ids, WallClock clock,
+                         IFramePreview* preview)
     : impl_(std::make_unique<Impl>(std::move(options), directory, std::move(open_source), analyzer,
-                                   sink, std::move(event_ids), std::move(clock))) {}
+                                   sink, std::move(event_ids), std::move(clock), preview)) {}
 
 EdgeService::~EdgeService() = default;
 

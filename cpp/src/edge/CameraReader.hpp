@@ -13,6 +13,7 @@
 #include "core/BoundedQueue.hpp"
 #include "edge/CameraDirectory.hpp"
 #include "edge/EdgeOptions.hpp"
+#include "edge/FramePreview.hpp"
 #include "ingest/FrameSource.hpp"
 #include "ingest/MotionGate.hpp"
 
@@ -29,9 +30,10 @@ using SourceFactory = std::function<std::unique_ptr<ingest::IFrameSource>(
 
 class CameraReader {
  public:
-  // `options`, `open_source`, `queue` and `counters` must outlive the reader.
+  // `options`, `open_source`, `queue`, `counters` and `preview` (may be null) must outlive the
+  // reader.
   CameraReader(CameraConfig config, const EdgeOptions& options, const SourceFactory& open_source,
-               FrameQueue& queue, EdgeCounters& counters);
+               FrameQueue& queue, EdgeCounters& counters, IFramePreview* preview = nullptr);
   ~CameraReader();
 
   CameraReader(const CameraReader&) = delete;
@@ -57,6 +59,7 @@ class CameraReader {
   const SourceFactory& open_source_;
   FrameQueue& queue_;
   EdgeCounters& counters_;
+  IFramePreview* preview_;  // dashboard live view, may be null
 
   std::atomic<bool> stop_{false};
   std::mutex source_mutex_;

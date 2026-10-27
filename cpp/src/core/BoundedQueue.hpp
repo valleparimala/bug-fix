@@ -65,6 +65,12 @@ class BoundedQueue {
     not_empty_.notify_all();
   }
 
+  // True once close() was called and every item has been taken.
+  [[nodiscard]] bool finished() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return closed_ && items_.empty();
+  }
+
   [[nodiscard]] std::size_t size() const {
     const std::lock_guard<std::mutex> lock(mutex_);
     return items_.size();

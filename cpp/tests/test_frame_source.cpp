@@ -191,3 +191,14 @@ TEST(FrameSource, HardwareDecodeOnThisMachineWhenRequested) {
   }
   EXPECT_GE(frames, 5);
 }
+
+TEST(FrameSource, OffFalseAndNoneMeanSoftwareDecoding) {
+  const std::string path = make_video("sentinel_src_off.avi");
+  for (const char* value : {"off", "false", "none"}) {
+    SourceOptions o = base_options();
+    o.hwaccel = value;
+    auto source = open_ffmpeg_source(path, o);
+    EXPECT_FALSE(source->hardware_decoding()) << value;
+    EXPECT_TRUE(source->next().has_value()) << value;
+  }
+}

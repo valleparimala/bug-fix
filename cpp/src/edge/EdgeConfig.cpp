@@ -45,6 +45,12 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
   require(stats_seconds >= 1, "EDGE_STATS_INTERVAL_SECONDS must be >= 1");
   o.stats_interval = std::chrono::milliseconds(stats_seconds * 1000);
 
+  r.read("edge_preview_fps", o.preview_fps);
+  require(o.preview_fps >= 0.0 && o.preview_fps <= 30.0, "EDGE_PREVIEW_FPS must be within [0, 30]");
+  r.read("edge_preview_jpeg_quality", o.preview_quality);
+  require(o.preview_quality >= 1 && o.preview_quality <= 100,
+          "EDGE_PREVIEW_JPEG_QUALITY must be within [1, 100]");
+
   r.read("edge_motion_gate", o.motion_gate);
   r.read("edge_motion_min_changed", o.motion.min_changed_fraction);
   r.read("edge_motion_hold_seconds", o.motion.hold_seconds);

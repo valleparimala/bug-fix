@@ -40,7 +40,7 @@ gtest_discover_tests(sentinel_infer_tests)
 # Phase 6: ingestion + edge service (fake cameras / fake models; real libav on a generated video).
 # videoio is only used by the tests (VideoWriter makes a small test video); not a runtime dependency.
 find_package(OpenCV REQUIRED COMPONENTS videoio)
-add_executable(sentinel_edge_tests test_event_publisher.cpp test_edge.cpp test_frame_source.cpp test_edge_config.cpp)
+add_executable(sentinel_edge_tests test_event_publisher.cpp test_edge.cpp test_frame_source.cpp test_edge_config.cpp test_frame_preview.cpp)
 target_include_directories(sentinel_edge_tests SYSTEM PRIVATE ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(sentinel_edge_tests PRIVATE sentinel_edge_lib opencv_videoio GTest::gtest_main
                       nlohmann_json::nlohmann_json)

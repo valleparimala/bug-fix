@@ -14,12 +14,13 @@ constexpr std::chrono::milliseconds kSleepSlice{50};  // how often a sleeping re
 
 CameraReader::CameraReader(CameraConfig config, const EdgeOptions& options,
                            const SourceFactory& open_source, FrameQueue& queue,
-                           EdgeCounters& counters)
+                           EdgeCounters& counters, IFramePreview* preview)
     : config_(std::move(config)),
       options_(options),
       open_source_(open_source),
       queue_(queue),
-      counters_(counters) {}
+      counters_(counters),
+      preview_(preview) {}
 
 CameraReader::~CameraReader() { stop(); }
 
@@ -86,6 +87,10 @@ void CameraReader::stream_once(const ingest::SourceOptions& source_options) {
 // Counts the frame, drops it when nothing moved, otherwise queues it for inference.
 void CameraReader::forward(ingest::Frame frame, ingest::MotionGate& gate) {
   ++counters_.frames_read;
+  if (preview_ != nullptr) {
+    preview_->offer(config_.id,
+                    frame.bgr);  // the dashboard sees the scene even when the gate is closed
+  }
   if (options_.motion_gate && !gate.update(frame.bgr, frame.pts_seconds).pass) {
     ++counters_.frames_gated;
     return;

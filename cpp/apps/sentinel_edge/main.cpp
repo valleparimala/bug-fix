@@ -20,6 +20,7 @@
 #include "edge/CameraDirectory.hpp"
 #include "edge/EdgeConfig.hpp"
 #include "edge/EdgeService.hpp"
+#include "edge/FramePreview.hpp"
 #include "edge/EventSink.hpp"
 #include "infer/InferenceModel.hpp"
 #include "infer/ModelSet.hpp"
@@ -85,13 +86,20 @@ int main() {
       directory = edge::make_api_directory(edge_config.api_url, edge_config.ai_substream);
     }
 
+    // Dashboard live view (replaces the Go ingestion service): off when EDGE_PREVIEW_FPS=0.
+    edge::PreviewOptions preview_options;
+    preview_options.fps = edge_config.options.preview_fps;
+    preview_options.jpeg_quality = edge_config.options.preview_quality;
+    const std::unique_ptr<edge::IFramePreview> preview =
+        edge::make_amqp_preview(config.rabbitmq_url, config.rabbitmq_exchange, preview_options);
+
     core::UuidGenerator event_ids;
     edge::EdgeService service(
         edge_config.options, *directory,
         [](const edge::CameraConfig& cam, const ingest::SourceOptions& opts) {
           return ingest::open_ffmpeg_source(cam.url, opts);
         },
-        pipeline, sink, [&event_ids] { return event_ids.next(); }, unix_seconds);
+        pipeline, sink, [&event_ids] { return event_ids.next(); }, unix_seconds, preview.get());
 
     core::install_shutdown_handlers();
     core::log_info("edge service running");
