@@ -19,13 +19,15 @@ Commits are listed oldest first. Starting point: the teammate's report that `cpp
 | `b6a161a` | 27 Oct 00:33 | MISRA-oriented static-analysis fixes: 357 findings down to 0 under our profile (typed output instead of `snprintf`, no const-removing casts, no pointer-arithmetic where avoidable, no using-directives, one signal module, over-complex functions split) | Safer code, behaviour unchanged (all tests, sanitizers pass) |
 | `296a521` | 27 Oct 00:33 | `dev.sh sca` / `dev.ps1 sca` task, `.clang-tidy-misra`, `forbidden_constructs.sh`, `docs/MISRA_DEVIATIONS.md` | Repeatable static analysis; every accepted exception is written down. **This is not a MISRA compliance claim**: no licensed checker has been run |
 | `5030d59` | 27 Oct 00:36 | Added the team skill `.claude/skills/nvr-frame-processing` | The rules every change must follow (SOLID, RAII, MISRA, the 4-stage pipeline) |
-| `1830b35` | 27 Oct 00:45 | `EDGE_HWACCEL=auto` is the new default: tries cuda, vaapi, qsv, then software; the motion gate reuses its scratch images instead of allocating five per frame | Follows the skill's hardware-decode rule; less per-frame allocation |
+| `1830b35` | 27 Oct 00:45 | `EDGE_HWACCEL=auto` added (cuda, vaapi, qsv, then software; later `11ca658` made software the default); the motion gate reuses its scratch images instead of allocating five per frame | Follows the skill's hardware-decode rule; less per-frame allocation |
 | `4c506f5` | 27 Oct 09:31 | Hardware frames are copied from the GPU only when delivered (about 5 a second, not 30); new `infra/docker/docker-compose.gpu.yml` | Opt-in NVIDIA GPU decode for the edge service |
+| `11ca658` | 27 Oct | The edge service publishes the dashboard live view (`frames.full.*`, `EDGE_PREVIEW_FPS`, default 2); software decode is the default; `off`/`false`/`none` mean software | One language on the video path; no second decode || `d8b784a` | 27 Oct | Go ingestion service removed (`cmd/ingestion`, `internal/ingestion`); compose files and docs updated | Every camera is pulled and decoded once, by the C++ edge service |
 
 ### Measured results (RTX 5050 laptop, Docker, one 1080p 30 fps camera, CPU inference)
 * Decoding alone: NVDEC used 0.79 s of CPU against 5.1 s per minute of video.
-* Whole edge service: software decode about 167% of one core; cuda decode about 190%. In this setup the
-  detector dominates, so the GPU decode did **not** help. Measure on your own load before enabling it.
+* Whole edge service (repeated runs): 1 camera about 160% of a core with cuda vs about 170% software; 3 cameras
+  about 300% vs about 335%. A saving of about 10%: the detector, not the decoder, uses most of the CPU. An earlier
+  single run that showed the opposite could not be reproduced.
 * Static analysis: 164 tests pass (166 with the new frame-source tests), RKNN-fake build 172 tests, ThreadSanitizer 64/64.
   Under AddressSanitizer the 5 `ModelParity` tests cannot load OpenVINO and are skipped by design.
 
@@ -94,7 +96,7 @@ Needs an NVIDIA driver and the NVIDIA Container Toolkit (Docker Desktop on Windo
 docker compose -f infra/docker/docker-compose.yml -f infra/docker/docker-compose.gpu.yml up -d
 docker logs sentinel-ai-edge | grep "hardware decoding enabled"     # expect: cuda
 ```
-Read the measured results above first: on a CPU-bound machine with one camera it used more CPU than software decode.
+Measured saving: about 10% of total CPU (see above); software decode stays the default because it needs no GPU driver.
 
 ### Troubleshooting quick list
 | Symptom | Fix |

@@ -5,10 +5,11 @@
 #
 # Needs an NVIDIA driver and the NVIDIA Container Toolkit (Docker Desktop on Windows: WSL2 + driver).
 # Check: the edge log says "hardware decoding enabled: cuda".
-# Measured on an RTX 5050 laptop, one 1080p30 camera, CPU inference: the whole service used about 190% of a
-# core with cuda against 167% with software decode. Decoding is cheap next to the models there, and the GPU
-# path adds sync and copy work, so enable this only after measuring on your own load (more cameras, a GPU
-# detector backend).
+# Measured on an RTX 5050 laptop, CPU inference, 1080p30 cameras (whole edge service, repeated runs):
+#   1 camera : about 160% of a core with cuda, about 170% with software decode
+#   3 cameras: about 300% with cuda, about 335% with software decode
+# So the saving is real but modest (about 10%): the models, not the decoder, use most of the CPU. An earlier
+# single run that showed the opposite could not be reproduced. Measure on your own load.
 services:
   edge:
     gpus: all
