@@ -1,5 +1,7 @@
 # 2.0 Docker Architecture & Containerization
 
+> **Note (27 Oct 2026):** the `ingestion` service described below was removed; the C++ `edge` service replaces it (see `service_ingestion.md`).
+
 This document provides a technical breakdown of the containerized architecture, multi-stage Dockerfiles, network orchestration, and volume persistence policies defined for Sentinel-AI.
 
 ---

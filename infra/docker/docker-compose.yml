@@ -84,27 +84,10 @@ services:
       redis: { condition: service_healthy }
     restart: unless-stopped
 
-  ingestion:
-    build:
-      context: ../..
-      dockerfile: cmd/ingestion/Dockerfile
-    env_file: ../../.env.example
-    environment:
-      # The edge service reads the cameras itself; the ingestion only feeds the dashboard grid.
-      FRAME_DESCALE_RATIO: "100000000"   # effectively never publish frames.sampled.*
-    volumes:
-      - ../../videos:/videos:ro
-    depends_on:
-      rabbitmq: { condition: service_healthy }
-      postgres: { condition: service_healthy }
-      redis: { condition: service_healthy }
-    deploy:
-      replicas: 1 # scale to 20 for 1,000-camera baseline
-    restart: unless-stopped
-
-  # C++ edge service: reads the camera streams itself (libav, optional hardware decode), gates static
-  # frames, runs the models and publishes events to RabbitMQ (and optionally MQTT, see
-  # docker-compose.mqtt.yml). Replaces the former Python inference worker.
+  # C++ edge service: reads the camera streams itself (libav; software decode by default, see EDGE_HWACCEL), gates static
+  # frames, runs the models, publishes events to RabbitMQ (and optionally MQTT, see
+  # docker-compose.mqtt.yml) and the dashboard live view (frames.full.*). Replaces the former Python inference
+  # worker and the Go ingestion service, so every camera is pulled and decoded exactly once.
   # Prerequisites (once): docker build -f ../../cpp/docker/Dockerfile.dev -t sentinel-cpp-dev ../../cpp
   #                       cpp/scripts/dev.ps1 export   (creates ../../cpp/models/*.onnx)
   # Cameras come from the API (dashboard / ONVIF) or from SENTINEL_CAMERAS below.

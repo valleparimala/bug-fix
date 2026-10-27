@@ -114,7 +114,8 @@ for MQTT) in infra/docker, after `dev.ps1 image` and `dev.ps1 export`.
   rewrites sub-stream URLs to the main stream (`subtype=0`); that one-line Go change (use the sub-stream
   for AI) is outside the C++ tree and still to be made.
 - The main-stream recorder from the brief is not built; clips are still compiled by the Go archiver from
-  event frames. The Go ingestion keeps running for the dashboard live grid only.
+  event frames. (Superseded: the Go ingestion was removed on 27 Oct 2026; the edge service now publishes the
+  dashboard live view itself, EDGE_PREVIEW_FPS.)
 - Only ~7 minutes of continuous running were observed (memory flat); a 24 h soak is still to do.
 - Mutation testing found two weak tests, one real bug (an interrupted source still returned its pending
   frame) and a redundant blur in the motion gate (removed).

@@ -1,5 +1,10 @@
 # 2.6 Ingestion Service Architecture
 
+> **Removed (27 Oct 2026).** The Go ingestion service (`cmd/ingestion`, `internal/ingestion`) no longer exists. It pulled and
+> decoded every camera a second time next to the C++ edge service. The C++ edge service now reads each camera once, runs
+> the models and also publishes the dashboard live view (`frames.full.<camera>`, `EDGE_PREVIEW_FPS`, default 2 images/s).
+> NVR discovery and camera registration live in the API. The text below describes the old design and is kept for history.
+
 This document details the configuration, parsing logic, streaming pipelines, and NVR integrations implemented within the Sentinel-AI Ingestion Service (`cmd/ingestion`).
 
 ---

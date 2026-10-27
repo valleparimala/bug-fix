@@ -54,7 +54,7 @@ The system was developed and benchmarked on a high-throughput, GPU-accelerated w
 
 | Dependency | Component / Version | Role / Notes |
 | :--- | :--- | :--- |
-| **Go** | `1.24` | Core backend microservices (`api`, `ingestion`, `archiver`, `alerting`) |
+| **Go** | `1.24` | Core backend microservices (`api`, `archiver`, `alerting`) |
 | **Python** | `3.10+` | Optional: offline model export / test-data tooling (`cpp/tools`) |
 | **PostgreSQL** | `TimescaleDB (PG16)` | Event session ledger, metadata catalog, and time-series frames |
 | **RabbitMQ** | `3.13-management` | High-throughput message broker and event distribution bus |
@@ -248,7 +248,7 @@ Sentinel AI
 │   ├── alerting                 # NOT IMPLEMENTED !
 │   ├── api                      # REST API & WebSocket server entry point
 │   ├── archiver                 # State tracking and FFmpeg clip compiler service
-│   └── ingestion                # RTSP/File stream capture worker service
+│   └── (ingestion removed: the C++ edge service reads the cameras)
 ├── cpp                          # C++ edge / inference service: src, models, tests, docker, docs
 ├── frontend
 │   └── dashboard                # React Single Page App UI code
