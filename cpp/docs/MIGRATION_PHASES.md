@@ -106,7 +106,9 @@ for MQTT) in infra/docker, after `dev.ps1 image` and `dev.ps1 export`.
 - Hardware decoding: `EDGE_HWACCEL=auto` (the default) tries cuda, vaapi, qsv and falls back to software;
   a name (`vaapi`, `qsv`, `cuda`, ...) forces one device, empty forces software. NVIDIA NVDEC is verified on
   an RTX 5050 laptop (Docker `--gpus all`, `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`): about 85%
-  less CPU time on 1080p H.264 (0.79 s vs 5.1 s per minute of video). VAAPI/QSV (N100) and RK3588 (RKMPP
+  less CPU time decoding alone (0.79 s vs 5.1 s per minute of 1080p H.264), but in the full service with CPU
+  inference and one 1080p30 camera it used MORE CPU (about 190% vs 167% of a core), so measure before
+  enabling it on a CPU-bound box. VAAPI/QSV (N100) and RK3588 (RKMPP
   needs a Rockchip FFmpeg build) still need the real hardware.
 - Sub-stream: the edge service reads whatever URL the `cameras` table holds. The Go ONVIF helper still
   rewrites sub-stream URLs to the main stream (`subtype=0`); that one-line Go change (use the sub-stream

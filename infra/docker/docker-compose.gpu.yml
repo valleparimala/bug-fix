@@ -1,0 +1,16 @@
+# Optional: give the C++ edge service an NVIDIA GPU for video decoding (NVDEC). EDGE_HWACCEL=auto
+# (the default) then picks "cuda" by itself; without this file, or without a GPU, it decodes on the CPU.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+#
+# Needs an NVIDIA driver and the NVIDIA Container Toolkit (Docker Desktop on Windows: WSL2 + driver).
+# Check: the edge log says "hardware decoding enabled: cuda".
+# Measured on an RTX 5050 laptop, one 1080p30 camera, CPU inference: the whole service used about 190% of a
+# core with cuda against 167% with software decode. Decoding is cheap next to the models there, and the GPU
+# path adds sync and copy work, so enable this only after measuring on your own load (more cameras, a GPU
+# detector backend).
+services:
+  edge:
+    gpus: all
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility"   # "video" mounts libnvcuvid (the decoder)

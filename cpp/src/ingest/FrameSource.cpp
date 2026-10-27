@@ -309,15 +309,6 @@ class FfmpegSource final : public IFrameSource {
         throw SourceError("decode failed: " + av_error(rc));
       }
 
-      const AVFrame* source = frame_.get();
-      if (hw_pix_fmt_ != AV_PIX_FMT_NONE && frame_->format == hw_pix_fmt_) {
-        av_frame_unref(sw_frame_.get());
-        if (const int t = av_hwframe_transfer_data(sw_frame_.get(), frame_.get(), 0); t < 0) {
-          throw SourceError("hardware frame transfer failed: " + av_error(t));
-        }
-        source = sw_frame_.get();
-      }
-
       const std::int64_t ts = frame_->best_effort_timestamp;
       double pts = ts == kNoTimestamp ? last_pts_ + 1.0 / nominal_fps_
                                       : static_cast<double>(ts) * time_base_;
@@ -340,6 +331,16 @@ class FfmpegSource final : public IFrameSource {
       if (cancelled()) {  // interrupted while waiting for the frame's due time: do not deliver it
         av_frame_unref(frame_.get());
         return std::nullopt;
+      }
+      // Only a frame that is going to be delivered leaves the GPU (at 5 fps, not at the camera's
+      // 30).
+      const AVFrame* source = frame_.get();
+      if (hw_pix_fmt_ != AV_PIX_FMT_NONE && frame_->format == hw_pix_fmt_) {
+        av_frame_unref(sw_frame_.get());
+        if (const int t = av_hwframe_transfer_data(sw_frame_.get(), frame_.get(), 0); t < 0) {
+          throw SourceError("hardware frame transfer failed: " + av_error(t));
+        }
+        source = sw_frame_.get();
       }
       Frame out;
       out.bgr = convert(*source);
