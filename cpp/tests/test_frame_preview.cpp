@@ -68,9 +68,10 @@ struct Rig {
   std::atomic<double> clock{1000.0};
   std::unique_ptr<sentinel::edge::IFramePreview> preview;
 
-  explicit Rig(double fps = 2.0) {
+  explicit Rig(double fps = 2.0, bool throttle = true) {
     PreviewOptions options;
     options.fps = fps;
+    options.throttle = throttle;
     preview = make_preview(
         [this] {
           {
@@ -117,6 +118,15 @@ TEST(FramePreview, ThrottlesPerCameraToTheConfiguredRate) {
   EXPECT_EQ(rig.broker.count(), 3U);
   const auto last = nlohmann::json::parse(rig.broker.sent.back().body);
   EXPECT_EQ(last.at("frame_seq"), 1) << "the sequence counts delivered pictures per camera";
+}
+
+TEST(FramePreview, WithoutThrottleEveryOfferedPictureIsSent) {
+  Rig rig(10.0, false);  // the frame source already paces the pictures
+  for (int i = 0; i < 5; ++i) {
+    rig.preview->offer("cam-1", kFrame);  // same instant: a throttle would keep only the first
+  }
+  ASSERT_TRUE(wait_for(rig.broker, 5));
+  EXPECT_EQ(nlohmann::json::parse(rig.broker.sent.back().body).at("frame_seq"), 4);
 }
 
 TEST(FramePreview, ZeroFpsDisablesIt) {

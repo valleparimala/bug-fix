@@ -219,6 +219,11 @@ class FfmpegSource final : public IFrameSource {
       throw SourceError("out of memory");
     }
     interval_ = options_.target_fps > 0.0 ? 1.0 / options_.target_fps : 0.0;
+    preview_interval_ = options_.preview_fps > 0.0 ? 1.0 / options_.preview_fps : 0.0;
+    preview_width_ = options_.preview_width > 0 ? options_.preview_width : options_.width;
+    // Even height, same aspect ratio as the AI frame.
+    preview_height_ =
+        std::max(2, (options_.height * preview_width_ / std::max(1, options_.width)) & ~1);
   }
 
   // ""/off/false/none = software, "auto" = first device that works (cuda, vaapi, qsv), else one
@@ -290,6 +295,7 @@ class FfmpegSource final : public IFrameSource {
     pts_offset_ = last_pts_ + (interval_ > 0.0 ? interval_ : 1.0 / nominal_fps_);
     first_loop_pts_ = -1.0;
     next_emit_ = pts_offset_;
+    next_preview_ = pts_offset_;
     if (av_seek_frame(format_.get(), stream_index_, 0, AVSEEK_FLAG_BACKWARD) < 0) {
       throw SourceError("cannot loop: seek failed");
     }
@@ -320,14 +326,18 @@ class FfmpegSource final : public IFrameSource {
       pts = pts - first_loop_pts_ + pts_offset_;
       last_pts_ = pts;
 
-      const bool due = interval_ <= 0.0 || pts + 1e-6 >= next_emit_;
-      if (!due) {
+      const bool ai_due = interval_ <= 0.0 || pts + 1e-6 >= next_emit_;
+      const bool preview_due = preview_interval_ > 0.0 && pts + 1e-6 >= next_preview_;
+      if (!ai_due && !preview_due) {
         av_frame_unref(frame_.get());
         continue;
       }
       // Next emission one interval after this one, but never in the past (stream stalls resync).
-      if (interval_ > 0.0) {
+      if (ai_due && interval_ > 0.0) {
         next_emit_ = std::max(next_emit_ + interval_, pts + 0.5 * interval_);
+      }
+      if (preview_due) {
+        next_preview_ = std::max(next_preview_ + preview_interval_, pts + 0.5 * preview_interval_);
       }
       pace(pts);
       if (cancelled()) {  // interrupted while waiting for the frame's due time: do not deliver it
@@ -345,25 +355,35 @@ class FfmpegSource final : public IFrameSource {
         source = sw_frame_.get();
       }
       Frame out;
-      out.bgr = convert(*source);
+      if (ai_due) {
+        out.bgr = convert(*source, sws_, options_.width, options_.height);
+      }
+      if (preview_due) {
+        // Same size as the AI frame: share it instead of converting twice.
+        out.preview =
+            (ai_due && preview_width_ == options_.width && preview_height_ == options_.height)
+                ? out.bgr
+                : convert(*source, sws_preview_, preview_width_, preview_height_);
+      }
       out.pts_seconds = pts;
       av_frame_unref(frame_.get());
       return out;
     }
   }
 
-  cv::Mat convert(const AVFrame& src) {
-    sws_.reset(sws_getCachedContext(sws_.release(), src.width, src.height,
-                                    static_cast<AVPixelFormat>(src.format), options_.width,
-                                    options_.height, AV_PIX_FMT_BGR24, SWS_BILINEAR, nullptr,
-                                    nullptr, nullptr));
-    if (!sws_) {
+  // Scales and converts one decoded frame to a width x height BGR image. `ctx` caches the
+  // converter for that output size (one per size).
+  static cv::Mat convert(const AVFrame& src, SwsPtr& ctx, int width, int height) {
+    ctx.reset(sws_getCachedContext(ctx.release(), src.width, src.height,
+                                   static_cast<AVPixelFormat>(src.format), width, height,
+                                   AV_PIX_FMT_BGR24, SWS_BILINEAR, nullptr, nullptr, nullptr));
+    if (!ctx) {
       throw SourceError("cannot create the pixel format converter");
     }
-    cv::Mat bgr(options_.height, options_.width, CV_8UC3);
+    cv::Mat bgr(height, width, CV_8UC3);
     const std::array<std::uint8_t*, 1> dst = {bgr.data};
     const std::array<int, 1> dst_stride = {static_cast<int>(bgr.step)};
-    sws_scale(sws_.get(), src.data, src.linesize, 0, src.height, dst.data(), dst_stride.data());
+    sws_scale(ctx.get(), src.data, src.linesize, 0, src.height, dst.data(), dst_stride.data());
     return bgr;
   }
 
@@ -391,7 +411,8 @@ class FfmpegSource final : public IFrameSource {
   FramePtr frame_;
   FramePtr sw_frame_;
   PacketPtr packet_;
-  SwsPtr sws_;
+  SwsPtr sws_;          // to the AI frame size
+  SwsPtr sws_preview_;  // to the dashboard picture size
   BufferPtr hw_device_;
   AVPixelFormat hw_pix_fmt_{AV_PIX_FMT_NONE};
   int stream_index_{-1};
@@ -399,6 +420,10 @@ class FfmpegSource final : public IFrameSource {
   double nominal_fps_{25.0};
   double interval_{0.0};
   double next_emit_{0.0};
+  double preview_interval_{0.0};
+  double next_preview_{0.0};
+  int preview_width_{0};
+  int preview_height_{0};
   double last_pts_{0.0};
   double pts_offset_{0.0};
   double first_loop_pts_{-1.0};

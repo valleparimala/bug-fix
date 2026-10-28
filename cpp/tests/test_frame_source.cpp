@@ -59,6 +59,53 @@ TEST(FrameSource, DeliversFramesAtTheTargetRateScaledToTheRequestedSize) {
   }
 }
 
+TEST(FrameSource, PreviewPicturesFollowTheirOwnRateAndSize) {
+  const std::string path = make_video("sentinel_src_prev.avi");
+  SourceOptions o = base_options();  // AI: 640x360 at 5 fps
+  o.preview_fps = 10.0;
+  o.preview_width = 160;  // aspect-correct height: 90
+  auto source = open_ffmpeg_source(path, o);
+  int ai = 0;
+  int previews = 0;
+  int preview_only = 0;
+  while (auto f = source->next()) {
+    if (!f->bgr.empty()) {
+      ++ai;
+      EXPECT_EQ(f->bgr.size(), cv::Size(640, 360));
+    } else {
+      ++preview_only;
+    }
+    if (!f->preview.empty()) {
+      ++previews;
+      EXPECT_EQ(f->preview.size(), cv::Size(160, 90));
+      EXPECT_EQ(f->preview.type(), CV_8UC3);
+    }
+  }
+  EXPECT_GE(ai, 9);
+  EXPECT_LE(ai, 11) << "the AI rate is not changed by the preview";
+  EXPECT_GE(previews, 18);
+  EXPECT_LE(previews, 22) << "50 frames at 25 fps thinned to 10 fps = about 20 pictures";
+  EXPECT_GT(preview_only, 0) << "pictures between two AI frames carry no AI image";
+}
+
+TEST(FrameSource, PreviewWithoutAWidthSharesTheAiFrameAndIsOffByDefault) {
+  const std::string path = make_video("sentinel_src_prev2.avi");
+  {
+    SourceOptions o = base_options();
+    o.preview_fps = 5.0;  // same rate as the AI frames: each carries both
+    auto source = open_ffmpeg_source(path, o);
+    const auto f = source->next();
+    ASSERT_TRUE(f.has_value());
+    EXPECT_EQ(f->preview.size(), cv::Size(640, 360));
+    EXPECT_EQ(f->preview.data, f->bgr.data) << "same size: shared, not converted twice";
+  }
+  auto source = open_ffmpeg_source(path, base_options());  // preview_fps = 0
+  while (auto f = source->next()) {
+    EXPECT_TRUE(f->preview.empty());
+    EXPECT_FALSE(f->bgr.empty());
+  }
+}
+
 TEST(FrameSource, ZeroTargetFpsDeliversEveryDecodedFrame) {
   const std::string path = make_video("sentinel_src_b.avi");
   SourceOptions o = base_options();

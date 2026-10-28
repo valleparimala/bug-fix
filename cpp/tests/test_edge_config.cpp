@@ -33,6 +33,9 @@ TEST(EdgeConfig, DefaultsMatchTheDocumentedBehaviour) {
   EXPECT_TRUE(c.options.source.hwaccel.empty()) << "software decoding unless asked otherwise";
   EXPECT_DOUBLE_EQ(c.options.preview_fps, 2.0);
   EXPECT_EQ(c.options.preview_quality, 70);
+  EXPECT_DOUBLE_EQ(c.options.source.preview_fps, 2.0)
+      << "the source cuts the pictures at that rate";
+  EXPECT_EQ(c.options.source.preview_width, 0) << "same size as the AI frame unless told otherwise";
   EXPECT_TRUE(c.options.motion_gate);
   EXPECT_EQ(c.options.queue_capacity, 8U);
   EXPECT_EQ(c.options.stats_interval, std::chrono::seconds(30));
@@ -64,6 +67,16 @@ TEST(EdgeConfig, EnvironmentOverridesAreApplied) {
   EXPECT_EQ(c.options.queue_capacity, 16U);
   EXPECT_EQ(c.options.stats_interval, std::chrono::seconds(5));
   EXPECT_EQ(c.mqtt_url, "tcp://mosquitto:1883");
+}
+
+TEST(EdgeConfig, PreviewRateAndWidthAreIndependentOfTheAiRate) {
+  const EdgeConfig c = EdgeConfig::from_env(from_map(
+      {{"EDGE_TARGET_FPS", "5"}, {"EDGE_PREVIEW_FPS", "12"}, {"EDGE_PREVIEW_WIDTH", "640"}}));
+  EXPECT_DOUBLE_EQ(c.options.source.target_fps, 5.0);
+  EXPECT_DOUBLE_EQ(c.options.source.preview_fps, 12.0);
+  EXPECT_EQ(c.options.source.preview_width, 640);
+  EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(from_map({{"EDGE_PREVIEW_WIDTH", "10"}}))),
+               ConfigError);
 }
 
 TEST(EdgeConfig, InvalidValuesAreRejected) {

@@ -4,7 +4,7 @@
 //
 // One source = one stream (RTSP URL or video file). Decoded frames are scaled to the AI size and
 // delivered as BGR images at `target_fps` (all other frames are decoded - P-frames need them - but
-// never converted).
+// never converted). Optionally a second, smaller picture for the dashboard is cut at `preview_fps`.
 
 #include <atomic>
 #include <memory>
@@ -21,7 +21,12 @@ class SourceError : public std::runtime_error {
 };
 
 struct Frame {
-  cv::Mat bgr;              // CV_8UC3, size = SourceOptions::width x height
+  // CV_8UC3, size = SourceOptions::width x height. Empty on a preview-only frame (see below).
+  cv::Mat bgr;
+  // Dashboard picture, CV_8UC3, size = preview_width x its aspect-correct height. Set only when
+  // SourceOptions::preview_fps > 0 and a picture is due; it follows its own, usually faster,
+  // schedule than the AI frames, so a frame may carry only `bgr`, only `preview`, or both.
+  cv::Mat preview;
   double pts_seconds{0.0};  // monotonic stream time (keeps increasing across file loops)
 };
 
@@ -29,7 +34,12 @@ struct SourceOptions {
   int width{1280};
   int height{720};
   double target_fps{5.0};  // 0 = deliver every decoded frame
-  bool tcp{true};          // RTSP over TCP (avoids UDP loss, same as the Go ingestion)
+  // Dashboard live view, decoupled from the AI rate: preview pictures are cut from the decoded
+  // stream at this rate (0 = none). `preview_width` 0 = same size as the AI frame; the height keeps
+  // the AI frame's aspect ratio.
+  double preview_fps{0.0};
+  int preview_width{0};
+  bool tcp{true};        // RTSP over TCP (avoids UDP loss, same as the Go ingestion)
   bool loop{false};      // restart at end of file (simulates a live camera, like `-stream_loop -1`)
   bool realtime{false};  // pace file playback to its timestamps (like `-re`)
   int decode_threads{2};

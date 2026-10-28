@@ -84,13 +84,18 @@ void CameraReader::stream_once(const ingest::SourceOptions& source_options) {
   }
 }
 
-// Counts the frame, drops it when nothing moved, otherwise queues it for inference.
+// Sends the dashboard picture on, then counts the AI frame, drops it when nothing moved, otherwise
+// queues it for inference.
 void CameraReader::forward(ingest::Frame frame, ingest::MotionGate& gate) {
-  ++counters_.frames_read;
   if (preview_ != nullptr) {
-    preview_->offer(config_.id,
-                    frame.bgr);  // the dashboard sees the scene even when the gate is closed
+    // The dashboard sees the scene even when the gate is closed. A source that cuts its own preview
+    // pictures supplies them; otherwise the (AI-sized) frame itself is shown.
+    preview_->offer(config_.id, options_.source.preview_fps > 0.0 ? frame.preview : frame.bgr);
   }
+  if (frame.bgr.empty()) {
+    return;  // a preview-only frame: nothing for the AI
+  }
+  ++counters_.frames_read;
   if (options_.motion_gate && !gate.update(frame.bgr, frame.pts_seconds).pass) {
     ++counters_.frames_gated;
     return;

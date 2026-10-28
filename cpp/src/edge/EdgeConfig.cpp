@@ -47,6 +47,10 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
 
   r.read("edge_preview_fps", o.preview_fps);
   require(o.preview_fps >= 0.0 && o.preview_fps <= 30.0, "EDGE_PREVIEW_FPS must be within [0, 30]");
+  r.read("edge_preview_width", o.source.preview_width);
+  require(o.source.preview_width == 0 || o.source.preview_width >= 64,
+          "EDGE_PREVIEW_WIDTH must be 0 (same as the AI frame) or >= 64");
+  o.source.preview_fps = o.preview_fps;  // the source cuts the pictures at their own rate
   r.read("edge_preview_jpeg_quality", o.preview_quality);
   require(o.preview_quality >= 1 && o.preview_quality <= 100,
           "EDGE_PREVIEW_JPEG_QUALITY must be within [1, 100]");

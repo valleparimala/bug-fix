@@ -59,7 +59,7 @@ class FramePreview final : public IFramePreview {
     {
       const std::lock_guard<std::mutex> lock(mutex_);
       CameraState& state = cameras_[camera_id];
-      if (now < state.next_due) {
+      if (options_.throttle && now < state.next_due) {
         return;  // not due: the common case, costs one map lookup
       }
       state.next_due = now + interval_;

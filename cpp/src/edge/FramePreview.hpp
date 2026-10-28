@@ -31,7 +31,11 @@ class IFramePreview {
 };
 
 struct PreviewOptions {
-  double fps{2.0};       // images per second per camera
+  double fps{2.0};  // images per second per camera (0 = preview off)
+  // true: offer() keeps at most `fps` pictures per camera. false: the caller already paces the
+  // pictures (the frame source cuts them at the preview rate), so every offer is sent unless the
+  // bounded queue is full.
+  bool throttle{true};
   int jpeg_quality{70};  // dashboard-sized pictures, not evidence frames
   std::size_t queue_capacity{8};
 };

@@ -89,6 +89,7 @@ int main() {
     // Dashboard live view (replaces the Go ingestion service): off when EDGE_PREVIEW_FPS=0.
     edge::PreviewOptions preview_options;
     preview_options.fps = edge_config.options.preview_fps;
+    preview_options.throttle = false;  // the frame source already cuts the pictures at that rate
     preview_options.jpeg_quality = edge_config.options.preview_quality;
     const std::unique_ptr<edge::IFramePreview> preview =
         edge::make_amqp_preview(config.rabbitmq_url, config.rabbitmq_exchange, preview_options);
