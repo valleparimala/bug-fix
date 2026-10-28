@@ -2,7 +2,7 @@
 
 #include "GoldenConfig.h"
 #include "GoldenData.h"
-#include "alpr/PlateVoter.h"
+#include "PlateVoter.h"
 
 using namespace sentinel::alpr;
 using sentinel::testing::golden_config;

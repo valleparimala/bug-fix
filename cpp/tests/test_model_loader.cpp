@@ -9,9 +9,9 @@
 #include <optional>
 #include <string_view>
 
-#include "core/Config.h"
-#include "infer/BackendRegistry.h"
-#include "infer/OcrEngine.h"
+#include "BackendRegistry.h"
+#include "Config.h"
+#include "OcrEngine.h"
 
 using namespace sentinel::infer;
 

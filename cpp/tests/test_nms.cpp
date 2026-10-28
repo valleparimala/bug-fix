@@ -3,7 +3,7 @@
 #include <stdexcept>
 
 #include "GoldenData.h"
-#include "vision/Nms.h"
+#include "Nms.h"
 
 using sentinel::vision::Detection;
 

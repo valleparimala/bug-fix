@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "GoldenData.h"
-#include "alpr/PlateText.h"
+#include "PlateText.h"
 
 using namespace sentinel::alpr;
 

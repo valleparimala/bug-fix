@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
+#include "Config.h"
+#include "EventGate.h"
 #include "GoldenData.h"
-#include "alpr/VehicleState.h"
-#include "core/Config.h"
-#include "events/EventGate.h"
+#include "VehicleState.h"
 
 using sentinel::alpr::VehicleState;
 using sentinel::events::should_publish;

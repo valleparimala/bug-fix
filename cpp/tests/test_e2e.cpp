@@ -13,11 +13,11 @@
 #include <opencv2/imgcodecs.hpp>
 #include <set>
 
+#include "AlprPipeline.h"
+#include "DetectorEngine.h"
+#include "FrameBudget.h"
 #include "GoldenConfig.h"
-#include "infer/DetectorEngine.h"
-#include "infer/OcrEngine.h"
-#include "pipeline/AlprPipeline.h"
-#include "pipeline/FrameBudget.h"
+#include "OcrEngine.h"
 
 using namespace sentinel;
 using Json = nlohmann::json;

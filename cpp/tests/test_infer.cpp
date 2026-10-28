@@ -11,8 +11,8 @@
 #include <nlohmann/json.hpp>
 #include <opencv2/imgcodecs.hpp>
 
-#include "infer/DetectorEngine.h"
-#include "infer/OcrEngine.h"
+#include "DetectorEngine.h"
+#include "OcrEngine.h"
 
 using namespace sentinel::infer;
 

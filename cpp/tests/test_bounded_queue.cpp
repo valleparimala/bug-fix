@@ -5,7 +5,7 @@
 #include <thread>
 #include <vector>
 
-#include "core/BoundedQueue.h"
+#include "BoundedQueue.h"
 
 using sentinel::core::BoundedQueue;
 using namespace std::chrono_literals;

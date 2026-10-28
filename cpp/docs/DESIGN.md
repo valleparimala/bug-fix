@@ -43,32 +43,35 @@ The analysis profile, the rule mapping, the baseline (357 findings, now 0) and e
 [MISRA_DEVIATIONS.md](MISRA_DEVIATIONS.md). Run `dev.sh sca` (Windows `dev.ps1 sca`) before committing changes to
 `src/` or `apps/`.
 
-## Code layout (28-29 Oct 2026)
+## Code layout (29 Oct 2026)
+
+Every module is one folder under `src/` with its headers in `include/` and its sources in `src/`:
 
 ```
 src/
-  interfaces/   every interface, one per file, header-only:
-                IFrameSource, IFrameAnalyzer, IObjectDetector, ITextRecognizer, IInferenceModel,
-                IEventSink, IFramePreview, ICameraDirectory, IMessageConsumer, IMessagePublisher,
-                ITransport
-  core/         config, logging, env reader, bounded queue, shutdown, uuid, base64
-  ingest/       FfmpegSource (libav), MotionGate, FrameTypes (Frame, SourceOptions, SourceError)
-  edge/         EdgeService, CameraReader, EventPublisher, FramePreview, EdgeConfig, CameraDirectory
-    directory/  ApiDirectory, StaticDirectory
-    sinks/      AmqpEventSink, MqttEventSink, CompositeSink, EventSinks (factories)
-  infer/        BackendRegistry, DetectorEngine, OcrEngine, ModelSet, Tensor, InferenceTypes,
-                InferenceError
-    backends/   OpenVinoModel, RknnModel
-  pipeline/     AlprPipeline, VehicleTracker, PlateReader, FrameBudget, PipelineStats, FrameResult
-  alpr/         plate text rules, voter, vehicle registry, OCR budget
-  vision/       NMS, ByteTrack, Kalman filter, assignment, geometry
-  events/       event JSON, event gate
-  worker/       queue worker, AmqpTransport, TransportTypes
+  core/        include/  Log.h  Config.h  BoundedQueue.h  EnvReader.h  Shutdown.h  Uuid.h  Base64.h
+               src/      Log.cpp  Config.cpp  Shutdown.cpp  Uuid.cpp  Base64.cpp
+  interfaces/  include/  IFrameSource.h  IFrameAnalyzer.h  IObjectDetector.h  ITextRecognizer.h
+                         IInferenceModel.h  IEventSink.h  IFramePreview.h  ICameraDirectory.h
+                         IMessageConsumer.h  IMessagePublisher.h  ITransport.h        (no src/)
+  ingest/      include/  FfmpegSource.h  MotionGate.h  FrameTypes.h          src/ ...
+  edge/        include/  EdgeService.h  CameraReader.h  FramePreview.h  EventPublisher.h ...
+                         directory/  ApiDirectory.h  StaticDirectory.h
+                         sinks/      AmqpEventSink.h  MqttEventSink.h  CompositeSink.h  EventSinks.h
+               src/      (same names, .cpp; directory/ and sinks/ mirrored)
+  infer/       include/  BackendRegistry.h  DetectorEngine.h  OcrEngine.h ...  backends/ (OpenVinoModel, RknnModel)
+               src/      (mirrored)
+  pipeline/  alpr/  vision/  events/  worker/       include/ + src/ each
 ```
 
 Rules:
 
-* Headers are `.h`, sources `.cpp`. One class per `.h`/`.cpp` pair, named after the class.
+* Headers are `.h`, sources `.cpp`. One class per `.h`/`.cpp` pair, named after the class, in
+  `<module>/include/` and `<module>/src/` (sub-folders mirrored, e.g. `edge/include/sinks/` and
+  `edge/src/sinks/`).
+* Code includes a header by its name: `#include "Log.h"`, `#include "sinks/AmqpEventSink.h"`. CMake puts
+  every module's `include/` folder on the path (`SENTINEL_INCLUDE_DIRS`), so header names must stay
+  unique across modules.
 * Header-only is allowed for interfaces, templates (`BoundedQueue`) and plain data types or constants
   (`FrameTypes.h`, `InferenceTypes.h`, `EdgeOptions.h`). A class's own option and result structs may
   live in its header (`MotionGateParams` next to `MotionGate`).

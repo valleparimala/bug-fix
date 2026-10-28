@@ -14,15 +14,15 @@
 #include <string>
 #include <utility>
 
-#include "core/Config.h"
-#include "core/Log.h"
-#include "core/Shutdown.h"
-#include "core/Uuid.h"
-#include "infer/BackendRegistry.h"
-#include "infer/ModelSet.h"
-#include "pipeline/AlprPipeline.h"
-#include "worker/AmqpTransport.h"
-#include "worker/Worker.h"
+#include "Config.h"
+#include "Log.h"
+#include "Shutdown.h"
+#include "Uuid.h"
+#include "BackendRegistry.h"
+#include "ModelSet.h"
+#include "AlprPipeline.h"
+#include "AmqpTransport.h"
+#include "Worker.h"
 
 namespace {
 

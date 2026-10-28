@@ -1,0 +1,192 @@
+#include "AlprPipeline.h"
+
+#include <algorithm>
+#include <chrono>
+#include <utility>
+
+#include "EventGate.h"
+#include "Geometry.h"
+#include "Log.h"
+#include "OcrBudget.h"
+#include "VehicleClasses.h"
+
+namespace sentinel::pipeline {
+namespace {
+
+std::shared_ptr<PipelineStats> stats_or_new(std::shared_ptr<PipelineStats> stats,
+                                            const core::AppConfig& config) {
+  return stats ? std::move(stats) : std::make_shared<PipelineStats>(config.stats_log_interval_sec);
+}
+
+// Flushes the periodic [STATS] line on every exit path, like the `finally` of the Python callback.
+class StatsFlush {
+ public:
+  StatsFlush(PipelineStats& stats, const alpr::VehicleRegistry& registry)
+      : stats_(stats), registry_(registry) {}
+  StatsFlush(const StatsFlush&) = delete;
+  StatsFlush& operator=(const StatsFlush&) = delete;
+  StatsFlush(StatsFlush&&) = delete;
+  StatsFlush& operator=(StatsFlush&&) = delete;
+  ~StatsFlush() {
+    const double wall =
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (const auto line = stats_.maybe_flush(wall, registry_.size())) {
+      core::log_info(*line);
+    }
+  }
+
+ private:
+  PipelineStats& stats_;
+  const alpr::VehicleRegistry& registry_;
+};
+
+void log_identity(const alpr::ObserveResult& observed, const std::string& camera_id, int track_id,
+                  const std::string& category) {
+  if (observed.stitched) {
+    core::log_debug("track stitched onto an existing vehicle",
+                    {{"camera", camera_id},
+                     {"vehicle", observed.state.stable_id},
+                     {"track", std::to_string(track_id)}});
+  } else if (observed.is_new && core::log_enabled(core::LogLevel::kDebug)) {
+    core::log_debug("new vehicle", {{"camera", camera_id},
+                                    {"vehicle", observed.state.stable_id},
+                                    {"track", std::to_string(track_id)},
+                                    {"class", category}});
+  }
+}
+
+}  // namespace
+
+AlprPipeline::AlprPipeline(core::AppConfig config,
+                           std::unique_ptr<infer::IObjectDetector> vehicle_detector,
+                           std::unique_ptr<infer::IObjectDetector> plate_detector,
+                           std::unique_ptr<infer::ITextRecognizer> recognizer,
+                           alpr::VehicleRegistry::IdSuffixGenerator ids, Clock clock,
+                           std::shared_ptr<PipelineStats> stats)
+    : config_(std::move(config)),
+      vehicle_detector_(std::move(vehicle_detector)),
+      clock_(std::move(clock)),
+      stats_(stats_or_new(std::move(stats), config_)),
+      tracker_(config_, stats_),
+      registry_(config_, std::move(ids)),
+      reader_(config_, std::move(plate_detector), std::move(recognizer), stats_) {
+  if (!vehicle_detector_ || !clock_) {
+    throw infer::InferenceError("AlprPipeline needs a vehicle detector and a clock");
+  }
+}
+
+FrameResult AlprPipeline::process(const std::string& camera_id, const cv::Mat& frame) {
+  stats_->count("frames_in");
+  stats_->count("frames_proc");
+  const StatsFlush flush(*stats_, registry_);
+  const auto frame_timer = stats_->timer("frame");
+  return process_frame(camera_id, frame);
+}
+
+FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::Mat& frame) {
+  FrameResult result;
+  if (frame.empty()) {
+    return result;
+  }
+
+  // Stage 1: vehicles. The clock is read afterwards, as the Python worker does.
+  std::vector<infer::RawBox> raw;
+  {
+    const auto timer = stats_->timer("det");
+    raw = vehicle_detector_->predict(frame, config_.conf_vehicle);
+  }
+  const double now = clock_();
+
+  registry_.expire(now);
+  tracker_.forget_inactive(
+      [this](const std::string& camera) { return registry_.has_camera(camera); });
+  if (raw.empty()) {
+    return result;
+  }
+
+  const std::vector<TrackedVehicle> tracked = tracker_.track(camera_id, raw);
+  std::vector<int> live_track_ids;
+  live_track_ids.reserve(tracked.size());
+  for (const TrackedVehicle& t : tracked) {
+    live_track_ids.push_back(t.tracker_id);
+  }
+
+  for (const TrackedVehicle& t : tracked) {
+    const vision::Detection& d = t.detection;
+    const alpr::IntBox box{static_cast<int>(d.box.x1), static_cast<int>(d.box.y1),
+                           static_cast<int>(d.box.x2), static_cast<int>(d.box.y2)};
+    const vision::PctBox pct =
+        vision::to_percentage(frame.rows, frame.cols, box.x1, box.y1, box.x2, box.y2);
+    const alpr::VehicleState& state =
+        update_vehicle(frame, camera_id, t, live_track_ids, now, box, pct);
+
+    events::VehicleDetection out;
+    out.class_name = state.final_category;
+    out.confidence = d.conf;
+    out.bbox = pct;
+    out.track_id = t.tracker_id;
+    out.stable_vehicle_id = state.stable_id;
+    out.license_plate = state.plates.locked();
+    result.detections.push_back(std::move(out));
+
+    if (std::find(result.situations.begin(), result.situations.end(), state.final_category) ==
+        result.situations.end()) {
+      result.situations.push_back(state.final_category);
+    }
+  }
+
+  decide_publish(result, now);
+  if (core::log_enabled(core::LogLevel::kDebug)) {
+    core::log_debug("frame processed", {{"camera", camera_id},
+                                        {"raw_detections", std::to_string(raw.size())},
+                                        {"tracked", std::to_string(tracked.size())},
+                                        {"active_vehicles", std::to_string(registry_.size())},
+                                        {"publish", result.publish ? "true" : "false"}});
+  }
+  return result;
+}
+
+// Resolves the tracked vehicle's identity, then reads its plate when the OCR budget allows. Returns
+// the vehicle's state (a new one when a stitched track turned out to carry a different plate).
+alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const std::string& camera_id,
+                                                 const TrackedVehicle& tracked,
+                                                 const std::vector<int>& live_track_ids, double now,
+                                                 const alpr::IntBox& box,
+                                                 const vision::PctBox& pct) {
+  const alpr::Observation obs{
+      camera_id, tracked.tracker_id, box,        vehicle_class_name(tracked.detection.class_id),
+      now,       frame.cols,         frame.rows, &live_track_ids};
+  const alpr::ObserveResult observed = registry_.observe(obs);
+  log_identity(observed, camera_id, tracked.tracker_id, obs.category);
+
+  alpr::VehicleState* state = &observed.state;
+  ++state->frames_seen;
+  if (pct.w < config_.min_plate_pct_w || pct.h < config_.min_plate_pct_h) {
+    return *state;
+  }
+  if (const auto skip = alpr::ocr_skip_reason(*state, config_)) {
+    stats_->count(std::string("skip_") + *skip);
+    return *state;
+  }
+  reader_.read(frame, box, *state);
+  if (state->plates.split_pending()) {
+    state = &registry_.split_stitched(*state, now);
+  }
+  return *state;
+}
+
+// Debounced publish decision (updates each vehicle's publish state).
+void AlprPipeline::decide_publish(FrameResult& result, double now) {
+  for (events::VehicleDetection& d : result.detections) {
+    alpr::VehicleState* state = registry_.find(d.stable_vehicle_id);
+    if (state == nullptr) {
+      continue;
+    }
+    d.first_seen = state->first_seen;
+    if (events::should_publish(*state, d.license_plate.has_value(), now, config_)) {
+      result.publish = true;
+    }
+  }
+}
+
+}  // namespace sentinel::pipeline

@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "infer/BackendRegistry.h"
+#include "BackendRegistry.h"
 
 namespace sentinel::testing {
 

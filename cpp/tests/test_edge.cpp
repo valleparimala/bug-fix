@@ -11,11 +11,11 @@
 #include <opencv2/imgproc.hpp>
 #include <thread>
 
+#include "Base64.h"
+#include "CameraDirectory.h"
+#include "EdgeService.h"
 #include "FakePipeline.h"
-#include "core/Base64.h"
-#include "edge/CameraDirectory.h"
-#include "edge/EdgeService.h"
-#include "edge/sinks/CompositeSink.h"
+#include "sinks/CompositeSink.h"
 
 using namespace sentinel;
 using namespace std::chrono_literals;

@@ -2,8 +2,8 @@
 
 #include <stdexcept>
 
+#include "Geometry.h"
 #include "GoldenData.h"
-#include "vision/Geometry.h"
 
 using sentinel::vision::Box;
 

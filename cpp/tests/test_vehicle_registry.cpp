@@ -2,11 +2,11 @@
 
 #include <cstdio>
 
+#include "Config.h"
 #include "GoldenConfig.h"
 #include "GoldenData.h"
-#include "alpr/OcrBudget.h"
-#include "alpr/VehicleRegistry.h"
-#include "core/Config.h"
+#include "OcrBudget.h"
+#include "VehicleRegistry.h"
 
 using namespace sentinel::alpr;
 

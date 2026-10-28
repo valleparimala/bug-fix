@@ -13,20 +13,20 @@
 #include <string>
 #include <utility>
 
-#include "core/Config.h"
-#include "core/Log.h"
-#include "core/Shutdown.h"
-#include "core/Uuid.h"
-#include "edge/CameraDirectory.h"
-#include "edge/EdgeConfig.h"
-#include "edge/EdgeService.h"
-#include "edge/FramePreview.h"
-#include "edge/sinks/CompositeSink.h"
-#include "edge/sinks/EventSinks.h"
-#include "ingest/FfmpegSource.h"
-#include "infer/BackendRegistry.h"
-#include "infer/ModelSet.h"
-#include "pipeline/AlprPipeline.h"
+#include "Config.h"
+#include "Log.h"
+#include "Shutdown.h"
+#include "Uuid.h"
+#include "CameraDirectory.h"
+#include "EdgeConfig.h"
+#include "EdgeService.h"
+#include "FramePreview.h"
+#include "sinks/CompositeSink.h"
+#include "sinks/EventSinks.h"
+#include "FfmpegSource.h"
+#include "BackendRegistry.h"
+#include "ModelSet.h"
+#include "AlprPipeline.h"
 
 namespace {
 

@@ -31,28 +31,36 @@ endif()
 
 find_package(nlohmann_json 3.2.0 REQUIRED)
 
+# Every module keeps its headers in <module>/include and its sources in <module>/src; code includes a
+# header by its name ("Log.h", "sinks/AmqpEventSink.h"), so all module include folders are on the path.
+set(SENTINEL_MODULES alpr core edge events infer ingest interfaces pipeline vision worker)
+set(SENTINEL_INCLUDE_DIRS)
+foreach(module IN LISTS SENTINEL_MODULES)
+  list(APPEND SENTINEL_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/src/${module}/include)
+endforeach()
+
 add_library(sentinel_core STATIC
-  src/core/Base64.cpp
-  src/core/Log.cpp
-  src/core/Uuid.cpp
-  src/core/Shutdown.cpp
-  src/events/EventJson.cpp
-  src/core/Config.cpp
-  src/vision/Geometry.cpp
-  src/vision/Nms.cpp
-  src/vision/MulticlassNms.cpp
-  src/vision/Assignment.cpp
-  src/vision/KalmanFilter.cpp
-  src/vision/ByteTrack.cpp
-  src/alpr/PlateText.cpp
-  src/alpr/PlateSelector.cpp
-  src/alpr/PlateVoter.cpp
-  src/alpr/VehicleRegistry.cpp
-  src/alpr/OcrBudget.cpp
-  src/pipeline/PipelineStats.cpp
-  src/pipeline/FrameBudget.cpp
-  src/events/EventGate.cpp)
-target_include_directories(sentinel_core PUBLIC src)
+  src/core/src/Base64.cpp
+  src/core/src/Log.cpp
+  src/core/src/Uuid.cpp
+  src/core/src/Shutdown.cpp
+  src/events/src/EventJson.cpp
+  src/core/src/Config.cpp
+  src/vision/src/Geometry.cpp
+  src/vision/src/Nms.cpp
+  src/vision/src/MulticlassNms.cpp
+  src/vision/src/Assignment.cpp
+  src/vision/src/KalmanFilter.cpp
+  src/vision/src/ByteTrack.cpp
+  src/alpr/src/PlateText.cpp
+  src/alpr/src/PlateSelector.cpp
+  src/alpr/src/PlateVoter.cpp
+  src/alpr/src/VehicleRegistry.cpp
+  src/alpr/src/OcrBudget.cpp
+  src/pipeline/src/PipelineStats.cpp
+  src/pipeline/src/FrameBudget.cpp
+  src/events/src/EventGate.cpp)
+target_include_directories(sentinel_core PUBLIC ${SENTINEL_INCLUDE_DIRS})
 target_link_libraries(sentinel_core PUBLIC sentinel_options nlohmann_json::nlohmann_json)
 
 # Phase 4: model inference (OpenCV for image handling, OpenVINO as the first backend).
@@ -61,30 +69,30 @@ option(SENTINEL_WITH_OPENVINO "Build the OpenVINO backend (Intel CPU/iGPU)" ON)
 option(SENTINEL_WITH_RKNN "Build the RKNN backend (Rockchip NPU; needs third_party/rknn, see scripts/fetch_rknn_sdk.sh)" OFF)
 option(SENTINEL_RKNN_FAKE "Link the test double tests/fake_rknnrt.cpp instead of librknnrt (for host-side tests)" OFF)
 add_library(sentinel_infer STATIC
-  src/infer/BackendRegistry.cpp
-  src/infer/ModelSet.cpp
-  src/infer/DetectorEngine.cpp
-  src/infer/OcrEngine.cpp
-  src/pipeline/AlprPipeline.cpp
-  src/pipeline/VehicleTracker.cpp
-  src/pipeline/PlateReader.cpp
-  src/ingest/MotionGate.cpp
-  src/worker/Worker.cpp)
-target_include_directories(sentinel_infer PUBLIC src)
+  src/infer/src/BackendRegistry.cpp
+  src/infer/src/ModelSet.cpp
+  src/infer/src/DetectorEngine.cpp
+  src/infer/src/OcrEngine.cpp
+  src/pipeline/src/AlprPipeline.cpp
+  src/pipeline/src/VehicleTracker.cpp
+  src/pipeline/src/PlateReader.cpp
+  src/ingest/src/MotionGate.cpp
+  src/worker/src/Worker.cpp)
+target_include_directories(sentinel_infer PUBLIC ${SENTINEL_INCLUDE_DIRS})
 # SYSTEM: third-party headers are not held to our warning level.
 target_include_directories(sentinel_infer SYSTEM PUBLIC ${OpenCV_INCLUDE_DIRS})
 target_link_libraries(sentinel_infer PUBLIC sentinel_core ${OpenCV_LIBS})
 
 if(SENTINEL_WITH_OPENVINO)
   find_package(OpenVINO REQUIRED COMPONENTS Runtime)
-  target_sources(sentinel_infer PRIVATE src/infer/backends/OpenVinoModel.cpp)
+  target_sources(sentinel_infer PRIVATE src/infer/src/backends/OpenVinoModel.cpp)
   target_compile_definitions(sentinel_infer PUBLIC SENTINEL_HAVE_OPENVINO=1)
   target_link_libraries(sentinel_infer PUBLIC openvino::runtime)
 endif()
 
 if(SENTINEL_WITH_RKNN)
   set(SENTINEL_RKNN_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rknn" CACHE PATH "RKNN SDK (include/, lib/aarch64/)")
-  target_sources(sentinel_infer PRIVATE src/infer/backends/RknnModel.cpp)
+  target_sources(sentinel_infer PRIVATE src/infer/src/backends/RknnModel.cpp)
   target_compile_definitions(sentinel_infer PUBLIC SENTINEL_HAVE_RKNN=1)
   target_include_directories(sentinel_infer SYSTEM PRIVATE "${SENTINEL_RKNN_ROOT}/include")
   if(SENTINEL_RKNN_FAKE)
@@ -102,8 +110,8 @@ endif()
 # cpp/tests/golden/reference/demo_paddle.py (the former Python worker).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(RABBITMQ REQUIRED IMPORTED_TARGET librabbitmq)
-add_library(sentinel_amqp STATIC src/worker/AmqpTransport.cpp)
-target_include_directories(sentinel_amqp PUBLIC src)
+add_library(sentinel_amqp STATIC src/worker/src/AmqpTransport.cpp)
+target_include_directories(sentinel_amqp PUBLIC ${SENTINEL_INCLUDE_DIRS})
 target_link_libraries(sentinel_amqp PUBLIC sentinel_core PkgConfig::RABBITMQ)
 
 add_executable(sentinel_worker apps/sentinel_worker/main.cpp)
@@ -114,20 +122,20 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libswsc
 find_package(CURL REQUIRED)
 find_package(PahoMqttCpp REQUIRED)
 add_library(sentinel_edge_lib STATIC
-  src/ingest/FfmpegSource.cpp
-  src/edge/CameraDirectory.cpp
-  src/edge/directory/ApiDirectory.cpp
-  src/edge/directory/StaticDirectory.cpp
-  src/edge/EdgeConfig.cpp
-  src/edge/EdgeService.cpp
-  src/edge/CameraReader.cpp
-  src/edge/EventPublisher.cpp
-  src/edge/sinks/EventSinks.cpp
-  src/edge/sinks/AmqpEventSink.cpp
-  src/edge/sinks/MqttEventSink.cpp
-  src/edge/sinks/CompositeSink.cpp
-  src/edge/FramePreview.cpp)
-target_include_directories(sentinel_edge_lib PUBLIC src)
+  src/ingest/src/FfmpegSource.cpp
+  src/edge/src/CameraDirectory.cpp
+  src/edge/src/directory/ApiDirectory.cpp
+  src/edge/src/directory/StaticDirectory.cpp
+  src/edge/src/EdgeConfig.cpp
+  src/edge/src/EdgeService.cpp
+  src/edge/src/CameraReader.cpp
+  src/edge/src/EventPublisher.cpp
+  src/edge/src/sinks/EventSinks.cpp
+  src/edge/src/sinks/AmqpEventSink.cpp
+  src/edge/src/sinks/MqttEventSink.cpp
+  src/edge/src/sinks/CompositeSink.cpp
+  src/edge/src/FramePreview.cpp)
+target_include_directories(sentinel_edge_lib PUBLIC ${SENTINEL_INCLUDE_DIRS})
 target_link_libraries(sentinel_edge_lib PUBLIC sentinel_infer sentinel_amqp PkgConfig::FFMPEG CURL::libcurl
                       PahoMqttCpp::paho-mqttpp3)
 

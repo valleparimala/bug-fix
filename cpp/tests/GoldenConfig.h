@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-#include "core/Config.h"
+#include "Config.h"
 
 namespace sentinel::testing {
 

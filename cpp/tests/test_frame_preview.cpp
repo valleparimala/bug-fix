@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "edge/FramePreview.h"
+#include "FramePreview.h"
 
 namespace {
 

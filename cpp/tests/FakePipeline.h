@@ -12,10 +12,10 @@
 #include <thread>
 #include <vector>
 
+#include "AlprPipeline.h"
+#include "DetectorEngine.h"
 #include "FakeModel.h"
-#include "infer/DetectorEngine.h"
-#include "infer/OcrEngine.h"
-#include "pipeline/AlprPipeline.h"
+#include "OcrEngine.h"
 
 namespace sentinel::testing {
 
