@@ -234,3 +234,11 @@ The Go ingestion next to each used ~365 MiB and 60-70% CPU in every setup (it is
 * Caveats: laptop CPU, single run each, sampled with `docker stats`; the sample count of the queue-worker run is
   low (20). Re-measure on the target board. `OCR_EVERY_N_FRAMES`, `OCR_AFTER_LOCK_EVERY_N`, `TARGET_FPS` and
   the other budget settings (all off in `.env.example`) are the knobs to bring CPU down further.
+
+## Live view rate (28 Oct 2026)
+The first C++ live view sat behind the AI throttle (5 fps) and a 2 fps limit, so the dashboard updated about every
+600 ms (measured on a screen recording: median gap 603 ms) where the Go ingestion sent every frame. The source now
+also delivers frames for the preview at their own rate (`EDGE_PREVIEW_FPS`, default 10) while the AI still gets
+`EDGE_TARGET_FPS`. Measured on the sample video (1 camera): setting 10 delivers 10.0 fps with 100 ms gaps, 15 gives
+15.0, 25 gives 24; capture-to-broker 3 ms; 640 px pictures are about 43 KB (1280 px: 123 KB). Edge CPU rose by about
+5-10% of one core from 2 to 10 fps. `stream_lag_ms` in the `stats:` log line shows how far a camera is behind real time.

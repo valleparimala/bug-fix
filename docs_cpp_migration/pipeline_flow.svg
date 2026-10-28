@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="640" viewBox="0 0 1500 640" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/>
+    </marker>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#d6d9de"/></pattern>
+  </defs>
+  <rect width="1500" height="640" fill="#ffffff"/>
+  <rect width="1500" height="640" fill="url(#dots)"/>
+
+  <text x="40" y="44" font-size="22" font-weight="700" fill="#1f2937">Real-Time Camera AI Pipeline Flow (C++ edge service: one decode, dashboard and events)</text>
+
+  <!-- ROW 1 : AI path -->
+  <rect x="40" y="110" width="170" height="100" rx="50" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/>
+  <text x="125" y="156" font-size="15" text-anchor="middle" fill="#111827">Camera video</text>
+  <text x="125" y="177" font-size="15" text-anchor="middle" fill="#111827">source capture</text>
+
+  <rect x="290" y="95" width="260" height="130" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="420" y="130" font-size="16" font-weight="700" text-anchor="middle" fill="#111827">C++ sentinel edge</text>
+  <text x="420" y="154" font-size="13" text-anchor="middle" fill="#111827">libav decode (once), motion gate</text>
+  <text x="420" y="174" font-size="13" text-anchor="middle" fill="#111827">OpenVINO / RKNN, ByteTrack, plate OCR</text>
+  <text x="420" y="198" font-size="12" text-anchor="middle" fill="#374151">sub-stream, 2-5 fps, bounded queues</text>
+
+  <rect x="630" y="110" width="200" height="100" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="730" y="156" font-size="15" text-anchor="middle" fill="#111827">RabbitMQ queue</text>
+  <text x="730" y="177" font-size="15" text-anchor="middle" fill="#111827">events.detection</text>
+
+  <rect x="910" y="110" width="180" height="100" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="1000" y="156" font-size="15" text-anchor="middle" fill="#111827">Go archiver</text>
+  <text x="1000" y="177" font-size="15" text-anchor="middle" fill="#111827">event worker</text>
+
+  <rect x="1170" y="110" width="250" height="100" rx="50" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/>
+  <text x="1295" y="156" font-size="15" text-anchor="middle" fill="#111827">PostgreSQL / TimescaleDB</text>
+  <text x="1295" y="177" font-size="15" text-anchor="middle" fill="#111827">metadata storage</text>
+
+  <line x1="210" y1="160" x2="288" y2="160" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+  <line x1="550" y1="160" x2="628" y2="160" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+  <line x1="830" y1="160" x2="908" y2="160" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+  <line x1="1090" y1="160" x2="1168" y2="160" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="590" y="146" font-size="11" text-anchor="middle" fill="#6b7280">events (JSON)</text>
+
+  <!-- ROW 2 : live view -->
+  <line x1="420" y1="225" x2="420" y2="328" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="432" y="270" font-size="11" fill="#6b7280">Live preview JPEG</text>
+  <text x="432" y="285" font-size="11" fill="#6b7280">(~2 fps, EDGE_PREVIEW_FPS)</text>
+
+  <rect x="290" y="330" width="260" height="100" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="420" y="376" font-size="15" text-anchor="middle" fill="#111827">RabbitMQ</text>
+  <text x="420" y="397" font-size="15" text-anchor="middle" fill="#111827">frames.full.&lt;camera&gt;</text>
+
+  <rect x="630" y="330" width="200" height="100" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="730" y="376" font-size="15" text-anchor="middle" fill="#111827">Go API</text>
+  <text x="730" y="397" font-size="15" text-anchor="middle" fill="#111827">live stream endpoint</text>
+
+  <rect x="910" y="330" width="180" height="100" rx="50" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/>
+  <text x="1000" y="376" font-size="15" text-anchor="middle" fill="#111827">React dashboard</text>
+  <text x="1000" y="397" font-size="15" text-anchor="middle" fill="#111827">live client (MJPEG)</text>
+
+  <line x1="550" y1="380" x2="628" y2="380" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+  <line x1="830" y1="380" x2="908" y2="380" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+
+  <!-- archiver -> MinIO -->
+  <polyline points="1060,210 1060,262 1295,262 1295,328" fill="none" stroke="#6b7280" stroke-width="2.5" marker-end="url(#a)"/>
+  <text x="1180" y="254" font-size="11" text-anchor="middle" fill="#6b7280">Saves image</text>
+  <rect x="1170" y="330" width="250" height="100" fill="#fecdd3" stroke="#dc2626" stroke-width="2"/>
+  <text x="1295" y="372" font-size="15" text-anchor="middle" fill="#111827">MinIO bucket (event snapshots)</text>
+  <text x="1295" y="394" font-size="13" text-anchor="middle" fill="#111827">OPEN: local-disk + 7-day cleanup</text>
+  <text x="1295" y="412" font-size="13" text-anchor="middle" fill="#111827">option not decided yet</text>
+
+  <!-- optional MQTT -->
+  <line x1="350" y1="225" x2="350" y2="250" stroke="none"/>
+  <rect x="630" y="500" width="200" height="70" rx="6" fill="#ffffff" stroke="#6b7280" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="730" y="530" font-size="14" text-anchor="middle" fill="#111827">MQTT (optional)</text>
+  <text x="730" y="550" font-size="12" text-anchor="middle" fill="#374151">Home Assistant / webhooks</text>
+  <polyline points="550,200 590,200 590,535 628,535" fill="none" stroke="#6b7280" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#a)"/>
+
+  <!-- removed -->
+  <rect x="290" y="500" width="260" height="70" rx="6" fill="#f3f4f6" stroke="#9ca3af" stroke-width="2" stroke-dasharray="3 4"/>
+  <text x="420" y="530" font-size="14" text-anchor="middle" fill="#6b7280" text-decoration="line-through">Go ingestion service</text>
+  <text x="420" y="550" font-size="12" text-anchor="middle" fill="#6b7280">removed: second decode gone</text>
+
+  <!-- legend -->
+  <rect x="1000" y="500" width="22" height="16" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/><text x="1032" y="513" font-size="12" fill="#374151">service / queue</text>
+  <rect x="1000" y="524" width="22" height="16" rx="8" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/><text x="1032" y="537" font-size="12" fill="#374151">source / storage / client</text>
+  <rect x="1000" y="548" width="22" height="16" fill="#fecdd3" stroke="#dc2626" stroke-width="2"/><text x="1032" y="561" font-size="12" fill="#374151">open item</text>
+</svg>
