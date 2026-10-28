@@ -40,18 +40,11 @@ func main() {
 
 	cameraRepo := repository.NewCameraRepo(pool)
 	eventRepo := repository.NewEventRepo(pool)
-	alertRepo := repository.NewAlertRepo(pool)
-
-	settingsPub := rabbitmq.NewPublisher(conn)
-	settingsRepo := repository.NewSettingsRepo(pool)
 
 	router := api.NewRouter(
 		handlers.NewCameraHandler(cameraRepo, conn),
-		handlers.NewEventHandler(eventRepo), 
-		handlers.NewAlertHandler(alertRepo),
-		handlers.NewSettingsHandler(settingsRepo, settingsPub),
+		handlers.NewEventHandler(eventRepo),
 		hub,
-		cfg.JWTSecret,
 	)
 
 	consumer := rabbitmq.NewConsumer(conn)

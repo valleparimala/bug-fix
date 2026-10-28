@@ -94,15 +94,6 @@ services:
       - ../../videos:/videos:ro
     restart: unless-stopped
 
-  # alerting:
-  #   build:
-  #     context: ../..
-  #     dockerfile: cmd/alerting/Dockerfile
-  #   env_file: ../../.env.example
-  #   depends_on:
-  #     rabbitmq: {condition: service_healthy}
-  #     postgres:  {condition: service_healthy}
-  #   restart: unless-stopped
 
   archiver:
     build:

@@ -194,9 +194,9 @@ func (r *EventRepo) UpdateSession(ctx context.Context, sessionID uuid.UUID, ende
 // CreateFrame inserts a child frame into your partitioned TimescaleDB hypertable
 func (r *EventRepo) CreateFrame(ctx context.Context, f *models.DetectionFrame) error {
 	_, err := r.db.Exec(ctx, `
-		INSERT INTO detection_frames (session_id, camera_id, captured_at, sequence_num, bbox_x, bbox_y, bbox_w, bbox_h, confidence, frame_key, raw_detections)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		f.SessionID, f.CameraID, f.CapturedAt, f.SequenceNum, f.BBoxX, f.BBoxY, f.BBoxW, f.BBoxH, f.Confidence, f.FrameKey, f.RawDetections)
+		INSERT INTO detection_frames (session_id, camera_id, captured_at, sequence_num, bbox_x, bbox_y, bbox_w, bbox_h, confidence, raw_detections)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		f.SessionID, f.CameraID, f.CapturedAt, f.SequenceNum, f.BBoxX, f.BBoxY, f.BBoxW, f.BBoxH, f.Confidence, f.RawDetections)
 	return err
 }
 

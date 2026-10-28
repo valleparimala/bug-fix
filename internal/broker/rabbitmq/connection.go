@@ -12,7 +12,6 @@ import (
 const (
 	RoutingKeyFrames         = "frames"
 	RoutingKeyEvents         = "events.detection"
-	RoutingKeySettingsUpdate = "settings.update"
 
 	ExchangeType = "topic"
 )

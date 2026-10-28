@@ -28,11 +28,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 func NewRouter(
 	cameraH *handlers.CameraHandler,
 	eventH *handlers.EventHandler,
-	alertH *handlers.AlertHandler,
-	// detH *handlers.DetectionHandler,
-	settingsH *handlers.SettingsHandler,
 	hub *websocket.Hub,
-	jwtSecret string,
 ) http.Handler {
 	r := chi.NewRouter()
 	r.Use(corsMiddleware)
@@ -55,9 +51,6 @@ func NewRouter(
 		// Live camera MJPEG streaming (Public)
 		api.Get("/api/cameras/{id}/stream", cameraH.Stream)
 
-		api.Get("/api/settings", settingsH.Get)
-		api.Put("/api/settings", settingsH.Update)
-
 		// Camera Resource Group (Entirely Public)
 		api.Route("/api/cameras", func(cr chi.Router) {
 			cr.Get("/", cameraH.List)
@@ -69,25 +62,13 @@ func NewRouter(
 			cr.Delete("/{id}", cameraH.Delete)
 		})
 
-		// Protected API routes (JWT Auth required)
-		api.Group(func(protected chi.Router) {
-			// protected.Use(apimw.JWTAuth(jwtSecret))
-
-			protected.Route("/api/events", func(er chi.Router) {
-				er.Get("/", eventH.List)
-				er.Get("/stats/total_count", eventH.GetTotalCount)
-
-				er.Post("/{id}/acknowledge", eventH.Acknowledge)
-				er.Post("/{id}/resolve", eventH.Resolve)
-				// er.Get("/{id}/detections", detH.GetByEvent)
-			})
-
-			protected.Route("/api/alerts", func(ar chi.Router) {
-				ar.Get("/rules", alertH.ListRules)
-				ar.Post("/rules", alertH.CreateRule)
-			})
-			protected.Get("/api/vehicle-sessions", eventH.ListVehicleSessions)
+		api.Route("/api/events", func(er chi.Router) {
+			er.Get("/", eventH.List)
+			er.Get("/stats/total_count", eventH.GetTotalCount)
+			er.Post("/{id}/acknowledge", eventH.Acknowledge)
+			er.Post("/{id}/resolve", eventH.Resolve)
 		})
+		api.Get("/api/vehicle-sessions", eventH.ListVehicleSessions)
 	})
 
 	return r

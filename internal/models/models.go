@@ -41,12 +41,6 @@ type Detection struct {
 	FirstSeen       *float64 `json:"first_seen,omitempty"`
 }
 
-type IdentityDecision struct {
-	EmployeeID      *string         `json:"employee_id,omitempty"`
-	MatchConfidence *float64        `json:"match_confidence,omitempty"`
-	Decision        *SituationLabel `json:"decision,omitempty"`
-}
-
 // DetectionEvent is the canonical message published to RabbitMQ after inference.
 type DetectionEvent struct {
 	EventID    uuid.UUID         `json:"event_id"`
@@ -55,16 +49,15 @@ type DetectionEvent struct {
 	FPSActual  *float64          `json:"fps_actual,omitempty"`
 	Detections []Detection       `json:"detections"`
 	Situations []SituationLabel  `json:"situations"`
-	Identity   *IdentityDecision `json:"identity,omitempty"`
 	FrameData  string            `json:"frame_data,omitempty"` // receive Base64 bytes
 	IsAlert    bool              `json:"is_alert"`
 }
 
-// FrameMessage is published by the ingestion service to RabbitMQ.
+// FrameMessage is a live-view picture published by the edge service on frames.full.<camera_id>.
 type FrameMessage struct {
 	CameraID  string  `json:"camera_id"`
 	Timestamp float64 `json:"timestamp"`
-	FrameData []byte  `json:"frame_data"` // JPEG-encoded bytes
+	FrameData []byte  `json:"frame_data"` // JPEG bytes (base64 in the JSON)
 	Width     int     `json:"width"`
 	Height    int     `json:"height"`
 	FrameSeq  int64   `json:"frame_seq"`
@@ -85,15 +78,6 @@ type Camera struct {
 	UpdatedAt time.Time `json:"updated_at" db:"updated_at"`
 }
 
-type Zone struct {
-	ID        uuid.UUID   `json:"id" db:"id"`
-	CameraID  uuid.UUID   `json:"camera_id" db:"camera_id"`
-	Name      string      `json:"name" db:"name"`
-	Polygon   interface{} `json:"polygon" db:"polygon"` // [][]float64 stored as JSONB
-	ZoneType  string      `json:"zone_type" db:"zone_type"`
-	CreatedAt time.Time   `json:"created_at" db:"created_at"`
-}
-
 type Event struct {
 	ID         uuid.UUID      `json:"id" db:"id"`
 	CameraID   uuid.UUID      `json:"camera_id" db:"camera_id"`
@@ -108,46 +92,6 @@ type Event struct {
 
 	// Joined
 	CameraName *string `json:"camera_name,omitempty" db:"camera_name"`
-}
-
-type AlertRule struct {
-	ID            uuid.UUID   `json:"id" db:"id"`
-	Name          string      `json:"name" db:"name"`
-	EventTypes    []string    `json:"event_types" db:"event_types"`
-	CameraIDs     []uuid.UUID `json:"camera_ids" db:"camera_ids"`
-	MinConfidence float64     `json:"min_confidence" db:"min_confidence"`
-	CooldownSecs  int         `json:"cooldown_secs" db:"cooldown_secs"`
-	Enabled       bool        `json:"enabled" db:"enabled"`
-	Actions       interface{} `json:"actions" db:"actions"`
-	CreatedAt     time.Time   `json:"created_at" db:"created_at"`
-}
-
-type AlertLog struct {
-	ID      uuid.UUID `json:"id" db:"id"`
-	RuleID  uuid.UUID `json:"rule_id" db:"rule_id"`
-	EventID uuid.UUID `json:"event_id" db:"event_id"`
-	Status  string    `json:"status" db:"status"`
-	SentAt  time.Time `json:"sent_at" db:"sent_at"`
-	Error   *string   `json:"error,omitempty" db:"error"`
-}
-
-type User struct {
-	ID           uuid.UUID `json:"id" db:"id"`
-	Username     string    `json:"username" db:"username"`
-	Email        string    `json:"email" db:"email"`
-	PasswordHash string    `json:"-" db:"password_hash"`
-	Role         string    `json:"role" db:"role"`
-	Active       bool      `json:"active" db:"active"`
-	CreatedAt    time.Time `json:"created_at" db:"created_at"`
-}
-
-// StreamHealth is a time-series health snapshot per camera.
-type StreamHealth struct {
-	ID         uuid.UUID `json:"id" db:"id"`
-	CameraID   uuid.UUID `json:"camera_id" db:"camera_id"`
-	FPSActual  *float64  `json:"fps_actual,omitempty" db:"fps_actual"`
-	Status     string    `json:"status" db:"status"`
-	RecordedAt time.Time `json:"recorded_at" db:"recorded_at"`
 }
 
 // ── Event Session Models (For Stateful Session Manager) ──────────────────────
@@ -179,7 +123,6 @@ type DetectionFrame struct {
 	BBoxW         float64     `json:"bbox_w" db:"bbox_w"`
 	BBoxH         float64     `json:"bbox_h" db:"bbox_h"`
 	Confidence    float64     `json:"confidence" db:"confidence"`
-	FrameKey      *string     `json:"frame_key,omitempty" db:"frame_key"`
 	RawDetections interface{} `json:"raw_detections,omitempty" db:"raw_detections"`
 }
 
