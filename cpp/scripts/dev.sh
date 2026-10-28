@@ -87,7 +87,9 @@ case "$task" in
     container 'cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build /build/release && ctest --test-dir /build/release --output-on-failure'
     ;;
   sanitize)
-    container 'cmake -S . -B /build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_SANITIZE=ON && cmake --build /build/asan && ctest --test-dir /build/asan --output-on-failure'
+    # ModelParity loads the real OpenVINO runtime, whose TBB library is opened with RTLD_DEEPBIND, which
+    # the sanitizer runtime refuses (google/sanitizers#611). Those 5 tests run in 'test' instead.
+    container 'cmake -S . -B /build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_SANITIZE=ON && cmake --build /build/asan && ctest --test-dir /build/asan --output-on-failure -E ModelParity'
     ;;
   tsan)
     if [ -n "$platform" ]; then
