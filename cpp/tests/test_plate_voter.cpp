@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "GoldenConfig.hpp"
-#include "GoldenData.hpp"
-#include "alpr/PlateVoter.hpp"
+#include "GoldenConfig.h"
+#include "GoldenData.h"
+#include "alpr/PlateVoter.h"
 
 using namespace sentinel::alpr;
 using sentinel::testing::golden_config;

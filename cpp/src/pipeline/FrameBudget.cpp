@@ -1,4 +1,4 @@
-#include "pipeline/FrameBudget.hpp"
+#include "pipeline/FrameBudget.h"
 
 namespace sentinel::pipeline {
 

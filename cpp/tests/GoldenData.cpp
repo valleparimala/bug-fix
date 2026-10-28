@@ -1,4 +1,4 @@
-#include "GoldenData.hpp"
+#include "GoldenData.h"
 
 #include <fstream>
 #include <stdexcept>

@@ -2,7 +2,7 @@
 // Python worker). Reads camera streams itself (libav), gates static frames, runs the ALPR pipeline
 // and publishes events to RabbitMQ (existing archiver / API / dashboard) and optionally MQTT.
 //
-// Configuration: see src/edge/EdgeConfig.hpp, plus the worker variables (RABBITMQ_URL, CONF_*, ...)
+// Configuration: see src/edge/EdgeConfig.h, plus the worker variables (RABBITMQ_URL, CONF_*, ...)
 // and SENTINEL_MODELS_DIR (default /app/models).
 
 #include <atomic>
@@ -13,18 +13,20 @@
 #include <string>
 #include <utility>
 
-#include "core/Config.hpp"
-#include "core/Log.hpp"
-#include "core/Shutdown.hpp"
-#include "core/Uuid.hpp"
-#include "edge/CameraDirectory.hpp"
-#include "edge/EdgeConfig.hpp"
-#include "edge/EdgeService.hpp"
-#include "edge/FramePreview.hpp"
-#include "edge/EventSink.hpp"
-#include "infer/InferenceModel.hpp"
-#include "infer/ModelSet.hpp"
-#include "pipeline/AlprPipeline.hpp"
+#include "core/Config.h"
+#include "core/Log.h"
+#include "core/Shutdown.h"
+#include "core/Uuid.h"
+#include "edge/CameraDirectory.h"
+#include "edge/EdgeConfig.h"
+#include "edge/EdgeService.h"
+#include "edge/FramePreview.h"
+#include "edge/sinks/CompositeSink.h"
+#include "edge/sinks/EventSinks.h"
+#include "ingest/FfmpegSource.h"
+#include "infer/BackendRegistry.h"
+#include "infer/ModelSet.h"
+#include "pipeline/AlprPipeline.h"
 
 namespace {
 

@@ -1,4 +1,4 @@
-#include "events/EventJson.hpp"
+#include "events/EventJson.h"
 
 #include <nlohmann/json.hpp>
 

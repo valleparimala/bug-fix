@@ -1,4 +1,4 @@
-#include "alpr/OcrBudget.hpp"
+#include "alpr/OcrBudget.h"
 
 namespace sentinel::alpr {
 

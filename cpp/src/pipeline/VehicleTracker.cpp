@@ -1,10 +1,10 @@
-#include "pipeline/VehicleTracker.hpp"
+#include "pipeline/VehicleTracker.h"
 
 #include <iterator>
 #include <utility>
 
-#include "pipeline/VehicleClasses.hpp"
-#include "vision/Nms.hpp"
+#include "pipeline/VehicleClasses.h"
+#include "vision/Nms.h"
 
 namespace sentinel::pipeline {
 

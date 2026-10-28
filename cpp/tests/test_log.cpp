@@ -3,7 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <regex>
 
-#include "core/Log.hpp"
+#include "core/Log.h"
 
 using namespace sentinel::core;
 

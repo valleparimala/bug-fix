@@ -1,14 +1,14 @@
-#include "pipeline/AlprPipeline.hpp"
+#include "pipeline/AlprPipeline.h"
 
 #include <algorithm>
 #include <chrono>
 #include <utility>
 
-#include "alpr/OcrBudget.hpp"
-#include "core/Log.hpp"
-#include "events/EventGate.hpp"
-#include "pipeline/VehicleClasses.hpp"
-#include "vision/Geometry.hpp"
+#include "alpr/OcrBudget.h"
+#include "core/Log.h"
+#include "events/EventGate.h"
+#include "pipeline/VehicleClasses.h"
+#include "vision/Geometry.h"
 
 namespace sentinel::pipeline {
 namespace {

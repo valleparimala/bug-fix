@@ -1,12 +1,12 @@
-#include "edge/EventPublisher.hpp"
+#include "edge/EventPublisher.h"
 
 #include <exception>
 #include <opencv2/imgcodecs.hpp>
 #include <utility>
 #include <vector>
 
-#include "core/Base64.hpp"
-#include "core/Log.hpp"
+#include "core/Base64.h"
+#include "core/Log.h"
 
 namespace sentinel::edge {
 

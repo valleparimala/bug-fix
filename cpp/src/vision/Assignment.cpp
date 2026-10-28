@@ -1,4 +1,4 @@
-#include "vision/Assignment.hpp"
+#include "vision/Assignment.h"
 
 #include <algorithm>
 #include <limits>

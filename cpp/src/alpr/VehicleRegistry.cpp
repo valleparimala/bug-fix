@@ -1,4 +1,4 @@
-#include "alpr/VehicleRegistry.hpp"
+#include "alpr/VehicleRegistry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,8 +6,8 @@
 #include <map>
 #include <utility>
 
-#include "core/Log.hpp"
-#include "vision/Geometry.hpp"
+#include "core/Log.h"
+#include "vision/Geometry.h"
 
 namespace sentinel::alpr {
 namespace {

@@ -1,4 +1,4 @@
-#include "edge/EdgeService.hpp"
+#include "edge/EdgeService.h"
 
 #include <algorithm>
 #include <map>
@@ -6,8 +6,8 @@
 #include <thread>
 #include <utility>
 
-#include "core/Log.hpp"
-#include "edge/EventPublisher.hpp"
+#include "core/Log.h"
+#include "edge/EventPublisher.h"
 
 namespace sentinel::edge {
 

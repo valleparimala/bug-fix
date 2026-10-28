@@ -1,10 +1,10 @@
-#include "infer/DetectorEngine.hpp"
+#include "infer/DetectorEngine.h"
 
 #include <algorithm>
 #include <opencv2/imgproc.hpp>
 #include <utility>
 
-#include "vision/MulticlassNms.hpp"
+#include "vision/MulticlassNms.h"
 
 namespace sentinel::infer {
 

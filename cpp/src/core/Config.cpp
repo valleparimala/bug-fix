@@ -1,4 +1,4 @@
-#include "core/Config.hpp"
+#include "core/Config.h"
 
 #include <algorithm>
 #include <cctype>
@@ -7,7 +7,7 @@
 #include <sstream>
 #include <utility>
 
-#include "core/EnvReader.hpp"
+#include "core/EnvReader.h"
 
 namespace sentinel::core {
 namespace {

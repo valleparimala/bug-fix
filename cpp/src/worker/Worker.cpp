@@ -1,4 +1,4 @@
-#include "worker/Worker.hpp"
+#include "worker/Worker.h"
 
 #include <nlohmann/json.hpp>
 #include <opencv2/imgcodecs.hpp>
@@ -6,9 +6,9 @@
 #include <thread>
 #include <utility>
 
-#include "core/Base64.hpp"
-#include "core/Log.hpp"
-#include "events/EventJson.hpp"
+#include "core/Base64.h"
+#include "core/Log.h"
+#include "events/EventJson.h"
 
 namespace sentinel::worker {
 namespace {

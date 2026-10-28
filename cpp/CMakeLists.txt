@@ -61,7 +61,7 @@ option(SENTINEL_WITH_OPENVINO "Build the OpenVINO backend (Intel CPU/iGPU)" ON)
 option(SENTINEL_WITH_RKNN "Build the RKNN backend (Rockchip NPU; needs third_party/rknn, see scripts/fetch_rknn_sdk.sh)" OFF)
 option(SENTINEL_RKNN_FAKE "Link the test double tests/fake_rknnrt.cpp instead of librknnrt (for host-side tests)" OFF)
 add_library(sentinel_infer STATIC
-  src/infer/ModelLoader.cpp
+  src/infer/BackendRegistry.cpp
   src/infer/ModelSet.cpp
   src/infer/DetectorEngine.cpp
   src/infer/OcrEngine.cpp
@@ -77,14 +77,14 @@ target_link_libraries(sentinel_infer PUBLIC sentinel_core ${OpenCV_LIBS})
 
 if(SENTINEL_WITH_OPENVINO)
   find_package(OpenVINO REQUIRED COMPONENTS Runtime)
-  target_sources(sentinel_infer PRIVATE src/infer/OpenVinoModel.cpp)
+  target_sources(sentinel_infer PRIVATE src/infer/backends/OpenVinoModel.cpp)
   target_compile_definitions(sentinel_infer PUBLIC SENTINEL_HAVE_OPENVINO=1)
   target_link_libraries(sentinel_infer PUBLIC openvino::runtime)
 endif()
 
 if(SENTINEL_WITH_RKNN)
   set(SENTINEL_RKNN_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/rknn" CACHE PATH "RKNN SDK (include/, lib/aarch64/)")
-  target_sources(sentinel_infer PRIVATE src/infer/RknnModel.cpp)
+  target_sources(sentinel_infer PRIVATE src/infer/backends/RknnModel.cpp)
   target_compile_definitions(sentinel_infer PUBLIC SENTINEL_HAVE_RKNN=1)
   target_include_directories(sentinel_infer SYSTEM PRIVATE "${SENTINEL_RKNN_ROOT}/include")
   if(SENTINEL_RKNN_FAKE)
@@ -114,13 +114,18 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libswsc
 find_package(CURL REQUIRED)
 find_package(PahoMqttCpp REQUIRED)
 add_library(sentinel_edge_lib STATIC
-  src/ingest/FrameSource.cpp
+  src/ingest/FfmpegSource.cpp
   src/edge/CameraDirectory.cpp
+  src/edge/directory/ApiDirectory.cpp
+  src/edge/directory/StaticDirectory.cpp
   src/edge/EdgeConfig.cpp
   src/edge/EdgeService.cpp
   src/edge/CameraReader.cpp
   src/edge/EventPublisher.cpp
-  src/edge/EventSink.cpp
+  src/edge/sinks/EventSinks.cpp
+  src/edge/sinks/AmqpEventSink.cpp
+  src/edge/sinks/MqttEventSink.cpp
+  src/edge/sinks/CompositeSink.cpp
   src/edge/FramePreview.cpp)
 target_include_directories(sentinel_edge_lib PUBLIC src)
 target_link_libraries(sentinel_edge_lib PUBLIC sentinel_infer sentinel_amqp PkgConfig::FFMPEG CURL::libcurl

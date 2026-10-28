@@ -6,8 +6,8 @@
 #include <cstdio>
 #include <fstream>
 
-#include "fake_rknnrt.hpp"
-#include "infer/InferenceModel.hpp"
+#include "fake_rknnrt.h"
+#include "infer/BackendRegistry.h"
 
 using namespace sentinel::infer;
 namespace fake = sentinel::fake_rknn;

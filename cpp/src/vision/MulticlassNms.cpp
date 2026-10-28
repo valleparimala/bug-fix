@@ -1,4 +1,4 @@
-#include "vision/MulticlassNms.hpp"
+#include "vision/MulticlassNms.h"
 
 #include <algorithm>
 #include <numeric>

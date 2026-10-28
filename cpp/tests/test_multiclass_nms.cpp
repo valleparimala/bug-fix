@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-#include "vision/MulticlassNms.hpp"
+#include "vision/MulticlassNms.h"
 
 using sentinel::vision::multiclass_nms;
 using sentinel::vision::MulticlassNmsParams;

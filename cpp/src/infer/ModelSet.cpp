@@ -1,12 +1,12 @@
-#include "infer/ModelSet.hpp"
+#include "infer/ModelSet.h"
 
 #include <chrono>
 #include <utility>
 
-#include "core/Log.hpp"
-#include "infer/DetectorEngine.hpp"
-#include "infer/InferenceModel.hpp"
-#include "infer/OcrEngine.hpp"
+#include "core/Log.h"
+#include "infer/BackendRegistry.h"
+#include "infer/DetectorEngine.h"
+#include "infer/OcrEngine.h"
 
 namespace sentinel::infer {
 

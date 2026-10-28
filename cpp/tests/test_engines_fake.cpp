@@ -9,9 +9,9 @@
 #include <memory>
 #include <opencv2/core.hpp>
 
-#include "FakeModel.hpp"
-#include "infer/DetectorEngine.hpp"
-#include "infer/OcrEngine.hpp"
+#include "FakeModel.h"
+#include "infer/DetectorEngine.h"
+#include "infer/OcrEngine.h"
 
 using namespace sentinel::infer;
 

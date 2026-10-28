@@ -14,15 +14,15 @@
 #include <string>
 #include <utility>
 
-#include "core/Config.hpp"
-#include "core/Log.hpp"
-#include "core/Shutdown.hpp"
-#include "core/Uuid.hpp"
-#include "infer/InferenceModel.hpp"
-#include "infer/ModelSet.hpp"
-#include "pipeline/AlprPipeline.hpp"
-#include "worker/AmqpTransport.hpp"
-#include "worker/Worker.hpp"
+#include "core/Config.h"
+#include "core/Log.h"
+#include "core/Shutdown.h"
+#include "core/Uuid.h"
+#include "infer/BackendRegistry.h"
+#include "infer/ModelSet.h"
+#include "pipeline/AlprPipeline.h"
+#include "worker/AmqpTransport.h"
+#include "worker/Worker.h"
 
 namespace {
 

@@ -109,9 +109,9 @@ case "$task" in
     # Static analysis: the MISRA-oriented clang-tidy profile plus the forbidden-construct scan.
     container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON >/dev/null && clang-tidy -p /build/rknn --quiet --config-file=/src/cpp/.clang-tidy-misra $(find src -name "*.cpp") && bash scripts/forbidden_constructs.sh'
     ;;
-  format)     container 'clang-format --dry-run --Werror $(find src tests -name "*.cpp" -o -name "*.hpp")' ;;
+  format)     container 'clang-format --dry-run --Werror $(find src tests -name "*.cpp" -o -name "*.h")' ;;
   format-fix)
-    container 'clang-format -i $(find src tests -name "*.cpp" -o -name "*.hpp")'
+    container 'clang-format -i $(find src tests -name "*.cpp" -o -name "*.h")'
     chown_back /src/cpp/src /src/cpp/tests
     ;;
   *)

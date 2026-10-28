@@ -1,4 +1,4 @@
-#include "core/Uuid.hpp"
+#include "core/Uuid.h"
 
 #include <cstdint>
 #include <random>

@@ -1,6 +1,6 @@
-#include "edge/EdgeConfig.hpp"
+#include "edge/EdgeConfig.h"
 
-#include "core/EnvReader.hpp"
+#include "core/EnvReader.h"
 
 namespace sentinel::edge {
 namespace {

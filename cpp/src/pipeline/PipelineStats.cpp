@@ -1,4 +1,4 @@
-#include "pipeline/PipelineStats.hpp"
+#include "pipeline/PipelineStats.h"
 
 #include <iomanip>
 #include <sstream>

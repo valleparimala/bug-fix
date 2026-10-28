@@ -9,9 +9,9 @@
 #include <opencv2/imgcodecs.hpp>
 #include <thread>
 
-#include "core/Base64.hpp"
-#include "core/Uuid.hpp"
-#include "worker/Worker.hpp"
+#include "core/Base64.h"
+#include "core/Uuid.h"
+#include "worker/Worker.h"
 
 using namespace sentinel;
 using namespace sentinel::worker;
@@ -237,7 +237,7 @@ TEST(Uuid, ProducesVersion4Identifiers) {
   EXPECT_EQ(a.next(), b.next()) << "seeded generators are reproducible";
 }
 
-#include "worker/AmqpTransport.hpp"
+#include "worker/AmqpTransport.h"
 
 TEST(AmqpTransport, EmptyVhostMeansTheDefaultVhost) {
   EXPECT_EQ(worker::effective_vhost(""), "/");
@@ -249,7 +249,7 @@ TEST(AmqpTransport, EmptyVhostMeansTheDefaultVhost) {
 // ---- frame budget (DETECT_EVERY_N_FRAMES / MAX_FRAME_LAG_SEC): dropped before decode, still acked
 // ----
 
-#include "core/Config.hpp"
+#include "core/Config.h"
 
 namespace {
 core::AppConfig budget_config(const std::string& key, const std::string& value) {

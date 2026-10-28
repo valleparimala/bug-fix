@@ -12,7 +12,7 @@
 #include <opencv2/videoio.hpp>
 #include <thread>
 
-#include "ingest/FrameSource.hpp"
+#include "ingest/FfmpegSource.h"
 
 using namespace sentinel::ingest;
 using namespace std::chrono_literals;

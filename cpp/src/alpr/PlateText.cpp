@@ -1,4 +1,4 @@
-#include "alpr/PlateText.hpp"
+#include "alpr/PlateText.h"
 
 #include <algorithm>
 #include <cctype>

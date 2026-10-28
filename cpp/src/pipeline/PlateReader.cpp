@@ -1,4 +1,4 @@
-#include "pipeline/PlateReader.hpp"
+#include "pipeline/PlateReader.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,8 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "alpr/PlateSelector.hpp"
-#include "pipeline/VehicleClasses.hpp"
+#include "alpr/PlateSelector.h"
+#include "pipeline/VehicleClasses.h"
 
 namespace sentinel::pipeline {
 namespace {

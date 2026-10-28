@@ -1,8 +1,8 @@
-#include "alpr/PlateVoter.hpp"
+#include "alpr/PlateVoter.h"
 
 #include <algorithm>
 
-#include "alpr/PlateText.hpp"
+#include "alpr/PlateText.h"
 
 namespace sentinel::alpr {
 namespace {

@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "GoldenData.hpp"
-#include "alpr/PlateText.hpp"
+#include "GoldenData.h"
+#include "alpr/PlateText.h"
 
 using namespace sentinel::alpr;
 
@@ -42,8 +42,8 @@ TEST(PlateText, NonStandardLengthIsUnchanged) {
 
 #include <nlohmann/json.hpp>
 
-#include "GoldenConfig.hpp"
-#include "GoldenData.hpp"
+#include "GoldenConfig.h"
+#include "GoldenData.h"
 
 TEST(PlateRules, NormalisationMatchesPythonUnderTenConfigurations) {
   const auto& variants = sentinel::testing::golden()["normalize"];

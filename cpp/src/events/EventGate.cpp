@@ -1,4 +1,4 @@
-#include "events/EventGate.hpp"
+#include "events/EventGate.h"
 
 namespace sentinel::events {
 

@@ -5,11 +5,12 @@
 
 #include <opencv2/core.hpp>
 
-#include "GoldenConfig.hpp"
-#include "infer/InferenceModel.hpp"
-#include "infer/Interfaces.hpp"
-#include "pipeline/PlateReader.hpp"
-#include "pipeline/VehicleTracker.hpp"
+#include "GoldenConfig.h"
+#include "infer/BackendRegistry.h"
+#include "interfaces/IObjectDetector.h"
+#include "interfaces/ITextRecognizer.h"
+#include "pipeline/PlateReader.h"
+#include "pipeline/VehicleTracker.h"
 
 using namespace sentinel;
 

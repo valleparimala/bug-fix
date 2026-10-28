@@ -1,4 +1,4 @@
-#include "alpr/PlateSelector.hpp"
+#include "alpr/PlateSelector.h"
 
 #include <algorithm>
 #include <cmath>

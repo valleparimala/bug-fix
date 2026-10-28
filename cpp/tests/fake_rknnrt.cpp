@@ -1,7 +1,7 @@
 // Test double for librknnrt: same C API, in-memory behaviour. Each output tensor is filled with
 // (input0[0] + output index), so tests can tell which input reached the "model".
 
-#include "fake_rknnrt.hpp"
+#include "fake_rknnrt.h"
 
 #include <rknn_api.h>
 

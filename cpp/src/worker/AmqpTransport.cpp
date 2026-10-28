@@ -1,4 +1,4 @@
-#include "worker/AmqpTransport.hpp"
+#include "worker/AmqpTransport.h"
 
 #include <amqp.h>
 #include <amqp_tcp_socket.h>
@@ -57,10 +57,11 @@ void expect_status(int status, const char* what) {
 
 amqp_bytes_t bytes_of(const std::string& s) { return amqp_cstring_bytes(s.c_str()); }
 
-class AmqpTransport final : public ITransport {
+}  // namespace
+
+class AmqpTransport::Impl {
  public:
-  explicit AmqpTransport(AmqpConfig config)
-      : config_(std::move(config)), conn_(amqp_new_connection()) {
+  explicit Impl(AmqpConfig config) : config_(std::move(config)), conn_(amqp_new_connection()) {
     if (conn_ == nullptr) {
       throw TransportError("cannot allocate AMQP connection");
     }
@@ -72,13 +73,13 @@ class AmqpTransport final : public ITransport {
     }
   }
 
-  ~AmqpTransport() override { shutdown(); }
-  AmqpTransport(const AmqpTransport&) = delete;
-  AmqpTransport& operator=(const AmqpTransport&) = delete;
-  AmqpTransport(AmqpTransport&&) = delete;
-  AmqpTransport& operator=(AmqpTransport&&) = delete;
+  ~Impl() { shutdown(); }
+  Impl(const Impl&) = delete;
+  Impl& operator=(const Impl&) = delete;
+  Impl(Impl&&) = delete;
+  Impl& operator=(Impl&&) = delete;
 
-  std::optional<Delivery> next(std::chrono::milliseconds timeout) override {
+  std::optional<Delivery> next(std::chrono::milliseconds timeout) {
     if (!config_.consume) {
       throw TransportError("this connection is publish-only");
     }
@@ -112,11 +113,11 @@ class AmqpTransport final : public ITransport {
     throw TransportError("consume failed: " + describe(r));
   }
 
-  void ack(std::uint64_t tag) override {
+  void ack(std::uint64_t tag) {
     expect_status(amqp_basic_ack(conn_, kChannel, tag, 0), "basic.ack");
   }
 
-  void publish(const std::string& routing_key, const std::string& body) override {
+  void publish(const std::string& routing_key, const std::string& body) {
     amqp_basic_properties_t props;
     std::memset(&props, 0, sizeof props);
     props._flags = AMQP_BASIC_CONTENT_TYPE_FLAG | AMQP_BASIC_DELIVERY_MODE_FLAG;
@@ -240,7 +241,20 @@ class AmqpTransport final : public ITransport {
   amqp_connection_state_t conn_;
 };
 
-}  // namespace
+AmqpTransport::AmqpTransport(AmqpConfig config)
+    : impl_(std::make_unique<Impl>(std::move(config))) {}
+
+AmqpTransport::~AmqpTransport() = default;
+
+std::optional<Delivery> AmqpTransport::next(std::chrono::milliseconds timeout) {
+  return impl_->next(timeout);
+}
+
+void AmqpTransport::ack(std::uint64_t tag) { impl_->ack(tag); }
+
+void AmqpTransport::publish(const std::string& routing_key, const std::string& body) {
+  impl_->publish(routing_key, body);
+}
 
 std::string effective_vhost(const char* parsed_vhost) {
   if (parsed_vhost == nullptr || *parsed_vhost == '\0') {

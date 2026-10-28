@@ -1,10 +1,10 @@
-#include "edge/CameraReader.hpp"
+#include "edge/CameraReader.h"
 
 #include <optional>
 #include <utility>
 
-#include "core/Log.hpp"
-#include "ingest/MotionGate.hpp"
+#include "core/Log.h"
+#include "ingest/MotionGate.h"
 
 namespace sentinel::edge {
 

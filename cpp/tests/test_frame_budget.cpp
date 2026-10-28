@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include "GoldenConfig.hpp"
-#include "GoldenData.hpp"
-#include "pipeline/FrameBudget.hpp"
-#include "pipeline/PipelineStats.hpp"
+#include "GoldenConfig.h"
+#include "GoldenData.h"
+#include "pipeline/FrameBudget.h"
+#include "pipeline/PipelineStats.h"
 
 using namespace sentinel::pipeline;
 

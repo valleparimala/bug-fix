@@ -9,10 +9,10 @@
 #include <stdexcept>
 #include <thread>
 
-#include "core/Base64.hpp"
-#include "edge/CameraDirectory.hpp"
-#include "edge/EdgeService.hpp"
-#include "edge/EventPublisher.hpp"
+#include "core/Base64.h"
+#include "edge/CameraDirectory.h"
+#include "edge/EdgeService.h"
+#include "edge/EventPublisher.h"
 
 using namespace sentinel;
 

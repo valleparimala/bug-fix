@@ -1,4 +1,4 @@
-#include "vision/Geometry.hpp"
+#include "vision/Geometry.h"
 
 #include <algorithm>
 #include <stdexcept>

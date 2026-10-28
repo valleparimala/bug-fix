@@ -2,8 +2,8 @@
 
 #include <map>
 
-#include "edge/CameraDirectory.hpp"
-#include "edge/EdgeConfig.hpp"
+#include "edge/CameraDirectory.h"
+#include "edge/EdgeConfig.h"
 
 using sentinel::core::ConfigError;
 using sentinel::core::EnvLookup;

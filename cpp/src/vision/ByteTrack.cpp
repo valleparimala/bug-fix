@@ -1,4 +1,4 @@
-#include "vision/ByteTrack.hpp"
+#include "vision/ByteTrack.h"
 
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <tuple>
 #include <utility>
 
-#include "vision/Assignment.hpp"
+#include "vision/Assignment.h"
 
 namespace sentinel::vision {
 namespace {

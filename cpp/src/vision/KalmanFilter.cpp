@@ -1,4 +1,4 @@
-#include "vision/KalmanFilter.hpp"
+#include "vision/KalmanFilter.h"
 
 #include <cmath>
 #include <cstddef>

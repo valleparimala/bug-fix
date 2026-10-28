@@ -1,4 +1,4 @@
-#include "ingest/MotionGate.hpp"
+#include "ingest/MotionGate.h"
 
 #include <algorithm>
 #include <opencv2/imgproc.hpp>
