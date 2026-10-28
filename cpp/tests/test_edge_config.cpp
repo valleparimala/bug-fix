@@ -31,8 +31,9 @@ TEST(EdgeConfig, DefaultsMatchTheDocumentedBehaviour) {
   EXPECT_TRUE(c.options.source.loop) << "video files act as live cameras by default";
   EXPECT_TRUE(c.options.source.realtime);
   EXPECT_TRUE(c.options.source.hwaccel.empty()) << "software decoding unless asked otherwise";
-  EXPECT_DOUBLE_EQ(c.options.preview_fps, 2.0);
-  EXPECT_EQ(c.options.preview_quality, 70);
+  EXPECT_DOUBLE_EQ(c.options.preview_fps, 10.0);
+  EXPECT_EQ(c.options.preview_width, 1280);
+  EXPECT_EQ(c.options.preview_quality, 80);
   EXPECT_TRUE(c.options.motion_gate);
   EXPECT_EQ(c.options.queue_capacity, 8U);
   EXPECT_EQ(c.options.stats_interval, std::chrono::seconds(30));

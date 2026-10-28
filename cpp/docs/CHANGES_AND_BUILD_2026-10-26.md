@@ -24,6 +24,7 @@ Commits are listed oldest first. Starting point: the teammate's report that `cpp
 | `11ca658` | 27 Oct | The edge service publishes the dashboard live view (`frames.full.*`, `EDGE_PREVIEW_FPS`, default 2); software decode is the default; `off`/`false`/`none` mean software | One language on the video path; no second decode |
 | `d8b784a` | 27 Oct | Go ingestion service removed (`cmd/ingestion`, `internal/ingestion`); compose files and docs updated | Every camera is pulled and decoded once, by the C++ edge service |
 | `f5e778c`, reverted by `abdc453` | 28 Oct | A live view at its own rate (10 fps, 640 px) was added and then rolled back because the dashboard lagged on the test machine; the live view is back to `EDGE_PREVIEW_FPS=2` | Rolled back; the cause of the lag is still being investigated |
+| (28 Oct, re-applied) | 28 Oct | The live view at its own rate is back, at 720p: `EDGE_PREVIEW_FPS=10`, `EDGE_PREVIEW_WIDTH=1280`, quality 80. Measured on `car2.mp4`: 10.0 fps, 100 ms between pictures, 6 ms from capture to the broker. An A/B run showed the AI frame drops on the test laptop come from CPU sharing, not from the preview (54 dropped with it off, 50 with it on) | Smooth dashboard feed like the Go ingestion, from one decode |
 
 ### Measured results (RTX 5050 laptop, Docker, one 1080p 30 fps camera, CPU inference)
 * Decoding alone: NVDEC used 0.79 s of CPU against 5.1 s per minute of video.

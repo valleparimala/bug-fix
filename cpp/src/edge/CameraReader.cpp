@@ -74,6 +74,7 @@ void CameraReader::stream_once(const ingest::SourceOptions& source_options) {
   core::log_info(
       "camera connected",
       {{"camera", config_.id}, {"decode", source->hardware_decoding() ? "hardware" : "software"}});
+  lag_started_ = false;  // a new connection starts a new measurement
   ingest::MotionGate gate(options_.motion);
   while (!stop_.load()) {
     std::optional<ingest::Frame> frame = source->next();
@@ -84,13 +85,33 @@ void CameraReader::stream_once(const ingest::SourceOptions& source_options) {
   }
 }
 
-// Counts the frame, drops it when nothing moved, otherwise queues it for inference.
+// Measures how far this camera is behind real time: wall time elapsed since the connection minus
+// stream time elapsed. Near 0 = live; a growing value means frames are being read slower than they
+// are produced.
+void CameraReader::track_lag(double pts_seconds) {
+  const auto now = std::chrono::steady_clock::now();
+  if (!lag_started_) {
+    lag_started_ = true;
+    lag_wall_origin_ = now;
+    lag_pts_origin_ = pts_seconds;
+  }
+  const double wall = std::chrono::duration<double>(now - lag_wall_origin_).count();
+  const double stream = pts_seconds - lag_pts_origin_;
+  counters_.stream_lag_ms.store(static_cast<std::int64_t>((wall - stream) * 1000.0));
+}
+
+// Shows the frame to the live preview, then (for AI frames only) counts it, drops it when nothing
+// moved, otherwise queues it for inference.
 void CameraReader::forward(ingest::Frame frame, ingest::MotionGate& gate) {
-  ++counters_.frames_read;
+  track_lag(frame.pts_seconds);
   if (preview_ != nullptr) {
     preview_->offer(config_.id,
                     frame.bgr);  // the dashboard sees the scene even when the gate is closed
   }
+  if (!frame.analyze) {
+    return;  // a live-view-only frame: the AI does not need it
+  }
+  ++counters_.frames_read;
   if (options_.motion_gate && !gate.update(frame.bgr, frame.pts_seconds).pass) {
     ++counters_.frames_gated;
     return;
@@ -104,6 +125,7 @@ void CameraReader::forward(ingest::Frame frame, ingest::MotionGate& gate) {
 void CameraReader::run() {
   ingest::SourceOptions source_options = options_.source;
   source_options.cancel = &stop_;  // also aborts a connection attempt in progress
+  source_options.preview_fps = preview_ != nullptr ? options_.preview_fps : 0.0;
   const core::LogFields who = {{"camera", config_.id}};
   while (!stop_.load()) {
     try {
