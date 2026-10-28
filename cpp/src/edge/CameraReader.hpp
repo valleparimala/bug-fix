@@ -3,7 +3,6 @@
 // survivors into the shared frame queue; reconnects after errors until stopped.
 
 #include <atomic>
-#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -52,7 +51,6 @@ class CameraReader {
   void run();
   void stream_once(const ingest::SourceOptions& source_options);
   void forward(ingest::Frame frame, ingest::MotionGate& gate);
-  void track_lag(double pts_seconds);
   void set_current(ingest::IFrameSource* source);
   void interruptible_sleep(std::chrono::milliseconds total) const;
 
@@ -66,11 +64,6 @@ class CameraReader {
   std::atomic<bool> stop_{false};
   std::mutex source_mutex_;
   ingest::IFrameSource* current_{nullptr};  // guarded by source_mutex_; lets stop() interrupt
-  // Lag measurement, touched only by the reader thread.
-  bool lag_started_{false};
-  std::chrono::steady_clock::time_point lag_wall_origin_;
-  double lag_pts_origin_{0.0};
-
   std::thread thread_;
 };
 

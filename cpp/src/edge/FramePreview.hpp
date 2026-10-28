@@ -4,7 +4,7 @@
 // the routing key the API streams to the browser. This replaces the Go ingestion service, which
 // pulled and decoded the same camera a second time just to produce these pictures.
 //
-// Design: the camera thread only calls offer() (throttle check, at most one shrunken copy); a
+// Design: the camera thread only calls offer() (throttle check, at most one image copy); a
 // bounded drop-oldest queue and one worker thread do the JPEG encoding and the broker round trip,
 // so a slow broker can never stall a camera or grow memory.
 
@@ -32,8 +32,7 @@ class IFramePreview {
 
 struct PreviewOptions {
   double fps{2.0};       // images per second per camera
-  int jpeg_quality{80};  // dashboard-sized pictures, not evidence frames
-  int width{640};        // pictures wider than this are shrunk to it (0 = keep the size)
+  int jpeg_quality{70};  // dashboard-sized pictures, not evidence frames
   std::size_t queue_capacity{8};
 };
 

@@ -23,18 +23,13 @@ class SourceError : public std::runtime_error {
 struct Frame {
   cv::Mat bgr;              // CV_8UC3, size = SourceOptions::width x height
   double pts_seconds{0.0};  // monotonic stream time (keeps increasing across file loops)
-  // True: also due for the AI (target_fps). False: delivered only for the live preview.
-  bool analyze{true};
 };
 
 struct SourceOptions {
   int width{1280};
   int height{720};
   double target_fps{5.0};  // 0 = deliver every decoded frame
-  // Extra frames for the live view: when > 0 the source also delivers frames at this rate
-  // (Frame::analyze is false for the ones the AI does not need). 0 = only the AI frames.
-  double preview_fps{0.0};
-  bool tcp{true};        // RTSP over TCP (avoids UDP loss, same as the Go ingestion)
+  bool tcp{true};          // RTSP over TCP (avoids UDP loss, same as the Go ingestion)
   bool loop{false};      // restart at end of file (simulates a live camera, like `-stream_loop -1`)
   bool realtime{false};  // pace file playback to its timestamps (like `-re`)
   int decode_threads{2};

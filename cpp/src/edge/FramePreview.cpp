@@ -1,12 +1,10 @@
 #include "edge/FramePreview.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <map>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <opencv2/imgcodecs.hpp>
-#include <opencv2/imgproc.hpp>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -20,8 +18,6 @@ namespace sentinel::edge {
 namespace {
 
 constexpr std::chrono::milliseconds kPollSlice{200};  // how often the worker checks for shutdown
-constexpr double kEarlyTolerance = 0.15;  // share of an interval a frame may arrive early
-constexpr double kReportSeconds = 30.0;   // how often the live-view statistics are logged
 
 struct PreviewFrame {
   std::string camera_id;
@@ -63,22 +59,13 @@ class FramePreview final : public IFramePreview {
     {
       const std::lock_guard<std::mutex> lock(mutex_);
       CameraState& state = cameras_[camera_id];
-      // The source already paces the frames; a small tolerance stops timer jitter from rejecting a
-      // frame that is a few milliseconds early and so halving the rate.
-      if (now + kEarlyTolerance * interval_ < state.next_due) {
+      if (now < state.next_due) {
         return;  // not due: the common case, costs one map lookup
       }
-      state.next_due = std::max(state.next_due + interval_, now + 0.5 * interval_);
+      state.next_due = now + interval_;
       seq = state.seq++;
     }
-    cv::Mat picture;  // a private, already shrunken copy: the camera keeps writing into its buffer
-    if (options_.width > 0 && bgr.cols > options_.width) {
-      const int height = std::max(1, bgr.rows * options_.width / bgr.cols);
-      cv::resize(bgr, picture, cv::Size(options_.width, height), 0, 0, cv::INTER_AREA);
-    } else {
-      picture = bgr.clone();
-    }
-    queue_.push({camera_id, std::move(picture), now, seq});
+    queue_.push({camera_id, bgr.clone(), now, seq});  // the camera keeps writing into its buffer
   }
 
  private:
@@ -98,35 +85,10 @@ class FramePreview final : public IFramePreview {
       }
       try {
         send(*item);
-        note_sent(item->timestamp);
       } catch (const std::exception& e) {
         core::log_warn(std::string("preview frame not sent: ") + e.what(),
                        {{"camera", item->camera_id}});
       }
-    }
-  }
-
-  // Counts a delivered picture and, every kReportSeconds, logs the live-view rate and how long
-  // pictures took from the camera thread to the broker (queue wait + JPEG + confirm).
-  void note_sent(double offered_at) {
-    const double now = now_();
-    if (report_start_ < 0.0) {
-      report_start_ = now;
-    }
-    const double age_ms = (now - offered_at) * 1000.0;
-    ++sent_;
-    age_sum_ms_ += age_ms;
-    age_max_ms_ = std::max(age_max_ms_, age_ms);
-    if (now - report_start_ >= kReportSeconds) {
-      core::log_info("preview: sent=" + std::to_string(sent_) +
-                     " fps=" + std::to_string(static_cast<double>(sent_) / (now - report_start_)) +
-                     " avg_age_ms=" + std::to_string(age_sum_ms_ / static_cast<double>(sent_)) +
-                     " max_age_ms=" + std::to_string(age_max_ms_) +
-                     " dropped=" + std::to_string(queue_.dropped()));
-      report_start_ = now;
-      sent_ = 0;
-      age_sum_ms_ = 0.0;
-      age_max_ms_ = 0.0;
     }
   }
 
@@ -170,11 +132,6 @@ class FramePreview final : public IFramePreview {
   std::mutex mutex_;
   std::map<std::string, CameraState> cameras_;            // guarded by mutex_
   std::unique_ptr<worker::IMessagePublisher> publisher_;  // worker thread only
-  // Live-view statistics, worker thread only.
-  double report_start_{-1.0};
-  long long sent_{0};
-  double age_sum_ms_{0.0};
-  double age_max_ms_{0.0};
   std::thread thread_;  // declared last: started in the constructor body, joined first
 };
 

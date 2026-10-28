@@ -85,8 +85,7 @@ struct EdgeService::Impl {
                    " inferred=" + std::to_string(s.frames_inferred) +
                    " events=" + std::to_string(s.events_published) +
                    " event_failures=" + std::to_string(s.event_failures) +
-                   " source_errors=" + std::to_string(s.source_errors) +
-                   " stream_lag_ms=" + std::to_string(s.stream_lag_ms));
+                   " source_errors=" + std::to_string(s.source_errors));
   }
 
   [[nodiscard]] EdgeStats snapshot() const {
@@ -100,7 +99,6 @@ struct EdgeService::Impl {
     s.event_failures = counters.event_failures.load();
     s.source_errors = counters.source_errors.load();
     s.inference_errors = counters.inference_errors.load();
-    s.stream_lag_ms = counters.stream_lag_ms.load();
     s.cameras_running = cameras_running.load();
     return s;
   }

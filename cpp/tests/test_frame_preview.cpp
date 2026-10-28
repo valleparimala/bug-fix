@@ -108,7 +108,7 @@ TEST(FramePreview, ThrottlesPerCameraToTheConfiguredRate) {
   }
   rig.preview->offer("cam-2", kFrame);  // another camera has its own budget
   ASSERT_TRUE(wait_for(rig.broker, 2));
-  rig.clock = 1000.3;
+  rig.clock = 1000.4;
   rig.preview->offer("cam-1", kFrame);  // still inside the interval
   rig.clock = 1000.6;
   rig.preview->offer("cam-1", kFrame);  // due again
@@ -140,21 +140,4 @@ TEST(FramePreview, AnEmptyImageIsIgnoredAndShutdownIsClean) {
     EXPECT_EQ(rig.broker.count(), 0U);
   }  // destroying the preview joins its worker without hanging
   SUCCEED();
-}
-
-TEST(FramePreview, ShrinksWidePicturesToTheConfiguredWidth) {
-  FakeBroker broker;
-  PreviewOptions options;
-  options.fps = 10.0;
-  options.width = 64;
-  auto preview = make_preview(
-      [&broker] {
-        return std::unique_ptr<IMessagePublisher>(std::make_unique<FakePublisher>(broker));
-      },
-      options, [] { return 5.0; });
-  preview->offer("cam-1", kFrame);  // 128x72 -> 64x36
-  ASSERT_TRUE(wait_for(broker, 1));
-  const auto j = nlohmann::json::parse(broker.sent[0].body);
-  EXPECT_EQ(j.at("width"), 64);
-  EXPECT_EQ(j.at("height"), 36);
 }

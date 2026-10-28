@@ -219,7 +219,6 @@ class FfmpegSource final : public IFrameSource {
       throw SourceError("out of memory");
     }
     interval_ = options_.target_fps > 0.0 ? 1.0 / options_.target_fps : 0.0;
-    preview_interval_ = options_.preview_fps > 0.0 ? 1.0 / options_.preview_fps : 0.0;
   }
 
   // ""/off/false/none = software, "auto" = first device that works (cuda, vaapi, qsv), else one
@@ -291,7 +290,6 @@ class FfmpegSource final : public IFrameSource {
     pts_offset_ = last_pts_ + (interval_ > 0.0 ? interval_ : 1.0 / nominal_fps_);
     first_loop_pts_ = -1.0;
     next_emit_ = pts_offset_;
-    next_preview_ = pts_offset_;
     if (av_seek_frame(format_.get(), stream_index_, 0, AVSEEK_FLAG_BACKWARD) < 0) {
       throw SourceError("cannot loop: seek failed");
     }
@@ -322,18 +320,14 @@ class FfmpegSource final : public IFrameSource {
       pts = pts - first_loop_pts_ + pts_offset_;
       last_pts_ = pts;
 
-      const bool analysis_due = interval_ <= 0.0 || pts + 1e-6 >= next_emit_;
-      const bool preview_due = preview_interval_ > 0.0 && pts + 1e-6 >= next_preview_;
-      if (!analysis_due && !preview_due) {
+      const bool due = interval_ <= 0.0 || pts + 1e-6 >= next_emit_;
+      if (!due) {
         av_frame_unref(frame_.get());
         continue;
       }
       // Next emission one interval after this one, but never in the past (stream stalls resync).
-      if (analysis_due && interval_ > 0.0) {
+      if (interval_ > 0.0) {
         next_emit_ = std::max(next_emit_ + interval_, pts + 0.5 * interval_);
-      }
-      if (preview_due) {
-        next_preview_ = std::max(next_preview_ + preview_interval_, pts + 0.5 * preview_interval_);
       }
       pace(pts);
       if (cancelled()) {  // interrupted while waiting for the frame's due time: do not deliver it
@@ -353,7 +347,6 @@ class FfmpegSource final : public IFrameSource {
       Frame out;
       out.bgr = convert(*source);
       out.pts_seconds = pts;
-      out.analyze = analysis_due;
       av_frame_unref(frame_.get());
       return out;
     }
@@ -406,8 +399,6 @@ class FfmpegSource final : public IFrameSource {
   double nominal_fps_{25.0};
   double interval_{0.0};
   double next_emit_{0.0};
-  double preview_interval_{0.0};
-  double next_preview_{0.0};
   double last_pts_{0.0};
   double pts_offset_{0.0};
   double first_loop_pts_{-1.0};
