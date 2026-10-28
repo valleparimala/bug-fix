@@ -7,8 +7,8 @@ This document provides a technical breakdown of the Go API Service (`cmd/api`), 
 ## 1. Service Overview
 
 The Go API service serves as the central communication gateway for Sentinel-AI. Built on top of the high-performance **Chi router**, the service provides:
-1. **REST Endpoints:** Allows CRUD management of system cameras, system-wide configurations, and historical event sessions.
-2. **WebSocket Broadcast Tunnel:** Establishes persistent WebSocket links to stream incoming AI alerts straight to the frontend dashboard.
+1. **REST Endpoints:** Allows CRUD management of system cameras, ONVIF discovery, historical event sessions and vehicle sessions.
+2. **MJPEG live view:** `GET /api/cameras/{id}/stream` serves the edge live view (a bounded RabbitMQ queue per viewer).
 3. **Dynamic MJPEG Streaming Engine:** Bridges RabbitMQ frame queues and standard HTTP multipart protocol writes, enabling browser-compatible, low-latency live camera views.
 
 ```
@@ -47,18 +47,8 @@ The routing infrastructure is defined inside `internal/api/router.go`. It organi
 * **Metrics Middleware:** Integrates with the Prometheus client library to record latency metrics. It monitors request pathways and HTTP status outputs inside standard counter/histogram vectors (`sentinel_http_requests_total` and `sentinel_http_request_duration_seconds`).
 * **RequestID & Recoverer:** Attaches tracing IDs to incoming HTTP context headers and catches runtime panics to prevent global server crashes.
 
-### 2.2 Security Configuration (JWT Bypass)
-For ease of setup during testing, the token validation middleware (`apimw.JWTAuth`) inside the `/api/events` and `/api/alerts` routing groups is **temporarily commented out**:
-
-```go
-// Protected API routes (JWT Auth bypassed during testing)
-api.Group(func(protected chi.Router) {
-    // protected.Use(apimw.JWTAuth(jwtSecret)) -- Bypassed
-    protected.Route("/api/events", func(er chi.Router) { ... })
-})
-```
-
----
+### 2.2 Security
+The API has no authentication (the JWT middleware was removed). Run it only on a trusted network or behind a reverse proxy until auth is added.
 
 ## 3. REST Endpoint Mappings
 
@@ -74,11 +64,8 @@ api.Group(func(protected chi.Router) {
 | **GET** | `/api/cameras/{id}` | `cameraH.Get` | Public | Fetches detailed parameters for a designated camera |
 | **DELETE**| `/api/cameras/{id}` | `cameraH.Delete` | Public | Deletes a camera and removes associated local video files |
 | **GET** | `/api/cameras/{id}/stream` | `cameraH.Stream` | Public | Direct low-latency MJPEG video streaming |
-| **GET** | `/api/settings` | `settingsH.Get` | Public | Retrieves active system configurations as a JSON payload |
-| **PUT** | `/api/settings` | `settingsH.Update` | Public | Overwrites configuration settings and broadcasts updates over RabbitMQ |
 | **GET** | `/api/events` | `eventH.List` | Bypassed | Lists and filters historical event sessions (supports limit/offset) |
 | **GET** | `/api/events/stats/total_count` | `eventH.GetTotalCount`| Bypassed | Fetches aggregated counts for KPI widgets on the dashboard |
-| **GET** | `/api/events/{id}/clip` | `eventH.GetClipURL` | Bypassed | Retrieves secure pre-signed download URLs for event MP4s |
 | **POST**| `/api/events/{id}/acknowledge`| `eventH.Acknowledge`| Bypassed | Optimistically acknowledges and closes an active event session |
 | **POST**| `/api/events/{id}/resolve` | `eventH.Resolve` | Bypassed | Resolves an event session, updating database fields |
 
@@ -189,24 +176,19 @@ SQL Repositories use `pgxpool` to execute queries directly. This avoids the over
 Manages the camera configurations database.
 * **`List(ctx)`**: Queries camera configurations ordered alphabetically by name.
 * **`Create(ctx, camera)`**: Inserts a new record, returning the system-allocated UUID.
-* **`Delete(ctx, id)`**: Deletes the database record, cascading deletions to downstream child tables (`event_sessions`, `detection_frames`).
+* **`Delete(ctx, id)`**: Deletes the database record, cascading deletions to `event_sessions`.
 
-### - Settings Repository (`internal/db/repository/settings.go`)
-Accesses and updates system parameters.
-* **`Get(ctx)`**: Selects the configuration JSON payload from the database (`system_settings WHERE id = 1`).
-* **`Update(ctx, json)`**: Overwrites the dynamic parameters JSON payload, tracking the modification timestamp.
 
 ### - Event Repository (`internal/db/repository/events.go`)
 A robust persistence client that coordinates analytical sessions and frame database logs.
-* **`List(ctx, filter)`**: Builds conditional SQL queries dynamically based on incoming parameters (camera, class, status, timeframe). It translates S3 paths (`s3://sentinel-clips/...`) into direct browser-accessible URLs before returning payload arrays.
+* **`List(ctx, filter)`**: Builds conditional SQL queries dynamically based on incoming parameters (camera, class, status, timeframe). Each event carries `snapshot_url` (the local snapshot path, served by nginx under `/media/`).
 * **`GetStats(ctx)`**: Executes database aggregations to fetch overall system event metrics and category counts:
   ```sql
   SELECT COUNT(*), COALESCE(COUNT(*) FILTER (WHERE severity = 'critical'), 0) 
   FROM event_sessions;
   ```
 * **`CreateSession(ctx, session)`**: Creates a new session record when an event crosses the validation frame threshold (`MIN_EVENT_FRAMES`).
-* **`UpdateSession(ctx, sessionID, endedAt, duration, CONF, frames, clipKey)`**: Atomically closes an active session, calculates its final duration, and links the compiled S3 clip key.
-* **`CreateFrame(ctx, frame)`**: Writes frame-by-frame metadata directly to the partitioned TimescaleDB hypertable (`detection_frames`).
+* **`UpdateSession(ctx, sessionID, endedAt, duration, peakConf, frames)`**: Atomically closes an active session, calculates its final duration.
 
 ---
 
@@ -230,3 +212,8 @@ Upon successful discovery, the NVR's hardware signature (retrieved during valida
 * **Manufacturer:** Identifies hardware vendor (e.g., Dahua, Hikvision).
 * **Model & Firmware:** Captures device specification profiles and operating firmware versions.
 * **Serial Number:** Captures physical device identifiers for hardware-audit logging.
+
+## Notes (current behaviour)
+* `POST /api/cameras/discover` (ONVIF) pairs each channel's streams: highest resolution becomes `rtsp_url`, lowest becomes `ai_rtsp_url`. Hikvision (`/Streaming/Channels/<N><SS>`) and Dahua (`channel=N&subtype=S`) are supported.
+* `DELETE /api/cameras/{id}` soft-deletes the row only. Source files under `/videos` are never removed.
+* Routes: `/health`, `/metrics`, `/api/cameras*`, `/api/cameras/{id}/stream`, `/api/events*`, `/api/vehicle-sessions`. There are no `/api/settings`, `/api/alerts`, `/api/events/{id}/clip` or WebSocket routes.

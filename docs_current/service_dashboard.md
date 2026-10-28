@@ -42,7 +42,7 @@ The interface is structured into modular JSX files loaded into `index.html`:
 *   **`tab-live.jsx`:** Standard monitoring grid containing direct MJPEG streams, camera registration overlays, and file upload forms.
 *   **`tab-sentinel.jsx`:** Real-time AI analysis grid featuring active bounding box overlays, chronological logs, calendars, and detailed spotlight panels.
 *   **`tab-dashboard.jsx`:** Real-time metrics dashboard featuring processing delay latency monitors, KPI trend lines, category distributions, and active vertical equalizer bars.
-*   **`tab-notifications.jsx`:** Log catalog to browse, search, filter, and acknowledge incidents. It includes an HTML5 video player to stream pre-signed video clips.
+*   **`tab-notifications.jsx`:** Log catalog to browse, search, filter, and acknowledge incidents. Each incident shows its snapshot (`snapshot_url`, served from `/media/`); an expired file shows "Image expired".
 *   **`tab-settings.jsx`:** Configuration panel to modify model parameters (base thresholds, crowd count) and discover cameras via ONVIF credentials.
 *   **`image-slot.js`:** A custom, reusable web component used as an image placeholder that supports drag-and-drop uploading and interactive cropping.
 
@@ -195,13 +195,5 @@ The NVR settings form replaces standard browser pop-up windows with non-blocking
 
 ---
 
-## 6. Secured Video Clip Playback
-
-The incident review drawer (`tab-notifications.jsx`) enables authenticated playback of compiled event clips.
-
-1. **Endpoint Resolution:** When a notification is selected, the drawer queries the Go API:
-   ```
-   GET /api/events/{id}/clip
-   ```
-2. **Presigned URL Fetch:** The API returns a secure, pre-signed S3 download URL valid for 24 hours.
-3. **Native Streaming:** The URL is loaded directly into a standard HTML5 `<video>` element for secure, browser-native MP4 streaming.
+## 6. Snapshots
+Incident cards use the `SnapshotImage` component: it loads `snapshot_url` from nginx (`/media/snapshots/...`, read-only volume) and shows "Image expired" once the cleaner has deleted the file (default after 7 days). There is no video clip playback.

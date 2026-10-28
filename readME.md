@@ -4,11 +4,12 @@
 Sentinel-AI is a real-time smart CCTV analytics and monitoring platform designed for security operations. The system ingests live RTSP camera feeds (or simulated streams), samples frames, applies deep-learning inference models (YOLO), aggregates and analyzes detections into temporal events, and broadcasts these events to an interactive control room dashboard.
 
 ### High-Level Data Flow
-1. **Ingestion:** Go service captures RTSP streams or files via FFmpeg, downsamples frames, and publishes raw frame messages to RabbitMQ (`frames.full.*` and `frames.sampled.*`).
-2. **Inference:** A Python worker consumes sampled frames, runs object detection models, parses situations (e.g., fight, fire, crowd), and publishes alerts to RabbitMQ (`events.detection`).
-3. **Archiver:** Go service processes the pipeline via Redis-backed state machine tracking. Active occurrences (sessions) and frame-by-frame coordinate histories are committed to TimescaleDB. If flagged for archiving, a localized video clip is compiled via FFmpeg and saved in MinIO bucket storage.
-4. **API Service:** A centralized Go broker exposes REST endpoints for configurations, cameras, events, and pre-signed video clips. Additionally, a WebSocket hub broadcasts incoming detection metadata.
-5. **Dashboard:** A React single-page frontend displays grid views of live camera feeds, an interactive timeline of active events, and real-time incident notifications.
+1. **Edge (C++):** `sentinel_edge` pulls every camera stream itself (libav), skips static frames, runs detection / plate / OCR models and publishes events to RabbitMQ (`events.detection`). It also publishes a downscaled live view (`frames.full.<camera_id>`). If a camera has an `ai_rtsp_url`, the AI reads that low-resolution sub-stream while the dashboard keeps the main stream.
+2. **Archiver:** A Go service runs a Redis-backed session state machine, writes sessions (`event_sessions`) and gate/plate logs (`vehicle_sessions`) to PostgreSQL, and saves snapshot JPEGs to local disk (`/media/snapshots`).
+3. **API Service:** A Go service exposes REST endpoints for cameras (including ONVIF discovery), events and vehicle sessions, and serves the live view as MJPEG (`/api/cameras/{id}/stream`).
+4. **Dashboard:** A React single-page app served by nginx. nginx also serves `/media/` (snapshots, read-only). A snapshot older than `SNAPSHOT_RETENTION_DAYS` (default 7) is deleted and shows "Image expired".
+
+There is no object storage, no alerting service and no Python at runtime.
 
 ---
 ## System Details Report
@@ -42,38 +43,30 @@ The system was developed and benchmarked on a high-throughput, GPU-accelerated w
 - **Docker Daemon**: 29.6.1
 - **Docker Compose**: v5.1.3
 
-#### Python Environment Dependency Locks (Conda/Host)
-
-- **ultralytics** == 8.4.77 (with ultralytics-thop == 2.0.20)
-- **opencv-python** == 4.13.0.92
-- **pika** == 1.4.1 (RabbitMQ Protocol Driver)
-
 ---
 
 ## Technical Stack & Version Matrix
 
 | Dependency | Component / Version | Role / Notes |
 | :--- | :--- | :--- |
-| **Go** | `1.24` | Core backend microservices (`api`, `archiver`, `alerting`) |
+| **Go** | `1.24` | Backend services (`api`, `archiver`) |
+| **C++** | `cpp/` | `sentinel_edge`: decode, motion gate, inference (OpenVINO / RKNN), tracking, plate OCR |
 | **Python** | `3.10+` | Optional: offline model export / test-data tooling (`cpp/tools`) |
-| **PostgreSQL** | `TimescaleDB (PG16)` | Event session ledger, metadata catalog, and time-series frames |
-| **RabbitMQ** | `3.13-management` | High-throughput message broker and event distribution bus |
-| **Redis** | `7-alpine` | Transient session state machine, debounce tracking, and expiry timers |
-| **MinIO** | `Latest` | S3-compatible private object storage for frames and compiled MP4 event clips |
-| **YOLO Models** | `YOLO11n` (installed by ultralytics) | Find rest of the model files in **Github Releases** |
-| **React** | `18.3.1` | Dashboard UI with live-stream video grids, canvas overlays, and analytics |
+| **PostgreSQL** | `16-alpine` | Camera catalog, event sessions, vehicle sessions (`shared_buffers=128MB`, `max_connections=30`) |
+| **RabbitMQ** | `3.13-alpine` | Message broker (no management plugin) |
+| **Redis** | `7-alpine` | Session state machine, debounce tracking, expiry timers |
+| **Snapshots** | local disk | `/media/snapshots`, mount an SSD/USB drive here on the Pi |
+| **React** | `18.3.1` | Dashboard UI with live-stream grids and analytics |
 
 ---
 
 ## Setup & Execution Guide
 
-Sentinel-AI operates on a **hybrid infrastructure model**:
-* Go services, database, storage, and queue managers run inside Docker containers.
-* The Python YOLO Inference Engine runs directly on the host machine (with CUDA GPU access) to minimize virtualization, networking overhead, and library issues during deep-learning operations.
+Everything runs in Docker Compose: the Go services, the C++ edge service, PostgreSQL, RabbitMQ, Redis and the dashboard. The target deployment is a Raspberry Pi; snapshots live in `/media/snapshots` (use a USB/SSD drive for client deployments, not the SD card).
 
 ### Prerequisites
 * Docker and Docker Compose
-* Python 3.10+ (CUDA configured if utilizing GPU)
+* Python 3.10+ only for the offline model export
 
 ---
 
@@ -84,7 +77,7 @@ cd SENTINEL-AI---CCTV-INTELLIGENCE
 ```
 
 
-Copy the example environment configuration to establish fallback credentials across Go, Python, and SQL services.
+Copy the example environment configuration to establish fallback credentials across the Go, C++ and SQL services.
 
 ```bash
 cp .env.example .env
@@ -136,29 +129,31 @@ Access the system by loading `http://localhost:5173` in a web browser.
 
 | Port | Service | Access Endpoint | Note |
 | :--- | :--- | :--- | :--- |
-| **5173** | React - Nginx Webpage | `http://localhost:5173` | Interactive Frontend Control Room |
-| **8000** | Go API Server | `http://localhost:8000` | REST API, WebSocket (`/ws/events`) |
-| **15672** | RabbitMQ Management | `http://localhost:15672` | Broker statistics, queue monitoring, and exchanges (User: `sentinel`) |
-| **9000** | MinIO Object Store API | `http://localhost:9000` | S3 API endpoint for asset upload and pre-signed streaming links |
-| **9001** | MinIO Web Console | `http://localhost:9001` | Object storage storage manager |
-| **5432** | TimescaleDB (PostgreSQL)| `localhost:5432` | Primary transactional relational database |
-| **6379** | Redis Server | `localhost:6379` | Cache, event debounce, and expiry listeners |
+| **5173** | React - Nginx Webpage | `http://localhost:5173` | Dashboard, also serves `/media/` snapshots |
+| **8000** | Go API Server | `http://localhost:8000` | REST API and MJPEG live view |
+| **5432** | PostgreSQL | `localhost:5432` | `sentinel` / `sentinel_dev_password` |
+| **6379** | Redis Server | `localhost:6379` | Session state and expiry timers |
+| **5672** | RabbitMQ (AMQP) | `localhost:5672` | `sentinel` / `sentinel_dev_password` |
 
 ---
 
-## Service Credentials
+## Cameras: Hikvision and Dahua (ONVIF)
 
-| Port | Service | Credentials |
-| :--- | :--- | :--- |
-| **15672** | RabbitMQ Management | sentinel : sentinel_dev_password |
-| **9001** | MinIO Web Console | sentinel : sentinel_dev_password |
-| **5432** | TimescaleDB (PostgreSQL)| sentinel : sentinel_dev_password |
+ONVIF discovery returns one profile per stream. The API groups profiles by channel (Dahua `channel=N&subtype=S`, Hikvision `/Streaming/Channels/<N><SS>`), stores the highest-resolution stream as `rtsp_url` (dashboard viewing) and the lowest as `ai_rtsp_url` (AI). When resolution is not reported, the Hikvision `101` / `102` convention is used. Set `EDGE_AI_SUBSTREAM=false` to make the AI use `rtsp_url` anyway.
+
+## Snapshot Storage
+
+The archiver writes `/media/snapshots/<camera>_<session>.jpg` and stores the path in `event_sessions.thumbnail_key`. The API returns it as `snapshot_url`. `SNAPSHOT_RETENTION_DAYS` (default 7) and `SNAPSHOT_CLEANUP_INTERVAL_HOURS` (default 24) control cleanup. Deleting a camera never deletes its source video from `/videos`.
+
+## Database
+
+Fresh installs create four tables: `cameras`, `event_sessions`, `vehicle_sessions` and the indexes in `migrations/002_indexes.sql`. Init scripts run only on an empty volume; for a schema change run `docker compose down -v`.
 
 ---
 
 ## AI Detection Classes & System Taxonomy
 
-The system leverages multiple specialized models to classify incoming bounding boxes. Detection categories are declared in `demo_yolo.py` and normalized inside `data.jsx` to be translated for UI:
+The system leverages multiple specialized models to classify incoming bounding boxes. Detection categories are produced by the C++ edge service and normalized inside `data.jsx` to be translated for UI:
 
 *   **Person (`person`):** Standard telemetry detection (YOLO class `person`).
 *   **Vehicle (`vehicle`):** Grouped vehicle classes (`car`, `truck`, `bus`, `motorcycle`, `bicycle`).
@@ -172,7 +167,7 @@ The system leverages multiple specialized models to classify incoming bounding b
 
 ## Adding a New Detection Category (Developer Guide)
 
-To introduce a new object or incident category (e.g., `intrusion`) into the Sentinel-AI pipeline, you must update the configuration mapping in three core areas: the Python Inference Engine, the Go Archiver Service, and the React Dashboard Taxonomy.
+To introduce a new object or incident category (e.g., `intrusion`) into the Sentinel-AI pipeline, you must update the configuration mapping in three core areas: the C++ edge service, the Go Archiver Service, and the React Dashboard Taxonomy.
 
 Follow this step-by-step checklist to ensure correct integration:
 
@@ -245,68 +240,33 @@ If you introduce a brand-new severity level (other than `low`, `warning`, or `cr
 ```
 Sentinel AI
 ├── cmd
-│   ├── alerting                 # NOT IMPLEMENTED !
-│   ├── api                      # REST API & WebSocket server entry point
-│   ├── archiver                 # State tracking and FFmpeg clip compiler service
-│   └── (ingestion removed: the C++ edge service reads the cameras)
-├── cpp                          # C++ edge / inference service: src, models, tests, docker, docs
+│   ├── api                      # REST API server entry point
+│   └── archiver                 # Session state machine + snapshot writer
+├── cpp                          # sentinel_edge: decode, inference, tracking, OCR (src, tests, docker, docs)
 ├── frontend
-│   └── dashboard                # React Single Page App UI code
-├── .env.example                 # Sample env file for environment variables
-├── go.mod
-├── go.sum
+│   └── dashboard                # React single-page app (+ nginx config)
 ├── infra
-│   ├── docker                   # Docker deployment configurations
-│   └── monitoring               # NOT IMPLEMENTED !
+│   ├── docker                   # Docker Compose files
+│   └── monitoring               # Not deployed
 ├── internal
-│   ├── alerting                 # NOT IMPLEMENTED !
-│   ├── api                      # HTTP Handlers, middleware, WebSockets, router
-│   ├── archiver                 # Redis state managers and DB hooks
-│   ├── broker                   # RabbitMQ publisher and consumer wrappers
-│   ├── config                   # Unified environment loader
-│   ├── db                       # TimescaleDB pool connection & repositories
-│   ├── ingestion                # Frame samplers and RTSP processing
-│   ├── models                   # Global relational mapping definitions
-│   └── storage                  # S3 storage controllers (MinIO client wrapper)
-└── migrations                   # Database schema, hypertables, and retention scripts
+│   ├── api                      # HTTP handlers, router (cameras, ONVIF, events, MJPEG stream)
+│   ├── archiver                 # Redis state manager, DB writes, snapshot cleaner
+│   ├── broker                   # RabbitMQ wrappers
+│   ├── config                   # Environment loader
+│   ├── db                       # PostgreSQL pool and repositories
+│   └── models
+├── media                        # Snapshots (mounted at /media)
+├── migrations                   # 001_initial.sql, 002_indexes.sql
+├── videos                       # Test video files used as simulated cameras
+└── .env.example
 ```
 
 ---
 
-## Current Status, Ideas & Outstanding Work (To-Do List)
+## Current Status & Outstanding Work
 
-The current iteration of the repository is optimized for developer verification and local environments. Some features are **partially implemented**, bypassed for ease of setup, or earmarked for architectural **improvements**:
-
-### Security & Operational Work
-
-- **JWT Security Bypass**: Token validation middleware in internal/api/router.go is currently **disabled** to facilitate direct local development and testing. Authentication must be re-enabled **prior** to production staging.
-
-- **Alerting Service Verification**: The alerting worker (cmd/alerting) is scaffolding-complete but has not been connected to a production SMTP configuration. Triggered alerts remain inside local logs.
-
-- **Observability Stack**: Prometheus and Grafana container configurations are mapped out but have **not** yet been deployed in active monitoring profiles.
-
-- **TimescaleDB Hypertables Scaling**: SQL files configure structured time-series tables (detection_frames), but execution scales have only been validated with short, local video file loops. High-load volume benchmarks are **pending**.
-
-### Configuration & Settings Tab Improvements
-
-- **Dynamic Config Propagation**: Develop a mechanism to propagate settings changes from the settings tab directly to update active Go configuration environment variables in real-time.
-
-- **UI Defaults Restoration**: Add a "Reset to Default Values" button to the AI settings UI panel within the Settings tab.
-
-- **Spotlight Aspect Ratio Correction**: Improve UX consistency by resolving camera tile aspect ratio distortion inside the spotlight detailed view.
-
-### Streaming & Protocols Optimization
-
-- **Standardized ONVIF Client**: The ONVIF discovery helper currently uses raw, manual SOAP XML commands to parse endpoints. This should be refactored to utilize a standard Go ONVIF client package for cleaner error handling and compliance.
-
-- **Dual-Stream CCTV Pipeline**: Optimize processing performance by utilizing camera sub-streams for the dashboard layout grid rendering, while isolating the high-resolution main streams for inference engine frame-sampling.
-
-- **Overcoming Browser Stream Bottlenecks**: The UI is currently limited to **6 parallel camera streams** due to browser HTTP/1.1 connection pooling restrictions. Resolve this boundary by migrating streaming paths to HTTP/2 (HTTPS), WebRTC, or persistent WebSockets.
-
-### Inference & State Coordination Upgrades
-
-- **Local Disk Caching for Video Clips**: The pipeline writes individual JPEGs to local host directories (/tmp/sessions/*) before assembling them into event MP4 clips via FFmpeg. Evaluate the performance and disk-wear of this disk caching, and explore stream-segment cutting or memory-buffered arrays as alternatives.
-
-- **Advanced Crowd Clustering**: Enhance the basic crowd detection logic—which currently aggregates a simple headcount and calculates a broad enclosing bounding box.
-
-- **Session Association via IoU**: Improve the state machine's temporal tracking. In addition to the Redis key-expiry TTL mechanism, implement Intersection over Union (IoU) overlapping of bounding boxes to coordinate frame-to-frame session integrity.
+- **No authentication:** the API has no auth. Add it before exposing the device outside a trusted network.
+- **ONVIF:** discovery uses raw SOAP on port 80 and has been unit-tested, but not yet against a real Hikvision or Dahua NVR.
+- **Browser stream limit:** about 6 parallel MJPEG streams per browser (HTTP/1.1 connection limit). Move to HTTP/2, WebRTC or WebSockets to lift it.
+- **`ai_rtsp_url` in the UI:** it can be set through the API; the dashboard has no field for it yet.
+- **Observability:** Prometheus / Grafana configs exist but are not deployed.

@@ -133,7 +133,7 @@ Triggers automatically when no matching frames are received for 5 seconds.
 3. It retrieves the metadata payload from the shadow key `session_meta:{camera_uuid}:{class_name}`.
 4. **Validation Check:** If the session's **total frame count** is less than `MIN_EVENT_FRAMES` (configured in `.env`), the session is categorized as a **false positive** ("flicker"). The local `/tmp` directory is deleted, and no database or video compilation tasks are executed.
 5. **Video Compilation:** If valid, the worker executes FFmpeg to compile the buffered JPEGs under `/tmp/sessions/{session_uuid}/*.jpg` into a single compressed `{session_uuid}.mp4` file.
-6. **Object Storage Upload:** The compiled MP4 file is uploaded to the MinIO `sentinel-clips` bucket.
+6. **Snapshot only:** no clip is compiled or uploaded; the cover JPEG was already written to `/media/snapshots`.
 7. **Relational Sync:** The parent database row in `event_sessions` (inserted when the session reached the validation threshold) is updated to `status = 'closed'`, its final duration is set, and the S3 location is linked.
 8. **Cleanup:** The shadow metadata key (`session_meta:*`) is deleted from Redis, and the local `/tmp/sessions/{session_uuid}/` folder is cleared.
 

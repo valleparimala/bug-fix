@@ -17,8 +17,6 @@ and the JPEG-over-RabbitMQ frame path.
   The AI reads the camera's sub-stream (`EDGE_AI_SUBSTREAM`, or an explicit `ai_rtsp_url`).
 * **Backends:** OpenVINO (Intel CPU/iGPU, ONNX models) or RKNN (Rockchip NPU, `.rknn` models), chosen with
   `INFERENCE_BACKEND=auto|openvino|rknn`.
-* **Queue-based variant:** `sentinel_worker` consumes frames published to RabbitMQ by an external producer (the Go ingestion was removed)
-  (`docker-compose.cpp.yml`); same pipeline, same events.
 * **Events:** identical to the former worker (`events.detection`, same JSON), so the archiver, API and
   dashboard are unchanged.
 * **Configuration:** environment variables (names unchanged from the Python worker, plus the
