@@ -20,9 +20,9 @@ struct EdgeOptions {
   std::chrono::milliseconds directory_poll{5000};
   std::chrono::milliseconds reconnect_delay{5000};
   std::chrono::milliseconds stats_interval{30000};
-  int jpeg_quality{85};     // of the frame attached to published events
-  double preview_fps{2.0};  // dashboard live-view images per second per camera (0 = off)
-  int preview_quality{70};  // JPEG quality of those images
+  int jpeg_quality{85};      // of the frame attached to published events
+  double preview_fps{10.0};  // dashboard live-view images per second per camera (0 = off)
+  int preview_quality{70};   // JPEG quality of those images
 };
 
 // Monotonic counters (a consistent-enough snapshot; each value is read atomically).

@@ -16,6 +16,7 @@ import (
 	"github.com/hanyaa/sentinel-ai/internal/broker/rabbitmq"
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
 	"github.com/hanyaa/sentinel-ai/internal/models"
+	amqp "github.com/rabbitmq/amqp091-go"
 	// "github.com/use-go/onvif"
 	// "github.com/use-go/onvif/media"
 )
@@ -278,6 +279,9 @@ func (h *CameraHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// streamQueueDepth is how many live-view pictures a viewer's queue holds before the oldest is dropped.
+const streamQueueDepth = 3
+
 // Stream consumes frames from RabbitMQ and streams them to the HTTP response as MJPEG.
 func (h *CameraHandler) Stream(w http.ResponseWriter, r *http.Request) {
 	cameraIDStr := chi.URLParam(r, "id")
@@ -291,7 +295,8 @@ func (h *CameraHandler) Stream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer ch.Close()
 
-	// 2. Declare a temporary, exclusive queue that auto-deletes when client disconnects
+	// 2. Declare a temporary, exclusive queue that auto-deletes when client disconnects. It keeps only
+	// the newest few pictures: a slow browser then skips frames instead of falling further behind.
 	queueName := fmt.Sprintf("stream-%s-%s", cameraIDStr, uuid.New().String()[:8])
 	q, err := ch.QueueDeclare(
 		queueName,
@@ -299,7 +304,7 @@ func (h *CameraHandler) Stream(w http.ResponseWriter, r *http.Request) {
 		true,  // auto-delete when unused
 		true,  // exclusive (only this connection can read)
 		false, // no-wait
-		nil,
+		amqp.Table{"x-max-length": streamQueueDepth, "x-overflow": "drop-head"},
 	)
 	if err != nil {
 		slog.Error("failed to declare temporary stream queue", "err", err)

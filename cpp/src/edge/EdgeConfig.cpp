@@ -45,6 +45,7 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
   require(stats_seconds >= 1, "EDGE_STATS_INTERVAL_SECONDS must be >= 1");
   o.stats_interval = std::chrono::milliseconds(stats_seconds * 1000);
 
+  o.source.preview_width = 640;  // grid-tile size; 0 = same as the AI frame
   r.read("edge_preview_fps", o.preview_fps);
   require(o.preview_fps >= 0.0 && o.preview_fps <= 30.0, "EDGE_PREVIEW_FPS must be within [0, 30]");
   r.read("edge_preview_width", o.source.preview_width);
