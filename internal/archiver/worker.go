@@ -30,7 +30,6 @@ import (
 type Worker struct {
 	consumer  *rabbitmq.Consumer
 	eventRepo *repository.EventRepo
-	// minio     *minioclient.Client
 	queue     string
 	rdb       *redis.Client
 	minFrames int
@@ -130,7 +129,7 @@ func (w *Worker) listenForExpirations(ctx context.Context) {
 			w.rdb.Del(ctx, metaKey)
 
 			// Update Postgres to mark session closed
-			err = w.eventRepo.UpdateSession(ctx, state.SessionID, endedAt, duration, state.PeakConfidence, state.FrameCount, nil)
+			err = w.eventRepo.UpdateSession(ctx, state.SessionID, endedAt, duration, state.PeakConfidence, state.FrameCount)
 			if err != nil {
 				slog.Error("failed to close expired session in database", "session", state.SessionID, "err", err)
 				continue
@@ -185,7 +184,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			w.rdb.Expire(ctx, sessionKey, 15*time.Second) // Refresh sliding window
 		}
 
-		//3. STATE MACHINE & MINIO UPLOAD ──
+		//3. STATE MACHINE & SNAPSHOT ──
 		var state SessionState
 		var seqNum int
 
@@ -301,7 +300,6 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				PeakConfidence: state.PeakConfidence,
 				FrameCount:     1,
 				ThumbnailKey:   state.SnapshotURL, // Attach image to AI Event
-				ClipKey:        state.SnapshotURL,
 				Metadata:       metadataJSON,
 			}
 

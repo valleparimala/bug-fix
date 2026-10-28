@@ -41,11 +41,10 @@ func (r *EventRepo) List(ctx context.Context, f EventFilter) ([]models.Event, er
 	if f.Limit == 0 {
 		f.Limit = 100
 	}
-	// Select e.clip_key as the 11th column in the query
 	rows, err := r.db.Query(ctx, `
 		SELECT e.session_id, e.camera_id, e.class_name, e.metadata, e.severity, e.peak_confidence,
 		       e.status, e.started_at, e.created_at,
-		       c.name AS camera_name, e.clip_key
+		       c.name AS camera_name, e.thumbnail_key
 		FROM event_sessions e
 		JOIN cameras c ON c.id = e.camera_id
 		WHERE ($1::uuid IS NULL OR e.camera_id = $1)
@@ -68,11 +67,10 @@ func (r *EventRepo) List(ctx context.Context, f EventFilter) ([]models.Event, er
 		var className string
 		var confidence float64
 		var startedAt time.Time
-		var clipKey *string
+		var snapshot *string
 
-		// Scan from the event_sessions columns including the newly fetched e.clip_key
 		if err := rows.Scan(&sessionID, &e.CameraID, &className, &e.Metadata, &e.Severity, &confidence,
-			&e.Status, &startedAt, &e.CreatedAt, &e.CameraName, &clipKey); err != nil {
+			&e.Status, &startedAt, &e.CreatedAt, &e.CameraName, &snapshot); err != nil {
 			return nil, err
 		}
 
@@ -81,22 +79,11 @@ func (r *EventRepo) List(ctx context.Context, f EventFilter) ([]models.Event, er
 		e.EventType = models.SituationLabel(className)
 		e.Confidence = confidence
 		e.OccurredAt = startedAt
-		e.ClipPath = clipKey // Assign scanned S3 link to standard schema property
+		e.SnapshotURL = snapshot
 
 		events = append(events, e)
 	}
 	return events, rows.Err()
-}
-
-func (r *EventRepo) Create(ctx context.Context, e *models.Event) error {
-	return r.db.QueryRow(ctx, `
-		INSERT INTO events (camera_id, event_type, severity, confidence, status,
-		                    frame_path, clip_path, metadata, occurred_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-		RETURNING id, created_at`,
-		e.CameraID, e.EventType, e.Severity, e.Confidence, e.Status,
-		e.FramePath, e.ClipPath, e.Metadata, e.OccurredAt).
-		Scan(&e.ID, &e.CreatedAt)
 }
 
 func (r *EventRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {
@@ -194,13 +181,13 @@ func (r *EventRepo) CreateSession(ctx context.Context, s *models.EventSession) e
 		Scan(&s.CreatedAt)
 }
 
-// UpdateSession closes a session, calculating its final duration on expiration, and links the S3 clip_key atomically
-func (r *EventRepo) UpdateSession(ctx context.Context, sessionID uuid.UUID, endedAt time.Time, duration float64, peakConf float64, count int, clipKey *string) error {
+// UpdateSession closes a session, calculating its final duration on expiration
+func (r *EventRepo) UpdateSession(ctx context.Context, sessionID uuid.UUID, endedAt time.Time, duration float64, peakConf float64, count int) error {
 	_, err := r.db.Exec(ctx, `
 		UPDATE event_sessions
-		SET status = 'closed', ended_at = $1, duration_seconds = $2, peak_confidence = $3, frame_count = $4, clip_key = $5
-		WHERE session_id = $6`,
-		endedAt, duration, peakConf, count, clipKey, sessionID)
+		SET status = 'closed', ended_at = $1, duration_seconds = $2, peak_confidence = $3, frame_count = $4
+		WHERE session_id = $5`,
+		endedAt, duration, peakConf, count, sessionID)
 	return err
 }
 
@@ -211,23 +198,6 @@ func (r *EventRepo) CreateFrame(ctx context.Context, f *models.DetectionFrame) e
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		f.SessionID, f.CameraID, f.CapturedAt, f.SequenceNum, f.BBoxX, f.BBoxY, f.BBoxW, f.BBoxH, f.Confidence, f.FrameKey, f.RawDetections)
 	return err
-}
-
-// GetClipKey targets the event_sessions table specifically
-func (r *EventRepo) GetClipKey(ctx context.Context, sessionID uuid.UUID) (string, error) {
-	var key *string
-	// Explicitly select only one column by name to avoid Scan errors from other fields
-	err := r.db.QueryRow(ctx,
-		"SELECT clip_key FROM event_sessions WHERE session_id = $1",
-		sessionID).Scan(&key)
-
-	if err != nil {
-		return "", err
-	}
-	if key == nil || *key == "" {
-		return "", nil
-	}
-	return *key, nil
 }
 
 var nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)

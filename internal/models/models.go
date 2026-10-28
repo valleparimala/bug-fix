@@ -56,8 +56,6 @@ type DetectionEvent struct {
 	Detections []Detection       `json:"detections"`
 	Situations []SituationLabel  `json:"situations"`
 	Identity   *IdentityDecision `json:"identity,omitempty"`
-	FramePath  *string           `json:"frame_path,omitempty"`
-	ClipPath   *string           `json:"clip_path,omitempty"`
 	FrameData  string            `json:"frame_data,omitempty"` // receive Base64 bytes
 	IsAlert    bool              `json:"is_alert"`
 }
@@ -102,8 +100,7 @@ type Event struct {
 	Severity   Severity       `json:"severity" db:"severity"`
 	Confidence float64        `json:"confidence" db:"confidence"`
 	Status     string         `json:"status" db:"status"`
-	FramePath  *string        `json:"frame_path,omitempty" db:"frame_path"`
-	ClipPath   *string        `json:"clip_path,omitempty" db:"clip_path"`
+	SnapshotURL *string       `json:"snapshot_url,omitempty"` // local snapshot path, served under /media/
 	Metadata   interface{}    `json:"metadata,omitempty" db:"metadata"`
 	OccurredAt time.Time      `json:"occurred_at" db:"occurred_at"`
 	CreatedAt  time.Time      `json:"created_at" db:"created_at"`
@@ -131,17 +128,6 @@ type AlertLog struct {
 	Status  string    `json:"status" db:"status"`
 	SentAt  time.Time `json:"sent_at" db:"sent_at"`
 	Error   *string   `json:"error,omitempty" db:"error"`
-}
-
-type Clip struct {
-	ID          uuid.UUID  `json:"id" db:"id"`
-	EventID     *uuid.UUID `json:"event_id,omitempty" db:"event_id"`
-	CameraID    uuid.UUID  `json:"camera_id" db:"camera_id"`
-	StoragePath string     `json:"storage_path" db:"storage_path"`
-	DurationS   *float64   `json:"duration_s,omitempty" db:"duration_s"`
-	FileSize    *int64     `json:"file_size,omitempty" db:"file_size"`
-	CreatedAt   time.Time  `json:"created_at" db:"created_at"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty" db:"expires_at"`
 }
 
 type User struct {
@@ -177,7 +163,6 @@ type EventSession struct {
 	PeakConfidence  float64     `json:"peak_confidence" db:"peak_confidence"`
 	FrameCount      int         `json:"frame_count" db:"frame_count"`
 	ThumbnailKey    *string     `json:"thumbnail_key,omitempty" db:"thumbnail_key"`
-	ClipKey         *string     `json:"clip_key,omitempty" db:"clip_key"`
 	Metadata        interface{} `json:"metadata,omitempty" db:"metadata"`
 	CreatedAt       time.Time   `json:"created_at" db:"created_at"`
 }

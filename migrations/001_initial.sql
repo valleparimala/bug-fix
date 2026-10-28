@@ -63,8 +63,7 @@ CREATE TABLE IF NOT EXISTS event_sessions (
     duration_seconds  NUMERIC(10, 3),
     peak_confidence   NUMERIC(5, 4),
     frame_count       INTEGER NOT NULL DEFAULT 0,
-    thumbnail_key     TEXT,                           -- MinIO storage key for cover JPEG
-    clip_key          TEXT,                           -- MinIO storage key for MP4 playback clip
+    thumbnail_key     TEXT,                           -- local path of the cover JPEG (/media/snapshots/...)
     metadata          JSONB,                          -- Situations array, tags, custom parameters
     created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

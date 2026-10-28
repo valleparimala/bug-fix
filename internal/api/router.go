@@ -76,7 +76,6 @@ func NewRouter(
 			protected.Route("/api/events", func(er chi.Router) {
 				er.Get("/", eventH.List)
 				er.Get("/stats/total_count", eventH.GetTotalCount)
-				er.Get("/{id}/clip", eventH.GetClipURL)
 
 				er.Post("/{id}/acknowledge", eventH.Acknowledge)
 				er.Post("/{id}/resolve", eventH.Resolve)

@@ -180,7 +180,7 @@ function App(){
               sev: isAcked ? 'low' : (status === 'active' ? 'critical' : 'medium'),
               status: status,
               conf: evt.confidence || evt.peak_confidence || 0.85,
-              ClipPath: evt.clip_path || null,
+              snapshot_url: evt.snapshot_url || null,
             }
           };
         });

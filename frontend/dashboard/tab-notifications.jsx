@@ -161,24 +161,10 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
   /* ============================================================
      NOTIFICATION DETAILS
      Data remains based on the same n.inc notification object.
-     Existing clip fetching logic remains in this component,
-     but playback is not shown in the UI.
      ============================================================ */
   function NotifDetail({ n, onClose }) {
     if (!n) return null;
     const x = n.inc || {}, camera = getCamera(n), snapshot = getSnapshot(n);
-
-    /* KEEP EXISTING CLIP FETCH LOGIC. Intentionally retained from your original file so existing backend integration is not removed. NOT displayed as a playback player in this new UI. */
-    const [clipUrl, setClipUrl] = useState(null);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-      setLoading(true);
-      fetch(`${API_URL}/api/events/${n.id}/clip`)
-        .then(response => { if (!response.ok) throw new Error(); return response.json(); })
-        .then(data => { setClipUrl(data.clip_url); setLoading(false); })
-        .catch(() => { setClipUrl(null); setLoading(false); });
-    }, [n.id]);
 
     return (
       <div style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 9, boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>

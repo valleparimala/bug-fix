@@ -65,19 +65,6 @@ func (h *EventHandler) List(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	// into a direct link the browser can play from Port 9000.
-	// for i := range events {
-	// 	if events[i].ClipPath != nil && *events[i].ClipPath != "" {
-	// 		s3Path := *events[i].ClipPath
-	// 		const prefix = "s3://sentinel-clips/"
-	// 		objectPath := strings.TrimPrefix(s3Path, prefix)
-	// 		// 2. Construct the direct MinIO access URL
-	// 		// This transforms s3://sentinel-clips/clips/... into http://localhost:9000/sentinel-clips/clips/...
-	// 		directURL := fmt.Sprintf("http://localhost:9000/sentinel-clips/%s", objectPath)
-	// 		events[i].ClipPath = &directURL
-	// 	}
-	// }
-
 	respond(w, map[string]any{"items": events, "total": len(events)})
 }
 
@@ -118,21 +105,6 @@ func (h *EventHandler) GetTotalCount(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(stats)
-}
-
-func (h *EventHandler) GetClipURL(w http.ResponseWriter, r *http.Request) {
-	idStr := chi.URLParam(r, "id")
-	if _, err := uuid.Parse(idStr); err != nil {
-		http.Error(w, "invalid id format", http.StatusBadRequest)
-		return
-	}
-
-	// Return a safe, empty payload so the React UI doesn't crash or hang
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{
-		"clip_url": "",
-		"status":   "unavailable_local_mode",
-	})
 }
 
 func (h *EventHandler) ListVehicleSessions(w http.ResponseWriter, r *http.Request) {
