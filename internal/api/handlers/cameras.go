@@ -85,53 +85,38 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 
 	var registered []models.Camera
 	var duplicates []string
-	seenChannels := make(map[string]bool)
 
-	// ─── Loop and Process Streams ───
+	// ─── Collect every stream the NVR offers ───
+	var candidates []streamCandidate
 	for _, profile := range profiles {
 		rawURL, err := onvifGetStreamUri(host, req.Username, req.Password, profile.Token)
 		if err != nil || rawURL == "" {
 			continue
 		}
-
-		// Deduplicate Main vs Sub stream profiles from NVR
-		channelStr := ""
-		if strings.Contains(rawURL, "channel=") {
-			parts := strings.Split(rawURL, "channel=")
-			if len(parts) > 1 {
-				subParts := strings.Split(parts[1], "&")
-				channelStr = subParts[0]
-			}
-		}
-
-		if channelStr == "" || seenChannels[channelStr] {
-			continue
-		}
-		seenChannels[channelStr] = true
-
-		// Inject Credentials
 		if strings.HasPrefix(rawURL, "rtsp://") && !strings.Contains(rawURL, "@") {
 			rawURL = strings.Replace(rawURL, "rtsp://", fmt.Sprintf("rtsp://%s:%s@", req.Username, req.Password), 1)
 		}
+		candidates = append(candidates, streamCandidate{URL: rawURL, Name: profile.Name, Width: profile.Width, Height: profile.Height})
+	}
 
-		// Force High Quality (Main Stream)
-		rawURL = strings.Replace(rawURL, "subtype=1", "subtype=0", 1)
-
-		//  Skip if this camera is already streaming in our system! ───
-		if existingUrls[rawURL] {
-			duplicates = append(duplicates, profile.Name)
-			continue // Do NOT save to database
+	// ─── One camera per channel: main stream for viewing, sub stream for the AI ───
+	for _, pair := range pairStreams(candidates) {
+		// Skip if this camera is already streaming in our system
+		if existingUrls[pair.Main] {
+			duplicates = append(duplicates, pair.Name)
+			continue
 		}
 
 		// Clean the camera name (The Pretty Name Filter)
-		camName := profile.Name
-		if camName == "" || strings.Contains(camName, "MediaProfile") || strings.Contains(camName, "MainStream") {
-			camName = fmt.Sprintf("Camera %s", channelStr)
+		camName := pair.Name
+		if camName == "" || strings.Contains(camName, "MediaProfile") || strings.Contains(camName, "MainStream") || strings.Contains(camName, "SubStream") {
+			camName = fmt.Sprintf("Camera %s", pair.Channel)
 		}
 
 		cam := models.Camera{
 			Name:      camName,
-			RTSPURL:   rawURL,
+			RTSPURL:   pair.Main,
+			AIRTSPURL: pair.AI,
 			Location:  req.IPAddress,
 			Status:    "active",
 			FPSTarget: 5,
@@ -234,6 +219,9 @@ func (h *CameraHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if updates.GateRole != "" {
 		existingCam.GateRole = updates.GateRole
+	}
+	if updates.AIRTSPURL != "" {
+		existingCam.AIRTSPURL = updates.AIRTSPURL
 	}
 	// Save changes using the repo.Update method
 	if err := h.repo.Update(r.Context(), existingCam); err != nil {

@@ -76,6 +76,7 @@ type Camera struct {
 	ID        uuid.UUID `json:"id" db:"id"`
 	Name      string    `json:"name" db:"name"`
 	RTSPURL   string    `json:"rtsp_url" db:"rtsp_url"`
+	AIRTSPURL string    `json:"ai_rtsp_url,omitempty" db:"ai_rtsp_url"` // low-resolution stream the edge reads for the AI; empty = derive from rtsp_url
 	Location  string    `json:"location" db:"location"`
 	Status    string    `json:"status" db:"status"`
 	FPSTarget int       `json:"fps_target" db:"fps_target"`

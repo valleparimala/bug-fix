@@ -104,8 +104,10 @@ func stripNS(s string) string {
 // ── GetProfiles ───────────────────────────────────────────
 
 type onvifProfile struct {
-	Token string `xml:"token,attr"`
-	Name  string `xml:"Name"`
+	Token  string `xml:"token,attr"`
+	Name   string `xml:"Name"`
+	Width  int    `xml:"VideoEncoderConfiguration>Resolution>Width"`
+	Height int    `xml:"VideoEncoderConfiguration>Resolution>Height"`
 }
 
 type getProfilesResponse struct {

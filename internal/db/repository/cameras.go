@@ -19,7 +19,7 @@ func NewCameraRepo(db *pgxpool.Pool) *CameraRepo {
 
 func (r *CameraRepo) List(ctx context.Context) ([]models.Camera, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT id, name, rtsp_url, location, status, fps_target,gate_role, created_at, updated_at
+		SELECT id, name, rtsp_url, ai_rtsp_url, location, status, fps_target,gate_role, created_at, updated_at
 		FROM cameras WHERE deleted_at IS NULL ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list cameras: %w", err)
@@ -30,7 +30,7 @@ func (r *CameraRepo) List(ctx context.Context) ([]models.Camera, error) {
 	for rows.Next() {
 		var c models.Camera
 		var gateRole *string
-		if err := rows.Scan(&c.ID, &c.Name, &c.RTSPURL, &c.Location, &c.Status,
+		if err := rows.Scan(&c.ID, &c.Name, &c.RTSPURL, &c.AIRTSPURL, &c.Location, &c.Status,
 			&c.FPSTarget, &gateRole, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -44,9 +44,9 @@ func (r *CameraRepo) Get(ctx context.Context, id uuid.UUID) (*models.Camera, err
 	var c models.Camera
 	var gateRole *string
 	err := r.db.QueryRow(ctx, `
-		SELECT id, name, rtsp_url, location, status, fps_target,gate_role, created_at, updated_at
+		SELECT id, name, rtsp_url, ai_rtsp_url, location, status, fps_target,gate_role, created_at, updated_at
 		FROM cameras WHERE id = $1 AND deleted_at IS NULL`, id).
-		Scan(&c.ID, &c.Name, &c.RTSPURL, &c.Location, &c.Status,
+		Scan(&c.ID, &c.Name, &c.RTSPURL, &c.AIRTSPURL, &c.Location, &c.Status,
 			&c.FPSTarget, &gateRole, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("get camera: %w", err)
@@ -61,10 +61,10 @@ func (r *CameraRepo) Create(ctx context.Context, c *models.Camera) error {
 		c.GateRole = "general"
 	}
 	return r.db.QueryRow(ctx, `
-		INSERT INTO cameras (name, rtsp_url, location, status, fps_target, gate_role)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO cameras (name, rtsp_url, ai_rtsp_url, location, status, fps_target, gate_role)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id, created_at, updated_at`,
-		c.Name, c.RTSPURL, c.Location, c.Status, c.FPSTarget, c.GateRole).
+		c.Name, c.RTSPURL, c.AIRTSPURL, c.Location, c.Status, c.FPSTarget, c.GateRole).
 		Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
 }
 
@@ -75,10 +75,10 @@ func (r *CameraRepo) Update(ctx context.Context, c *models.Camera) error {
 	}
 
 	_, err := r.db.Exec(ctx, `
-		UPDATE cameras SET name = $1, rtsp_url = $2, location = $3, fps_target = $4, gate_role = $5,
+		UPDATE cameras SET name = $1, rtsp_url = $2, ai_rtsp_url = $3, location = $4, fps_target = $5, gate_role = $6,
         updated_at = now()
-		WHERE id = $6 AND deleted_at IS NULL`,
-		c.Name, c.RTSPURL, c.Location, c.FPSTarget, c.GateRole, c.ID)
+		WHERE id = $7 AND deleted_at IS NULL`,
+		c.Name, c.RTSPURL, c.AIRTSPURL, c.Location, c.FPSTarget, c.GateRole, c.ID)
 
 	return err
 }
