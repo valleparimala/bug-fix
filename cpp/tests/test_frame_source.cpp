@@ -202,3 +202,27 @@ TEST(FrameSource, OffFalseAndNoneMeanSoftwareDecoding) {
     EXPECT_TRUE(source->next().has_value()) << value;
   }
 }
+
+TEST(FrameSource, PreviewFramesAreDeliveredAtTheirOwnRateAndFlaggedForTheAi) {
+  const std::string path = make_video("sentinel_src_prev.avi");
+  SourceOptions o = base_options();  // the AI gets 5 fps
+  o.preview_fps = 25.0;              // the live view gets every frame of this 25 fps video
+  auto source = open_ffmpeg_source(path, o);
+  int total = 0;
+  int analysis = 0;
+  while (auto f = source->next()) {
+    ++total;
+    analysis += f->analyze ? 1 : 0;
+  }
+  EXPECT_GE(total, 48) << "a preview frame for (almost) every decoded frame";
+  EXPECT_GE(analysis, 9);
+  EXPECT_LE(analysis, 11) << "the AI still gets about 5 fps";
+}
+
+TEST(FrameSource, WithoutPreviewEveryDeliveredFrameIsForTheAi) {
+  const std::string path = make_video("sentinel_src_noprev.avi");
+  auto source = open_ffmpeg_source(path, base_options());
+  while (auto f = source->next()) {
+    EXPECT_TRUE(f->analyze);
+  }
+}
