@@ -98,16 +98,12 @@ if(SENTINEL_WITH_RKNN)
 endif()
 
 
-# Phase 5b: RabbitMQ transport (rabbitmq-c) and the worker executable that replaces
-# cpp/tests/golden/reference/demo_paddle.py (the former Python worker).
+# Phase 5b: RabbitMQ transport (rabbitmq-c).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(RABBITMQ REQUIRED IMPORTED_TARGET librabbitmq)
 add_library(sentinel_amqp STATIC src/worker/AmqpTransport.cpp)
 target_include_directories(sentinel_amqp PUBLIC src)
 target_link_libraries(sentinel_amqp PUBLIC sentinel_core PkgConfig::RABBITMQ)
-
-add_executable(sentinel_worker apps/sentinel_worker/main.cpp)
-target_link_libraries(sentinel_worker PRIVATE sentinel_infer sentinel_amqp)
 
 # Phase 6: the edge service (libav ingestion + motion gate + inference + RabbitMQ / MQTT output).
 pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libswscale libavutil)

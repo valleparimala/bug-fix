@@ -3,10 +3,9 @@ name: sentinel-ai
 services:
   # ── Infrastructure ─────────────────────────────────────────────────────────
   rabbitmq:
-    image: rabbitmq:3.13-management-alpine
+    image: rabbitmq:3.13-alpine
     ports:
       - "5672:5672" # AMQP
-      - "15672:15672" # Management UI  →  http://localhost:15672
     environment:
       RABBITMQ_DEFAULT_USER: sentinel
       RABBITMQ_DEFAULT_PASS: sentinel_dev_password
@@ -19,7 +18,11 @@ services:
       retries: 5
 
   postgres:
-    image: timescale/timescaledb:latest-pg16
+    image: postgres:16-alpine
+    # Sized for an edge board: small buffer cache and few connections.
+    command: >
+      postgres -c shared_buffers=128MB -c max_connections=30
+      -c effective_cache_size=256MB -c work_mem=4MB -c maintenance_work_mem=32MB
     ports:
       - "5432:5432"
     environment:
@@ -29,7 +32,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ../../migrations/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
-      - ../../migrations/002_timescale.sql:/docker-entrypoint-initdb.d/002_timescale.sql:ro
+      - ../../migrations/002_indexes.sql:/docker-entrypoint-initdb.d/002_indexes.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sentinel -d sentinel"]
       interval: 5s

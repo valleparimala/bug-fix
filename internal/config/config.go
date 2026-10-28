@@ -50,7 +50,7 @@ func Load() *Config {
 		APIPort: getEnv("API_PORT", "8000"),
 
 		DatabaseURL: getEnv("DATABASE_URL", "postgres://sentinel:sentinel_dev_password@localhost:5432/sentinel?sslmode=disable"),
-		DBMaxConns:  getInt("DB_MAX_CONNS", 20),
+		DBMaxConns:  getInt("DB_MAX_CONNS", 10),
 		DBMinConns:  getInt("DB_MIN_CONNS", 2),
 
 		RabbitMQURL:                getEnv("RABBITMQ_URL", "amqp://guest:guest@localhost:5672/"),

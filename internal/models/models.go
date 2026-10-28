@@ -112,20 +112,6 @@ type EventSession struct {
 	CreatedAt       time.Time   `json:"created_at" db:"created_at"`
 }
 
-type DetectionFrame struct {
-	FrameID       uuid.UUID   `json:"frame_id" db:"frame_id"`
-	SessionID     uuid.UUID   `json:"session_id" db:"session_id"`
-	CameraID      uuid.UUID   `json:"camera_id" db:"camera_id"`
-	CapturedAt    time.Time   `json:"captured_at" db:"captured_at"`
-	SequenceNum   int         `json:"sequence_num" db:"sequence_num"`
-	BBoxX         float64     `json:"bbox_x" db:"bbox_x"`
-	BBoxY         float64     `json:"bbox_y" db:"bbox_y"`
-	BBoxW         float64     `json:"bbox_w" db:"bbox_w"`
-	BBoxH         float64     `json:"bbox_h" db:"bbox_h"`
-	Confidence    float64     `json:"confidence" db:"confidence"`
-	RawDetections interface{} `json:"raw_detections,omitempty" db:"raw_detections"`
-}
-
 type StatsResult struct {
 	Total      int            `json:"total"`
 	Critical   int            `json:"critical"`

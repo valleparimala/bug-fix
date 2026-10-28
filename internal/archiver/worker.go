@@ -186,7 +186,6 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 
 		//3. STATE MACHINE & SNAPSHOT ──
 		var state SessionState
-		var seqNum int
 
 		if wasNew {
 
@@ -207,7 +206,6 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				FrameCount:     1,
 				PeakConfidence: det.Confidence,
 			}
-			seqNum = 1
 		} else {
 			// Fetch existing state from Redis
 			metaJSON, err := w.rdb.Get(ctx, metaKey).Result()
@@ -217,7 +215,6 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			state.FrameCount++
 			state.LastSeenAt = event.Timestamp
 			state.ClassName = det.ClassName
-			seqNum = state.FrameCount
 		}
 		hasPlate := det.LicensePlate != nil && *det.LicensePlate != ""
 		shouldSave := wasNew || 
@@ -309,22 +306,6 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		} else if !wasNew && plateStr != "" {
 			_ = w.eventRepo.UpdateSessionMetadata(ctx, state.SessionID, plateStr, authStatus, vehicleSessionID)
 		}
-
-		// 6. TIME-SERIES HYPERTABLE INSERT ──
-		rawDets, _ := json.Marshal(event.Detections)
-		dbFrame := models.DetectionFrame{
-			SessionID:     state.SessionID,
-			CameraID:      camUUID,
-			CapturedAt:    eventTimestamp,
-			SequenceNum:   seqNum,
-			BBoxX:         float64(det.BBox.X),
-			BBoxY:         float64(det.BBox.Y),
-			BBoxW:         float64(det.BBox.W),
-			BBoxH:         float64(det.BBox.H),
-			Confidence:    det.Confidence,
-			RawDetections: rawDets,
-		}
-		_ = w.eventRepo.CreateFrame(ctx, &dbFrame)
 	}
 	return nil
 }

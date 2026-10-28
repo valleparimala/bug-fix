@@ -252,13 +252,8 @@ func (h *CameraHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.HasPrefix(cam.RTSPURL, "/videos/") {
-		if err := os.Remove(cam.RTSPURL); err != nil {
-			slog.Warn("failed to delete video file from shared disk", "path", cam.RTSPURL, "err", err)
-		} else {
-			slog.Info("successfully deleted video file from shared disk", "path", cam.RTSPURL)
-		}
-	}
+	// The source file under /videos is never removed: it may be the only copy.
+	_ = cam
 
 	// if err := h.repo.Delete(r.Context(), id); err != nil {
 	// 	http.Error(w, "internal error", http.StatusInternalServerError)

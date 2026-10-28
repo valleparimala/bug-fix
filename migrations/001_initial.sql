@@ -53,23 +53,6 @@ CREATE TABLE IF NOT EXISTS event_sessions (
 --     track_id    INT
 -- );
 
--- ── Detection Frames (Child Hypertable) ───────────────────────────────────────
--- Composite primary key is required by TimescaleDB to enforce uniqueness on the partition key
-CREATE TABLE IF NOT EXISTS detection_frames (
-    frame_id          UUID DEFAULT gen_random_uuid(),
-    session_id        UUID NOT NULL REFERENCES event_sessions(session_id) ON DELETE CASCADE,
-    camera_id         UUID NOT NULL REFERENCES cameras(id) ON DELETE CASCADE,
-    captured_at       TIMESTAMPTZ NOT NULL,           -- original frame timestamp
-    sequence_num      INTEGER NOT NULL,               -- Ordering within this specific session
-    bbox_x            NUMERIC(6, 3) NOT NULL,
-    bbox_y            NUMERIC(6, 3) NOT NULL,
-    bbox_w            NUMERIC(6, 3) NOT NULL,
-    bbox_h            NUMERIC(6, 3) NOT NULL,
-    confidence        NUMERIC(5, 4) NOT NULL,
-    raw_detections    JSONB,                          -- Full detections JSON payload for this frame
-    PRIMARY KEY (frame_id, captured_at)
-);
-
 -- Table for Enterprise Gate Access & ALPR Logging
 CREATE TABLE IF NOT EXISTS vehicle_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

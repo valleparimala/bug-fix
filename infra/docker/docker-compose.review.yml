@@ -1,20 +1,5 @@
 services:
 
-  rabbitmq:
-    ports: !reset []
-
-    networks:
-      - default
-
-    labels:
-      - traefik.enable=true
-
-      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-rabbitmq-ui.rule=Host(`${COMPOSE_PROJECT_NAME}-rabbitmq-ui.review.hanyaatech.com`)
-      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-rabbitmq-ui.entrypoints=web
-      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-rabbitmq-ui.service=${COMPOSE_PROJECT_NAME}-rabbitmq-ui
-      - traefik.http.services.${COMPOSE_PROJECT_NAME}-rabbitmq-ui.loadbalancer.server.port=15672
-
-
   postgres:
     ports: !reset []
 

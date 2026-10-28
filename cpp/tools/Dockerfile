@@ -1,7 +1,7 @@
 # Offline tooling image (NOT a runtime image): PaddlePaddle + PaddleOCR + supervision, used only to
 #   - export the Paddle weights to ONNX            (scripts/dev.ps1 export)
 #   - record the golden test vectors from the reference Python worker   (golden, golden-infer, golden-e2e)
-# Nothing here ships: the production images are docker/Dockerfile.edge and docker/Dockerfile.worker.
+# Nothing here ships: the production images are docker/Dockerfile.edge.
 #   docker build -f cpp/tools/Dockerfile -t sentinel-cpp-tools cpp/tools        (or: dev.ps1 tools-image)
 FROM python:3.12-slim
 
