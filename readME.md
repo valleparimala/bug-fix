@@ -113,6 +113,11 @@ In the edge log:
 
 Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 
+To take the logs off a machine, `tools/logs/collect_logs.sh` (Windows: `collect_logs.ps1`) zips every
+service's log as `.txt` files. `tools/logs/parse_logs.sh <zip>` (Windows: `parse_logs.ps1`) extracts
+the zip and writes a report: errors, plates, throughput, and the log split by class. See
+[tools/logs/README.md](tools/logs/README.md).
+
 ---
 
 ## Key Edge-Service Settings (`.env`)
