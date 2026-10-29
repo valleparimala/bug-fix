@@ -25,6 +25,7 @@ void require(bool ok, const std::string& message) {
 void validate(const AppConfig& c) {
   const auto unit = [](double v) { return v >= 0.0 && v <= 1.0; };
   require(unit(c.conf_vehicle), "CONF_VEHICLE must be within [0, 1]");
+  require(unit(c.conf_vehicle_track), "CONF_VEHICLE_TRACK must be within [0, 1]");
   require(unit(c.conf_plate), "CONF_PLATE must be within [0, 1]");
   require(unit(c.ocr_min_conf), "OCR_MIN_CONF must be within [0, 1]");
   require(unit(c.nms_threshold), "NMS_THRESHOLD must be within [0, 1]");
@@ -74,6 +75,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("rabbitmq_frames_queue", c.rabbitmq_frames_queue);
   r.read("use_gpu", c.use_gpu);
   r.read("conf_vehicle", c.conf_vehicle);
+  r.read("conf_vehicle_track", c.conf_vehicle_track);
   r.read("conf_plate", c.conf_plate);
   r.read("ocr_min_conf", c.ocr_min_conf);
   r.read("min_ocr_text_len", c.min_ocr_text_len);
@@ -105,6 +107,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("bytetrack_min_matching_threshold", c.bytetrack_min_matching_threshold);
   r.read("bytetrack_frame_rate", c.bytetrack_frame_rate);
   r.read("new_track_maturity_sec", c.new_track_maturity_sec);
+  r.read("publish_mature_only", c.publish_mature_only);
   r.read("event_heartbeat_seconds", c.event_heartbeat_seconds);
   r.read("stage1_target_size", c.stage1_target_size);
   r.read("stage2_target_size", c.stage2_target_size);
@@ -156,11 +159,13 @@ std::string AppConfig::describe() const {
     << "INFERENCE_BACKEND=" << inference_backend << "\n"
     << "USE_GPU=" << (use_gpu ? "true" : "false") << "\n"
     << "CONF_VEHICLE=" << conf_vehicle << "\n"
+    << "CONF_VEHICLE_TRACK=" << conf_vehicle_track << "\n"
     << "CONF_PLATE=" << conf_plate << "\n"
     << "OCR_MIN_CONF=" << ocr_min_conf << "\n"
     << "PLATE_LOCK_SCORE=" << plate_lock_score << "\n"
     << "TRACK_GRACE_SEC=" << track_grace_sec << "\n"
     << "NEW_TRACK_MATURITY_SEC=" << new_track_maturity_sec << "\n"
+    << "PUBLISH_MATURE_ONLY=" << (publish_mature_only ? "true" : "false") << "\n"
     << "EVENT_HEARTBEAT_SECONDS=" << event_heartbeat_seconds << "\n";
   return o.str();
 }

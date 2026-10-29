@@ -123,6 +123,8 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `FRAME_WIDTH` / `FRAME_HEIGHT` | `1280` / `720` | Size of the frames the AI analyses |
 | `SENTINEL_CAMERAS` | empty | Fixed camera list (JSON) instead of the API |
 | `CONF_VEHICLE`, `CONF_PLATE`, `OCR_MIN_CONF`, `PLATE_LOCK_SCORE` | see `.env.example` | Detection and plate thresholds |
+| `CONF_VEHICLE_TRACK` | `0.10` | Weaker vehicle boxes that only keep an existing track alive (a car behind a barrier) |
+| `PUBLISH_MATURE_ONLY` | `true` | Events carry only vehicles older than 1.5 s or with a locked plate (no ghost sessions) |
 
 All settings are listed in `.env.example` and `cpp/src/edge/include/EdgeConfig.h`.
 

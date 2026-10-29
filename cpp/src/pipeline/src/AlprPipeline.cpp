@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "EventGate.h"
 #include "Geometry.h"
@@ -93,7 +95,10 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
   std::vector<infer::RawBox> raw;
   {
     const auto timer = stats_->timer("det");
-    raw = vehicle_detector_->predict(frame, config_.conf_vehicle);
+    // Down to conf_vehicle_track: ByteTrack uses the weaker boxes only to keep existing tracks
+    // alive (a car half hidden by a barrier); a new track still needs conf_vehicle.
+    raw = vehicle_detector_->predict(frame,
+                                     std::min(config_.conf_vehicle, config_.conf_vehicle_track));
   }
   const double now = clock_();
 
@@ -175,18 +180,42 @@ alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const std
   return *state;
 }
 
-// Debounced publish decision (updates each vehicle's publish state).
+// Debounced publish decision (updates each vehicle's publish state). With publish_mature_only, a
+// published event carries only vehicles that have matured or have a locked plate, so a one-frame
+// noise track in the same frame is not sent along with the vehicle that triggered the event.
 void AlprPipeline::decide_publish(FrameResult& result, double now) {
-  for (events::VehicleDetection& d : result.detections) {
+  std::vector<bool> eligible(result.detections.size(), true);
+  for (std::size_t i = 0; i < result.detections.size(); ++i) {
+    events::VehicleDetection& d = result.detections[i];
     alpr::VehicleState* state = registry_.find(d.stable_vehicle_id);
     if (state == nullptr) {
+      eligible[i] = false;
       continue;
     }
     d.first_seen = state->first_seen;
     if (events::should_publish(*state, d.license_plate.has_value(), now, config_)) {
       result.publish = true;
     }
+    eligible[i] =
+        (now - state->first_seen) >= config_.new_track_maturity_sec || d.license_plate.has_value();
   }
+  if (!result.publish || !config_.publish_mature_only) {
+    return;
+  }
+  std::vector<events::VehicleDetection> kept;
+  std::vector<std::string> situations;
+  for (std::size_t i = 0; i < result.detections.size(); ++i) {
+    if (!eligible[i]) {
+      continue;
+    }
+    const std::string& category = result.detections[i].class_name;
+    if (std::find(situations.begin(), situations.end(), category) == situations.end()) {
+      situations.push_back(category);
+    }
+    kept.push_back(std::move(result.detections[i]));
+  }
+  result.detections = std::move(kept);
+  result.situations = std::move(situations);
 }
 
 }  // namespace sentinel::pipeline

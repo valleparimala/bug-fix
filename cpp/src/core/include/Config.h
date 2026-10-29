@@ -26,7 +26,11 @@ struct AppConfig {
 
   // Model confidence thresholds
   bool use_gpu{false};
-  double conf_vehicle{0.50};
+  double conf_vehicle{0.50};  // a NEW track needs at least this confidence
+  // Boxes between this and conf_vehicle may only keep an EXISTING track alive (ByteTrack second
+  // association), e.g. a car half hidden by a barrier. Equal to conf_vehicle = the original
+  // behaviour.
+  double conf_vehicle_track{0.10};
   double conf_plate{0.20};
   double ocr_min_conf{0.30};
   int min_ocr_text_len{3};
@@ -76,6 +80,9 @@ struct AppConfig {
 
   // Event publishing
   double new_track_maturity_sec{1.5};
+  // Events carry only vehicles that have matured (or have a locked plate); one-frame noise tracks
+  // are never published. false = the original behaviour (every box in the frame is sent).
+  bool publish_mature_only{true};
   double event_heartbeat_seconds{0.0};  // 0 = disabled
 
   // OCR budget (defaults = OCR on every frame, no crop gates)
