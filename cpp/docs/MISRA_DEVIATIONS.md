@@ -51,12 +51,12 @@ Each site carries a `// NOLINT...` comment naming the check and the reason.
 
 | ID | Where | Rule topic | Why it is needed | Mitigation |
 |---|---|---|---|---|
-| D1 | `vision/KalmanFilter.cpp` (whole file) | `std::array` subscript with a non-constant index | 8x8 and 4x4 filter matrices indexed by loop counters, a line-for-line port of the verified reference algorithm | every loop is bounded by the array extent; results pinned by the ByteTrack parity tests (identical track IDs on 4,004 frames) and clean ASan/UBSan |
-| D2 | `ingest/FrameSource.cpp` (2 lines), `core/EnvReader.hpp` (1 line) | pointer arithmetic | libav hands over C arrays (`streams[i]`, a NONE-terminated format list) and `std::from_chars` takes a `[first, last)` pointer range | index from `av_find_best_stream`; range from `std::string::size()` |
-| D3 | `worker/AmqpTransport.cpp` | union member access, variadic call | `amqp_frame_t` is a C tagged union (the frame type is checked first) and `amqp_login` is a variadic C function | confined to this one adapter; the rest of the code sees `ITransport` |
-| D4 | `core/Config.cpp` | `getenv` | configuration by environment variable is a requirement (same names as the Python worker, Docker) | the only call; everything else reads through the injectable `EnvLookup` |
-| D5 | `core/Shutdown.cpp` | `<csignal>` | `docker stop` delivers SIGTERM; there is no other way to shut down gracefully | the only module that uses signals; handler only stores into a lock-free `std::atomic<bool>` |
-| D6 | `infer/RknnModel.cpp`, `worker/AmqpTransport.cpp` | catch-all handler | two constructors release a C handle and rethrow | every use is `catch (...) { clean up; throw; }` |
+| D1 | `vision/src/KalmanFilter.cpp` (whole file) | `std::array` subscript with a non-constant index | 8x8 and 4x4 filter matrices indexed by loop counters, a line-for-line port of the verified reference algorithm | every loop is bounded by the array extent; results pinned by the ByteTrack parity tests (identical track IDs on 4,004 frames) and clean ASan/UBSan |
+| D2 | `ingest/src/FfmpegSource.cpp` (2 lines), `core/include/EnvReader.h` (1 line) | pointer arithmetic | libav hands over C arrays (`streams[i]`, a NONE-terminated format list) and `std::from_chars` takes a `[first, last)` pointer range | index from `av_find_best_stream`; range from `std::string::size()` |
+| D3 | `worker/src/AmqpTransport.cpp` | union member access, variadic call | `amqp_frame_t` is a C tagged union (the frame type is checked first) and `amqp_login` is a variadic C function | confined to this one adapter; the rest of the code sees `ITransport` |
+| D4 | `core/src/Config.cpp` | `getenv` | configuration by environment variable is a requirement (same names as the Python worker, Docker) | the only call; everything else reads through the injectable `EnvLookup` |
+| D5 | `core/src/Shutdown.cpp` | `<csignal>` | `docker stop` delivers SIGTERM; there is no other way to shut down gracefully | the only module that uses signals; handler only stores into a lock-free `std::atomic<bool>` |
+| D6 | `infer/src/backends/RknnModel.cpp`, `worker/src/AmqpTransport.cpp` | catch-all handler | two constructors release a C handle and rethrow | every use is `catch (...) { clean up; throw; }` |
 
 Language and library features used on purpose, which stricter older rule sets (MISRA C++:2008 18-4-1,
 15-x) restrict and the C++17 era standards permit with discipline: **exceptions** (errors cross module

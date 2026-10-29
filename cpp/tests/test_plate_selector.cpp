@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "GoldenData.hpp"
-#include "alpr/PlateSelector.hpp"
-#include "core/Config.hpp"
+#include "Config.h"
+#include "GoldenData.h"
+#include "PlateSelector.h"
 
 using namespace sentinel::alpr;
 

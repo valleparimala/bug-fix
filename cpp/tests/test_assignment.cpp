@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <numeric>
 
-#include "GoldenData.hpp"
-#include "vision/Assignment.hpp"
+#include "Assignment.h"
+#include "GoldenData.h"
 
 using sentinel::vision::Matrix;
 

@@ -12,7 +12,7 @@
 #include <opencv2/videoio.hpp>
 #include <thread>
 
-#include "ingest/FrameSource.hpp"
+#include "FfmpegSource.h"
 
 using namespace sentinel::ingest;
 using namespace std::chrono_literals;
@@ -56,53 +56,6 @@ TEST(FrameSource, DeliversFramesAtTheTargetRateScaledToTheRequestedSize) {
   ASSERT_LE(pts.size(), 11U) << "50 frames at 25 fps thinned to 5 fps = about 10 frames";
   for (std::size_t i = 1; i < pts.size(); ++i) {
     EXPECT_NEAR(pts[i] - pts[i - 1], 0.2, 0.05) << "frame " << i;
-  }
-}
-
-TEST(FrameSource, PreviewPicturesFollowTheirOwnRateAndSize) {
-  const std::string path = make_video("sentinel_src_prev.avi");
-  SourceOptions o = base_options();  // AI: 640x360 at 5 fps
-  o.preview_fps = 10.0;
-  o.preview_width = 160;  // aspect-correct height: 90
-  auto source = open_ffmpeg_source(path, o);
-  int ai = 0;
-  int previews = 0;
-  int preview_only = 0;
-  while (auto f = source->next()) {
-    if (!f->bgr.empty()) {
-      ++ai;
-      EXPECT_EQ(f->bgr.size(), cv::Size(640, 360));
-    } else {
-      ++preview_only;
-    }
-    if (!f->preview.empty()) {
-      ++previews;
-      EXPECT_EQ(f->preview.size(), cv::Size(160, 90));
-      EXPECT_EQ(f->preview.type(), CV_8UC3);
-    }
-  }
-  EXPECT_GE(ai, 9);
-  EXPECT_LE(ai, 11) << "the AI rate is not changed by the preview";
-  EXPECT_GE(previews, 18);
-  EXPECT_LE(previews, 22) << "50 frames at 25 fps thinned to 10 fps = about 20 pictures";
-  EXPECT_GT(preview_only, 0) << "pictures between two AI frames carry no AI image";
-}
-
-TEST(FrameSource, PreviewWithoutAWidthSharesTheAiFrameAndIsOffByDefault) {
-  const std::string path = make_video("sentinel_src_prev2.avi");
-  {
-    SourceOptions o = base_options();
-    o.preview_fps = 5.0;  // same rate as the AI frames: each carries both
-    auto source = open_ffmpeg_source(path, o);
-    const auto f = source->next();
-    ASSERT_TRUE(f.has_value());
-    EXPECT_EQ(f->preview.size(), cv::Size(640, 360));
-    EXPECT_EQ(f->preview.data, f->bgr.data) << "same size: shared, not converted twice";
-  }
-  auto source = open_ffmpeg_source(path, base_options());  // preview_fps = 0
-  while (auto f = source->next()) {
-    EXPECT_TRUE(f->preview.empty());
-    EXPECT_FALSE(f->bgr.empty());
   }
 }
 
@@ -247,5 +200,29 @@ TEST(FrameSource, OffFalseAndNoneMeanSoftwareDecoding) {
     auto source = open_ffmpeg_source(path, o);
     EXPECT_FALSE(source->hardware_decoding()) << value;
     EXPECT_TRUE(source->next().has_value()) << value;
+  }
+}
+
+TEST(FrameSource, PreviewFramesAreDeliveredAtTheirOwnRateAndFlaggedForTheAi) {
+  const std::string path = make_video("sentinel_src_prev.avi");
+  SourceOptions o = base_options();  // the AI gets 5 fps
+  o.preview_fps = 25.0;              // the live view gets every frame of this 25 fps video
+  auto source = open_ffmpeg_source(path, o);
+  int total = 0;
+  int analysis = 0;
+  while (auto f = source->next()) {
+    ++total;
+    analysis += f->analyze ? 1 : 0;
+  }
+  EXPECT_GE(total, 48) << "a preview frame for (almost) every decoded frame";
+  EXPECT_GE(analysis, 9);
+  EXPECT_LE(analysis, 11) << "the AI still gets about 5 fps";
+}
+
+TEST(FrameSource, WithoutPreviewEveryDeliveredFrameIsForTheAi) {
+  const std::string path = make_video("sentinel_src_noprev.avi");
+  auto source = open_ffmpeg_source(path, base_options());
+  while (auto f = source->next()) {
+    EXPECT_TRUE(f->analyze);
   }
 }

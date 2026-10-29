@@ -234,3 +234,15 @@ The Go ingestion next to each used ~365 MiB and 60-70% CPU in every setup (it is
 * Caveats: laptop CPU, single run each, sampled with `docker stats`; the sample count of the queue-worker run is
   low (20). Re-measure on the target board. `OCR_EVERY_N_FRAMES`, `OCR_AFTER_LOCK_EVERY_N`, `TARGET_FPS` and
   the other budget settings (all off in `.env.example`) are the knobs to bring CPU down further.
+
+## Live view rate (28 Oct 2026): tried and rolled back
+The live view sits behind the AI throttle, so it delivers at most `EDGE_TARGET_FPS` (5) and by default 1.7 fps (a picture
+every ~600 ms, measured on a screen recording), where the Go ingestion sent every frame. A change that delivered
+preview frames at their own rate (default 10 fps, 640 px wide, `f5e778c`) was rolled back (`abdc453`) after the dashboard
+lagged on the test machine; the cause has not been identified. The measurements from before the rollback: on the sample
+video a setting of 10 delivered 10.0 fps with 100 ms gaps and 3 ms from capture to the broker.
+
+Re-applied (28 Oct 2026) at 720p: `EDGE_PREVIEW_FPS=10`, `EDGE_PREVIEW_WIDTH=1280`. On `videos/car2.mp4` it delivered
+10.0 fps with 100 ms gaps, 1280x720 pictures of about 184 KB, 6 ms from capture to the broker, `stream_lag_ms=0`.
+Under the same CPU load the AI dropped 54 of 222 frames with the preview off and 50 with it on, so the preview is not
+what costs AI frames; the drops came from two edge services sharing the laptop. Watch `dropped=` in the `stats:` line.

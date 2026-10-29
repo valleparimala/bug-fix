@@ -2,7 +2,7 @@
 // Python worker). Reads camera streams itself (libav), gates static frames, runs the ALPR pipeline
 // and publishes events to RabbitMQ (existing archiver / API / dashboard) and optionally MQTT.
 //
-// Configuration: see src/edge/EdgeConfig.hpp, plus the worker variables (RABBITMQ_URL, CONF_*, ...)
+// Configuration: see src/edge/EdgeConfig.h, plus the worker variables (RABBITMQ_URL, CONF_*, ...)
 // and SENTINEL_MODELS_DIR (default /app/models).
 
 #include <atomic>
@@ -13,18 +13,20 @@
 #include <string>
 #include <utility>
 
-#include "core/Config.hpp"
-#include "core/Log.hpp"
-#include "core/Shutdown.hpp"
-#include "core/Uuid.hpp"
-#include "edge/CameraDirectory.hpp"
-#include "edge/EdgeConfig.hpp"
-#include "edge/EdgeService.hpp"
-#include "edge/FramePreview.hpp"
-#include "edge/EventSink.hpp"
-#include "infer/InferenceModel.hpp"
-#include "infer/ModelSet.hpp"
-#include "pipeline/AlprPipeline.hpp"
+#include "Config.h"
+#include "Log.h"
+#include "Shutdown.h"
+#include "Uuid.h"
+#include "CameraDirectory.h"
+#include "EdgeConfig.h"
+#include "EdgeService.h"
+#include "FramePreview.h"
+#include "sinks/CompositeSink.h"
+#include "sinks/EventSinks.h"
+#include "FfmpegSource.h"
+#include "BackendRegistry.h"
+#include "ModelSet.h"
+#include "AlprPipeline.h"
 
 namespace {
 
@@ -89,8 +91,8 @@ int main() {
     // Dashboard live view (replaces the Go ingestion service): off when EDGE_PREVIEW_FPS=0.
     edge::PreviewOptions preview_options;
     preview_options.fps = edge_config.options.preview_fps;
-    preview_options.throttle = false;  // the frame source already cuts the pictures at that rate
     preview_options.jpeg_quality = edge_config.options.preview_quality;
+    preview_options.width = edge_config.options.preview_width;
     const std::unique_ptr<edge::IFramePreview> preview =
         edge::make_amqp_preview(config.rabbitmq_url, config.rabbitmq_exchange, preview_options);
 

@@ -1,7 +1,13 @@
 # Sentinel AI
 
 ## About the Project
-Sentinel-AI is a real-time smart CCTV analytics and monitoring platform designed for security operations. The system ingests live RTSP camera feeds (or simulated streams), samples frames, applies deep-learning inference models (YOLO), aggregates and analyzes detections into temporal events, and broadcasts these events to an interactive control room dashboard.
+Sentinel-AI is a real-time CCTV analytics platform for vehicle and number-plate monitoring (ALPR). It reads
+live RTSP camera feeds (or video files that stand in for cameras), detects and tracks vehicles, reads their
+licence plates, turns the results into events and shows them, with a live camera view, on a control-room
+dashboard.
+
+The AI and video path is written in **C++** (branch `cpp-on-pi-optimization`). It replaced the earlier Python
+inference worker and the Go ingestion service: each camera is now pulled and decoded **once**, in one process.
 
 ### High-Level Data Flow
 1. **Edge (C++):** `sentinel_edge` pulls every camera stream itself (libav), skips static frames, runs detection / plate / OCR models and publishes events to RabbitMQ (`events.detection`). It also publishes a downscaled live view (`frames.full.<camera_id>`). If a camera has an `ai_rtsp_url`, the AI reads that low-resolution sub-stream while the dashboard keeps the main stream.
@@ -43,6 +49,8 @@ The system was developed and benchmarked on a high-throughput, GPU-accelerated w
 - **Docker Daemon**: 29.6.1
 - **Docker Compose**: v5.1.3
 
+An architecture diagram is in `docs_cpp_migration/architecture.png`; the detailed design is in `cpp/docs/DESIGN.md`.
+
 ---
 
 ## Technical Stack & Version Matrix
@@ -62,66 +70,82 @@ The system was developed and benchmarked on a high-throughput, GPU-accelerated w
 
 ## Setup & Execution Guide
 
-Everything runs in Docker Compose: the Go services, the C++ edge service, PostgreSQL, RabbitMQ, Redis and the dashboard. The target deployment is a Raspberry Pi; snapshots live in `/media/snapshots` (use a USB/SSD drive for client deployments, not the SD card).
+Everything runs in **Docker**: the Go services, the C++ edge service, PostgreSQL, RabbitMQ, Redis and the dashboard. The only things to install are Git and Docker (Docker Desktop on Windows and macOS, Docker Engine on Linux). No Python or C++ compiler is needed on the host. The target deployment is a Raspberry Pi; snapshots live in `/media/snapshots` (use a USB/SSD drive for client deployments, not the SD card).
 
-### Prerequisites
-* Docker and Docker Compose
-* Python 3.10+ only for the offline model export
-
----
-
-### Step 1: Clone and Configure Environment Variables
+### Step 1: Clone and configure
 ```bash
-git clone -b demo https://github.com/Hanyaa-Technologies/SENTINEL-AI---CCTV-INTELLIGENCE.git
+git clone -b cpp-on-pi-optimization https://github.com/Hanyaa-Technologies/SENTINEL-AI---CCTV-INTELLIGENCE.git
 cd SENTINEL-AI---CCTV-INTELLIGENCE
-```
-
-
-Copy the example environment configuration to establish fallback credentials across the Go, C++ and SQL services.
-
-```bash
 cp .env.example .env
 ```
 
----
-
-### Step 2: Build and Run the C++ Inference (Edge) Service
-
-Inference runs as a single C++ service (`cpp/`): it reads the camera streams itself (libav, optional hardware decode), skips static frames, runs the detection / plate / OCR models and publishes events to RabbitMQ (and optionally MQTT). There is no Python in the runtime.
-
-1. Download the model weights from **GitHub Releases** into `cpp/weights/` (see `cpp/docs/MIGRATION_PHASES.md`).
-2. Build the toolchain image and convert the weights to ONNX (once). Everything runs in Docker; the helper has a bash entry point for Linux and macOS and a PowerShell one for Windows:
+### Step 2: Build the C++ toolchain and the models (once)
+1. Download the model weights from **GitHub Releases** into `cpp/weights/stage1_vehicle` and
+   `cpp/weights/stage2_plate` (see `cpp/docs/BUILDING.md`).
+2. Build the toolchain images and convert the weights to ONNX:
 
 ```bash
 # Linux and macOS (Intel or Apple Silicon)
 cpp/scripts/dev.sh image         # C++ toolchain image
 cpp/scripts/dev.sh tools-image   # offline Python/Paddle converter image
 cpp/scripts/dev.sh export        # writes cpp/models/*.onnx
+cpp/scripts/dev.sh test          # optional: build and run all tests
 ```
 ```powershell
 # Windows (PowerShell)
 cpp\scripts\dev.ps1 image; cpp\scripts\dev.ps1 tools-image; cpp\scripts\dev.ps1 export
+cpp\scripts\dev.ps1 test         # optional
 ```
-Prerequisites, Apple Silicon notes and troubleshooting (for example `Permission denied` when a `.ps1` is run from bash): `cpp/docs/BUILDING.md`.
+Prerequisites, Apple Silicon notes and troubleshooting (for example `Permission denied` when a `.ps1` is run
+from bash): `cpp/docs/BUILDING.md`. Run `dev.ps1` only from PowerShell and `dev.sh` only from bash.
 
-3. Add your cameras in the dashboard (RTSP or ONVIF), or set `SENTINEL_CAMERAS` on the `edge` service in `infra/docker/docker-compose.yml`.
-4. Start the stack (Step 3). Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail when debugging.
+### Step 3: Start the stack
+```bash
+docker compose -f infra/docker/docker-compose.yml up -d --build --remove-orphans
+```
+Open `http://localhost:5173` and add cameras (RTSP or ONVIF), or upload a video file. `--remove-orphans` removes
+containers left over from older versions (such as the removed Go ingestion service).
 
-*Rockchip NPU (RK3588) and ARM64 images: see `cpp/docs/CUTOVER.md`.*
+Optional:
+* NVIDIA GPU video decoding: add `-f infra/docker/docker-compose.gpu.yml` and set `EDGE_HWACCEL=auto`.
+* MQTT output: `-f infra/docker/docker-compose.mqtt.yml`.
+* Rockchip RK3588 (NPU) and ARM64 images: `cpp/docs/CUTOVER.md`.
+
+Stop with `docker compose -f infra/docker/docker-compose.yml stop` (keeps all data) or `down`.
+
+### Step 4: Check that it works
+```bash
+docker ps                                   # edge, api, archiver, dashboard, rabbitmq, postgres, redis
+docker logs -f sentinel-ai-edge             # Ctrl+C to leave
+docker stats sentinel-ai-edge --no-stream   # CPU and memory
+```
+In the edge log:
+* `camera connected` for each camera;
+* `[STATS] in=… proc=…` every second: `proc` close to `in` means the AI keeps up;
+* `stats: … dropped=… stream_lag_ms=…` every 30 s: `dropped` near 0 and `stream_lag_ms` near 0 are healthy;
+* `preview: fps=…` every 30 s: the live view rate (10 by default).
+
+Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 
 ---
 
-### Step 3: Spin Up Infrastructure Containers
-Start the central services and dashboard:
+## Key Edge-Service Settings (`.env`)
 
-```bash
-cd infra/docker
-docker compose build # For first time or to apply development changes
-docker compose up
-```
-Access the system by loading `http://localhost:5173` in a web browser.
+| Variable | Default | Meaning |
+| :--- | :--- | :--- |
+| `EDGE_TARGET_FPS` | `5` | Frames per second per camera sent to the AI |
+| `EDGE_PREVIEW_FPS` | `10` | Live-view pictures per second per camera (0 = off) |
+| `EDGE_PREVIEW_WIDTH` | `1280` | Live-view picture width (1280 = 720p) |
+| `EDGE_PREVIEW_JPEG_QUALITY` | `80` | Live-view JPEG quality |
+| `EDGE_AI_SUBSTREAM` | on | Read the camera's low-resolution sub-stream for the AI |
+| `EDGE_MOTION_GATE` | on | Skip frames where nothing moves |
+| `EDGE_HWACCEL` | empty (software) | `auto`, `cuda`, `vaapi`, `qsv` for GPU decoding. Do not write `false` |
+| `CPU_THREADS` | `4` | CPU threads used by the models |
+| `FRAME_WIDTH` / `FRAME_HEIGHT` | `1280` / `720` | Size of the frames the AI analyses |
+| `SENTINEL_CAMERAS` | empty | Fixed camera list (JSON) instead of the API |
+| `CONF_VEHICLE`, `CONF_PLATE`, `OCR_MIN_CONF`, `PLATE_LOCK_SCORE` | see `.env.example` | Detection and plate thresholds |
 
-*Note: Use `docker compose down` to shut down docker services*
+All settings are listed in `.env.example` and `cpp/src/edge/include/EdgeConfig.h`.
 
 ---
 
@@ -134,6 +158,8 @@ Access the system by loading `http://localhost:5173` in a web browser.
 | **5432** | PostgreSQL | `localhost:5432` | `sentinel` / `sentinel_dev_password` |
 | **6379** | Redis Server | `localhost:6379` | Session state and expiry timers |
 | **5672** | RabbitMQ (AMQP) | `localhost:5672` | `sentinel` / `sentinel_dev_password` |
+
+The edge service has no port: it only connects out (cameras, RabbitMQ, the API).
 
 ---
 
@@ -151,115 +177,104 @@ Fresh installs create four tables: `cameras`, `event_sessions`, `vehicle_session
 
 ---
 
-## AI Detection Classes & System Taxonomy
+## Detection Classes
 
-The system leverages multiple specialized models to classify incoming bounding boxes. Detection categories are produced by the C++ edge service and normalized inside `data.jsx` to be translated for UI:
+The vehicle detector outputs 15 vehicle categories (`cpp/src/pipeline/include/VehicleClasses.h`):
+`car`, `suv`, `van`, `bus`, `motorcycle`, `truck`, `pickup_truck`, `machinery_vehicle`, `sports_car`,
+`scooter`, `tricycle`, `fire_truck`, `heavy_truck`, `ambulance`, `rickshaw`.
 
-*   **Person (`person`):** Standard telemetry detection (YOLO class `person`).
-*   **Vehicle (`vehicle`):** Grouped vehicle classes (`car`, `truck`, `bus`, `motorcycle`, `bicycle`).
-*   **Animal (`animal`):** Grouped wildlife classes (`bird`, `cat`, `dog`, `horse`, `sheep`, `cow`, `elephant`, `bear`, `zebra`, `giraffe`).
-*   **Crowd Detected (`crowd`):** Automated spatial grouping triggered when the headcount in a specific camera zone exceeds `NUM_PEOPLE_CROWD`.
-*   **Fire / Smoke (`fire` / `smoke`):** Specialized fire and smoke safety classifications.
-*   **Violence Detected (`fight`):** Anomaly alerts mapped directly from physical violence detection models.
-*   **PPE Violation (`ppe-violation`):** Safety gear violations (`NO-Safety Vest`, `NO-Mask`, `NO-Hardhat`).
+For each tracked vehicle the edge service reads the plate, corrects it with Indian plate rules
+(`cpp/src/alpr/`) and locks it once enough reads agree. Events carry the vehicle category as the situation,
+a stable vehicle id, the bounding box and, once locked, the licence plate.
 
----
-
-## Adding a New Detection Category (Developer Guide)
-
-To introduce a new object or incident category (e.g., `intrusion`) into the Sentinel-AI pipeline, you must update the configuration mapping in three core areas: the C++ edge service, the Go Archiver Service, and the React Dashboard Taxonomy.
-
-Follow this step-by-step checklist to ensure correct integration:
-
-#### Step 1: Update the C++ Inference Service (`cpp/`)
-
-The vehicle class names the detector can output are mapped in `cpp/src/pipeline/AlprPipeline.cpp` (`kVehicleClassNames`) and grouped by size in `cpp/src/alpr/VehicleRegistry.cpp`. Add the new category there (and to the model labels), then rebuild with `cpp/scripts/dev.ps1 test`.
-
-#### Step 2: Configure Severity in the Go Archiver (`internal/archiver/helpers.go`)
-
-The Archiver service must know how to prioritize the incoming category when evaluating database sessions.
-
-1. **Set Severity Mapping:**
-   Locate the `classifySeverity` function. Add your normalized category key to the corresponding case statement to determine its severity tier (`SeverityCritical`, `SeverityWarning`, or `SeverityLow`):
-   ```go
-   func classifySeverity(situations []models.SituationLabel) models.Severity {
-       for _, s := range situations {
-           switch s {
-           case "fire", "fight", "intrusion": // Added 'intrusion' to Critical alerts
-               return models.SeverityCritical
-           case "smoke", "ppe-violation", "crowd":
-               return models.SeverityWarning
-           case "animal", "person", "vehicle":
-               return models.SeverityLow
-           }
-       }
-       return models.SeverityWarning
-   }
-   ```
-   *Note: Ensure your category does not violate database constraints. Standard database constraints allow only `low`, `warning`, and `critical` severity tags inside the `event_sessions` table.*
-
-#### Step 3: Define Visual Taxonomy in the Frontend (`frontend/dashboard/data.jsx`)
-
-The dashboard must know how to render the new category visually (hex colors, emojis, names, and filters).
-
-1. **Extend the Master Taxonomy Registry:**
-   Locate the `window.INCIDENT_TAXONOMY` dictionary. Add a configuration entry for your new normalized key:
-   ```javascript
-   window.INCIDENT_TAXONOMY = {
-     // Existing taxonomies...
-     intrusion: {
-       label: 'Intrusion Detected',    // Display name on UI widgets
-       short: 'INT',                   // 3-letter shorthand for legends/charts
-       emoji: '🚨',                    // Emoji displayed on bounding box canvas overlays
-       hex: '#f43f5e',                 // Color used for bounding borders and glows (rose-500)
-       icon: 'shield',                 // Icon associated with UI lists
-       severity: 'critical',           // Severity priority tier
-       yolo_classes: ['intrusion-zone', 'unauthorized-area'] // Mapped YOLO class strings
-     }
-   };
-   ```
-
-#### Step 4: Verify Database Constraints
-
-   *(If you use standard severities, this step can be skipped entirely.)*
-
-If you introduce a brand-new severity level (other than `low`, `warning`, or `critical`) or status tag (other than `active`, `cooling_down`, or `closed`), you must update the **database** check constraints.
-
-1. **Modify database constraints inside PostgreSQL (`migrations/001_initial.sql`):**
-   ```sql
-   ALTER TABLE event_sessions 
-   DROP CONSTRAINT event_sessions_severity_check,
-   ADD CONSTRAINT event_sessions_severity_check 
-   CHECK (severity IN ('low', 'warning', 'critical', 'your_new_severity'));
-   ```
+The earlier Python version also detected people, fire, smoke, fights, crowds and PPE; those models are not
+part of the C++ service. The dashboard and archiver still contain their taxonomy entries.
 
 ---
 
-## Project Structure Diagram
+## Adding a New Vehicle Category (Developer Guide)
+
+#### Step 1: C++ edge service
+Add the class name to `kVehicleClassNames` in `cpp/src/pipeline/include/VehicleClasses.h` in the model's
+class order (and to `is_tall_vehicle` if it is a large vehicle). The model must be trained to output it.
+Rebuild and test with `cpp/scripts/dev.sh test` (Windows: `cpp\scripts\dev.ps1 test`).
+
+#### Step 2: Severity in the Go archiver (`internal/archiver/helpers.go`)
+`classifySeverity` maps situation names to `SeverityCritical`, `SeverityWarning` or `SeverityLow`. The vehicle
+category names are not listed there today, so vehicle events get the default (`warning`). Add a case if a
+category needs a different severity:
+```go
+case "fire_truck", "ambulance":
+    return models.SeverityCritical
+```
+Only `low`, `warning` and `critical` are allowed by the `event_sessions` table.
+
+#### Step 3: Dashboard taxonomy (`frontend/dashboard/data.jsx`)
+Add or extend the entry in `window.INCIDENT_TAXONOMY` (label, short code, emoji, colour, icon, severity, and the
+class names it covers in `yolo_classes`) so the dashboard can label and colour it.
+
+#### Step 4: Database constraints
+Only needed for a new severity or status value: update the check constraints in `migrations/001_initial.sql`.
+
+---
+
+## Project Structure
 
 ```
 Sentinel AI
 ├── cmd
 │   ├── api                      # REST API server entry point
 │   └── archiver                 # Session state machine + snapshot writer
-├── cpp                          # sentinel_edge: decode, inference, tracking, OCR (src, tests, docker, docs)
+├── cpp                          # C++ edge service
+│   ├── apps                     # sentinel_edge (camera service)
+│   ├── src                      # one folder per module, each with include/ (.h) and src/ (.cpp):
+│   │   ├── interfaces           #   all interfaces (header-only)
+│   │   ├── core                 #   config, logging, bounded queue, shutdown
+│   │   ├── ingest               #   FfmpegSource (libav), MotionGate
+│   │   ├── edge                 #   EdgeService, CameraReader, FramePreview, sinks/, directory/
+│   │   ├── infer                #   model engines, BackendRegistry, backends/ (OpenVINO, RKNN)
+│   │   ├── pipeline             #   AlprPipeline, VehicleTracker, PlateReader
+│   │   ├── alpr                 #   plate rules, voter, vehicle registry
+│   │   ├── vision               #   NMS, ByteTrack, Kalman filter
+│   │   ├── events               #   event JSON
+│   │   └── worker               #   RabbitMQ transport, queue worker
+│   ├── tests                    # unit, golden and end-to-end tests
+│   ├── docker                   # dev, edge, worker and ARM64 Dockerfiles
+│   ├── scripts                  # dev.sh / dev.ps1 helpers, model export
+│   └── docs                     # DESIGN, BUILDING, CUTOVER, MIGRATION_PHASES, MISRA_DEVIATIONS
+├── docs_cpp_migration           # migration slides, change report, architecture diagram
+├── docs_current                 # service documentation
 ├── frontend
-│   └── dashboard                # React single-page app (+ nginx config)
+│   └── dashboard                # React app
 ├── infra
-│   ├── docker                   # Docker Compose files
+│   ├── docker                   # docker-compose.yml (+ gpu, mqtt, cpp-worker, review overrides)
 │   └── monitoring               # Not deployed
 ├── internal
 │   ├── api                      # HTTP handlers, router (cameras, ONVIF, events, MJPEG stream)
-│   ├── archiver                 # Redis state manager, DB writes, snapshot cleaner
-│   ├── broker                   # RabbitMQ wrappers
+│   ├── archiver                 # Redis session state and database writes
+│   ├── broker                   # RabbitMQ publisher and consumer
 │   ├── config                   # Environment loader
 │   ├── db                       # PostgreSQL pool and repositories
-│   └── models
+│   └── models                   # Shared data types
 ├── media                        # Snapshots (mounted at /media)
 ├── migrations                   # 001_initial.sql, 002_indexes.sql
-├── videos                       # Test video files used as simulated cameras
-└── .env.example
+├── videos                       # Sample videos (mounted into the containers)
+└── .env.example                 # All settings with defaults
 ```
+
+---
+
+## Performance (measured, laptop, CPU inference, one 1080p30 camera)
+
+| | Python worker (old) | C++ edge service |
+| :--- | :--- | :--- |
+| Memory | about 1,088 MiB | about 340-460 MiB |
+| CPU | about 396% of one core, fell behind | about 170-230% of one core, keeps up |
+| Go ingestion next to it | about 365 MiB-1.5 GiB, 60-120% CPU | removed |
+
+The models dominate the CPU. One inference thread analyses about 5-9 frames per second in total, so two or
+more busy cameras start dropping AI frames (watch `dropped=` in the log). Figures depend on the machine and
+the scene; measure on the target hardware.
 
 ---
 
@@ -270,3 +285,16 @@ Sentinel AI
 - **Browser stream limit:** about 6 parallel MJPEG streams per browser (HTTP/1.1 connection limit). Move to HTTP/2, WebRTC or WebSockets to lift it.
 - **`ai_rtsp_url` in the UI:** it can be set through the API; the dashboard has no field for it yet.
 - **Observability:** Prometheus / Grafana configs exist but are not deployed.
+
+---
+
+## Further Documentation
+
+| Document | Content |
+| :--- | :--- |
+| `cpp/docs/BUILDING.md` | Building on Windows, Linux and macOS |
+| `cpp/docs/DESIGN.md` | Design rules, SOLID, code layout |
+| `cpp/docs/CUTOVER.md` | Deployment checklist, ARM64 / RK3588 |
+| `cpp/docs/MIGRATION_PHASES.md` | Migration history and measurements |
+| `cpp/docs/MISRA_DEVIATIONS.md` | Static analysis profile and accepted deviations |
+| `docs_cpp_migration/` | Change report (PDF), architecture and pipeline diagrams |

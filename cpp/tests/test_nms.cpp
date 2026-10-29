@@ -2,8 +2,8 @@
 
 #include <stdexcept>
 
-#include "GoldenData.hpp"
-#include "vision/Nms.hpp"
+#include "GoldenData.h"
+#include "Nms.h"
 
 using sentinel::vision::Detection;
 

@@ -11,10 +11,11 @@
 #include <opencv2/imgproc.hpp>
 #include <thread>
 
-#include "FakePipeline.hpp"
-#include "core/Base64.hpp"
-#include "edge/CameraDirectory.hpp"
-#include "edge/EdgeService.hpp"
+#include "Base64.h"
+#include "CameraDirectory.h"
+#include "EdgeService.h"
+#include "FakePipeline.h"
+#include "sinks/CompositeSink.h"
 
 using namespace sentinel;
 using namespace std::chrono_literals;
@@ -153,42 +154,6 @@ struct Harness {
 
 edge::CameraConfig cam(const std::string& id) { return {id, id, "fake://" + id}; }
 
-// A preview that remembers what the camera reader offered.
-class RecordingPreview final : public edge::IFramePreview {
- public:
-  void offer(const std::string& camera_id, const cv::Mat& bgr) override {
-    const std::lock_guard<std::mutex> lock(mutex_);
-    offered_.emplace_back(camera_id, bgr.size());
-  }
-  [[nodiscard]] std::vector<std::pair<std::string, cv::Size>> offered() const {
-    const std::lock_guard<std::mutex> lock(mutex_);
-    return offered_;
-  }
-
- private:
-  mutable std::mutex mutex_;
-  std::vector<std::pair<std::string, cv::Size>> offered_;
-};
-
-// Two pictures for every AI frame: the first carries both, the second only the dashboard picture.
-class PreviewSource final : public ingest::IFrameSource {
- public:
-  std::optional<ingest::Frame> next() override {
-    if (index_ >= 6) return std::nullopt;
-    ingest::Frame f;
-    f.preview = cv::Mat(90, 160, CV_8UC3, cv::Scalar(1, 2, 3));
-    if (index_ % 2 == 0) f.bgr = cv::Mat(180, 320, CV_8UC3, cv::Scalar(70, 80, 90));
-    f.pts_seconds = index_ * 0.1;
-    ++index_;
-    return f;
-  }
-  void interrupt() noexcept override {}
-  [[nodiscard]] bool hardware_decoding() const noexcept override { return false; }
-
- private:
-  int index_{0};
-};
-
 }  // namespace
 
 TEST(EdgeService, FramesFlowFromCameraThroughGatePipelineAndSink) {
@@ -230,7 +195,10 @@ TEST(EdgeService, StaticScenesAreGatedBeforeInference) {
   const edge::EdgeStats s = h.service->stats();
   EXPECT_GT(s.frames_gated, 40U) << "an unchanging picture must be dropped by the gate";
   EXPECT_LE(s.frames_queued, 5U) << "only the warm-up frames reach inference";
-  EXPECT_EQ(s.frames_read, s.frames_gated + s.frames_queued);
+  // The counters are read one after another while the camera thread keeps running: allow the frame
+  // that is in flight between "read" and "gated or queued".
+  const std::uint64_t accounted = s.frames_gated + s.frames_queued;
+  EXPECT_LE(accounted > s.frames_read ? accounted - s.frames_read : s.frames_read - accounted, 3U);
 }
 
 TEST(EdgeService, CamerasStartAndStopWithTheDirectory) {
@@ -403,29 +371,4 @@ TEST(CompositeSink, OneFailingSinkDoesNotStopTheOthers) {
   EXPECT_THROW(composite.publish({}), std::runtime_error);
   EXPECT_EQ(a, 1);
   EXPECT_EQ(b, 1) << "the second sink still received the event";
-}
-
-TEST(CameraReader, PreviewPicturesGoToTheDashboardAndOnlyAiFramesAreCounted) {
-  edge::EdgeOptions options = fast_options();
-  options.motion_gate = false;
-  options.source.preview_fps = 10.0;  // the source supplies its own preview pictures
-  edge::EdgeCounters counters;
-  edge::FrameQueue queue(8);
-  RecordingPreview preview;
-  const edge::SourceFactory factory = [](const edge::CameraConfig&, const ingest::SourceOptions&) {
-    return std::make_unique<PreviewSource>();
-  };
-  {
-    edge::CameraReader reader(cam("c1"), options, factory, queue, counters, &preview);
-    reader.start();
-    ASSERT_TRUE(wait_until([&] { return preview.offered().size() >= 6; }));
-    reader.stop();
-  }
-  for (const auto& [id, size] : preview.offered()) {
-    EXPECT_EQ(id, "c1");
-    EXPECT_EQ(size, cv::Size(160, 90))
-        << "the dashboard gets the preview picture, not the AI frame";
-  }
-  EXPECT_EQ(counters.frames_read.load(), 3U) << "only the 3 frames that carry an AI image count";
-  EXPECT_EQ(counters.frames_queued.load(), 3U);
 }

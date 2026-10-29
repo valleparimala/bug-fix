@@ -52,7 +52,9 @@ switch ($Task) {
     Invoke-Container 'cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build /build/release && ctest --test-dir /build/release --output-on-failure'
   }
   'sanitize' {
-    Invoke-Container 'cmake -S . -B /build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_SANITIZE=ON && cmake --build /build/asan && ctest --test-dir /build/asan --output-on-failure'
+    # ModelParity loads the real OpenVINO runtime, whose TBB library is opened with RTLD_DEEPBIND, which
+    # the sanitizer runtime refuses (google/sanitizers#611). Those 5 tests run in 'test' instead.
+    Invoke-Container 'cmake -S . -B /build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSENTINEL_SANITIZE=ON && cmake --build /build/asan && ctest --test-dir /build/asan --output-on-failure -E ModelParity'
   }
   'tsan' {
     # TSan cannot start with this kernel's ASLR entropy; run with ASLR off (needs a relaxed seccomp
@@ -73,6 +75,6 @@ switch ($Task) {
     # Static analysis: the MISRA-oriented clang-tidy profile plus the forbidden-construct scan.
     Invoke-Container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON >/dev/null && clang-tidy -p /build/rknn --quiet --config-file=/src/cpp/.clang-tidy-misra $(find src -name "*.cpp") && bash scripts/forbidden_constructs.sh'
   }
-  'format' { Invoke-Container 'clang-format --dry-run --Werror $(find src tests -name "*.cpp" -o -name "*.hpp")' }
-  'format-fix' { Invoke-Container 'clang-format -i $(find src tests -name "*.cpp" -o -name "*.hpp")' }
+  'format' { Invoke-Container 'clang-format --dry-run --Werror $(find src tests -name "*.cpp" -o -name "*.h")' }
+  'format-fix' { Invoke-Container 'clang-format -i $(find src tests -name "*.cpp" -o -name "*.h")' }
 }

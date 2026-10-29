@@ -10,7 +10,7 @@ fail=0
 check() {
   local what="$1" pattern="$2" allowed="${3:-^$}"
   local hits
-  hits=$(grep -rnE "$pattern" src apps --include='*.cpp' --include='*.hpp' \
+  hits=$(grep -rnE "$pattern" src apps --include='*.cpp' --include='*.h' \
            | grep -vE '^[^:]+:[0-9]+:\s*//' | grep -vE '= *delete' || true)
   if [ -n "$allowed" ]; then
     hits=$(printf '%s\n' "$hits" | grep -vE "$allowed" || true)
@@ -35,9 +35,9 @@ check "function-like macros"                         '^\s*#\s*define\s+[A-Za-z_0
 check "using-directives (using namespace ...)"       '\busing +namespace\b'
 check "rand / srand"                                 '\b(rand|srand)\('
 check "abort / exit / system"                        '(^|[^_a-zA-Z])(abort|exit|_Exit|quick_exit|system)\('
-check "getenv (configuration goes through EnvLookup)" '\bgetenv\(' '^src/core/Config.cpp'
-check "signal handling (<csignal>)"                  '\b(signal|sigaction)\b' '^src/core/Shutdown.cpp'
-check "catch-all handler (two constructors clean up, then rethrow)" 'catch *\( *\.\.\. *\)' '^src/(infer/RknnModel|worker/AmqpTransport)\.cpp'
+check "getenv (configuration goes through EnvLookup)" '\bgetenv\(' '^src/core/src/Config.cpp'
+check "signal handling (<csignal>)"                  '\b(signal|sigaction)\b' '^src/core/src/Shutdown.cpp'
+check "catch-all handler (two constructors clean up, then rethrow)" 'catch *\( *\.\.\. *\)' '^src/(infer/src/backends/RknnModel|worker/src/AmqpTransport)\.cpp'
 
 if [ "$fail" -ne 0 ]; then
   echo "forbidden constructs found (see above)"; exit 1

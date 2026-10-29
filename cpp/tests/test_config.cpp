@@ -3,8 +3,8 @@
 #include <map>
 #include <string>
 
-#include "GoldenData.hpp"
-#include "core/Config.hpp"
+#include "Config.h"
+#include "GoldenData.h"
 
 using sentinel::core::AppConfig;
 using sentinel::core::ConfigError;

@@ -3,7 +3,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 
-#include "ingest/MotionGate.hpp"
+#include "MotionGate.h"
 
 using sentinel::ingest::MotionGate;
 using sentinel::ingest::MotionGateParams;

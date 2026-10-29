@@ -11,11 +11,11 @@
 #include <nlohmann/json.hpp>
 #include <opencv2/core.hpp>
 
-#include "FakeModel.hpp"
-#include "events/EventJson.hpp"
-#include "infer/DetectorEngine.hpp"
-#include "infer/OcrEngine.hpp"
-#include "pipeline/AlprPipeline.hpp"
+#include "AlprPipeline.h"
+#include "DetectorEngine.h"
+#include "EventJson.h"
+#include "FakeModel.h"
+#include "OcrEngine.h"
 
 using namespace sentinel;
 using sentinel::testing::FakeModel;

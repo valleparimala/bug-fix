@@ -1,0 +1,191 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1720" height="1010" viewBox="0 0 1720 1010" font-family="Segoe UI, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/>
+    </marker>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#dde1e6"/></pattern>
+    <style>
+      .t{font-size:14px;fill:#111827}
+      .tb{font-size:15px;font-weight:700;fill:#111827}
+      .s{font-size:12px;fill:#374151}
+      .l{font-size:11.5px;fill:#4b5563}
+      .grp{font-size:13px;font-weight:700;fill:#1e3a8a}
+      .ln{stroke:#4b5563;stroke-width:2.2;fill:none}
+      .dl{stroke:#6b7280;stroke-width:2;fill:none;stroke-dasharray:7 5}
+    </style>
+  </defs>
+  <rect width="1720" height="1010" fill="#ffffff"/>
+  <rect width="1720" height="1010" fill="url(#dots)"/>
+
+  <text x="30" y="42" font-size="23" font-weight="700" fill="#111827">Sentinel-AI architecture (branch cpp-on-pi-optimization)</text>
+  <text x="30" y="66" class="s">One decode per camera in C++; events and live view over RabbitMQ; Go backend and React dashboard unchanged</text>
+
+  <!-- ============ CAMERAS ============ -->
+  <text x="110" y="122" class="grp" text-anchor="middle">Cameras / NVR</text>
+  <rect x="30" y="140" width="160" height="56" rx="28" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/>
+  <text x="110" y="173" class="t" text-anchor="middle">Camera 1 (RTSP)</text>
+  <rect x="30" y="215" width="160" height="56" rx="28" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/>
+  <text x="110" y="248" class="t" text-anchor="middle">Camera 2 (RTSP)</text>
+  <rect x="30" y="290" width="160" height="56" rx="28" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/>
+  <text x="110" y="317" class="t" text-anchor="middle">Camera N /</text>
+  <text x="110" y="334" class="t" text-anchor="middle">video file</text>
+  <text x="110" y="372" class="l" text-anchor="middle">sub-stream for AI</text>
+  <line x1="190" y1="168" x2="268" y2="196" class="ln" marker-end="url(#a)"/>
+  <line x1="190" y1="243" x2="268" y2="206" class="ln" marker-end="url(#a)"/>
+  <line x1="190" y1="318" x2="268" y2="216" class="ln" marker-end="url(#a)"/>
+
+  <!-- ============ EDGE CONTAINER ============ -->
+  <rect x="230" y="84" width="780" height="650" rx="14" fill="#f5f9ff" stroke="#2b66c9" stroke-width="2.5"/>
+  <text x="250" y="108" font-size="16" font-weight="700" fill="#1e3a8a">edge container (C++, sentinel_edge)</text>
+
+  <!-- camera reader group -->
+  <rect x="250" y="122" width="330" height="290" rx="8" fill="none" stroke="#2b66c9" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="262" y="141" class="grp">CameraReader thread x N cameras</text>
+
+  <rect x="270" y="155" width="290" height="88" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="415" y="179" class="tb" text-anchor="middle">FrameSource (libav)</text>
+  <text x="415" y="199" class="s" text-anchor="middle">decode every frame, scale to 1280x720</text>
+  <text x="415" y="216" class="s" text-anchor="middle">software default (EDGE_HWACCEL optional)</text>
+  <text x="415" y="233" class="s" text-anchor="middle">reconnects after errors</text>
+
+  <line x1="415" y1="243" x2="415" y2="306" class="ln" marker-end="url(#a)"/>
+  <text x="423" y="279" class="l">AI frames, 5 fps (EDGE_TARGET_FPS)</text>
+
+  <rect x="270" y="308" width="290" height="70" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="415" y="336" class="tb" text-anchor="middle">MotionGate</text>
+  <text x="415" y="357" class="s" text-anchor="middle">drops still frames before the AI</text>
+
+  <!-- preview -->
+  <line x1="560" y1="190" x2="638" y2="190" class="ln" marker-end="url(#a)"/>
+  <text x="599" y="182" class="l" text-anchor="middle">10 fps</text>
+  <rect x="640" y="140" width="340" height="100" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="810" y="166" class="tb" text-anchor="middle">FramePreview (own thread)</text>
+  <text x="810" y="187" class="s" text-anchor="middle">live feed: 10 fps, 1280x720, JPEG q80</text>
+  <text x="810" y="205" class="s" text-anchor="middle">bounded queue, never blocks a camera</text>
+  <text x="810" y="223" class="s" text-anchor="middle">EDGE_PREVIEW_FPS / _WIDTH / _JPEG_QUALITY</text>
+
+  <!-- supervisor -->
+  <rect x="640" y="288" width="340" height="100" fill="#e0e7ff" stroke="#4338ca" stroke-width="2"/>
+  <text x="810" y="314" class="tb" text-anchor="middle">EdgeService (supervisor)</text>
+  <text x="810" y="335" class="s" text-anchor="middle">polls camera list every 5 s</text>
+  <text x="810" y="353" class="s" text-anchor="middle">starts / stops camera readers</text>
+  <text x="810" y="371" class="s" text-anchor="middle">logs stats: (30 s), shutdown on SIGTERM</text>
+  <line x1="638" y1="345" x2="583" y2="345" class="dl" marker-end="url(#a)"/>
+
+  <!-- queue -->
+  <line x1="415" y1="378" x2="415" y2="446" class="ln" marker-end="url(#a)"/>
+  <text x="423" y="420" class="l">moving frames only</text>
+  <rect x="270" y="448" width="290" height="54" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+  <text x="415" y="471" class="tb" text-anchor="middle">BoundedQueue (8 frames)</text>
+  <text x="415" y="490" class="s" text-anchor="middle">shared by all cameras, drops oldest when full</text>
+  <line x1="415" y1="502" x2="415" y2="548" class="ln" marker-end="url(#a)"/>
+
+  <!-- pipeline -->
+  <rect x="250" y="550" width="740" height="166" rx="8" fill="none" stroke="#2b66c9" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="262" y="569" class="grp">Inference thread: AlprPipeline (one at a time)</text>
+  <rect x="265" y="580" width="165" height="80" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="347" y="605" class="tb" text-anchor="middle">VehicleTracker</text>
+  <text x="347" y="625" class="s" text-anchor="middle">vehicle detector</text>
+  <text x="347" y="642" class="s" text-anchor="middle">+ ByteTrack</text>
+  <rect x="448" y="580" width="165" height="80" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="530" y="605" class="tb" text-anchor="middle">VehicleRegistry</text>
+  <text x="530" y="625" class="s" text-anchor="middle">stable vehicle IDs</text>
+  <text x="530" y="642" class="s" text-anchor="middle">stitch / split</text>
+  <rect x="631" y="580" width="165" height="80" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="713" y="605" class="tb" text-anchor="middle">PlateReader</text>
+  <text x="713" y="625" class="s" text-anchor="middle">plate detector + OCR</text>
+  <text x="713" y="642" class="s" text-anchor="middle">rules + vote, lock</text>
+  <rect x="814" y="580" width="165" height="80" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/>
+  <text x="896" y="605" class="tb" text-anchor="middle">EventPublisher</text>
+  <text x="896" y="625" class="s" text-anchor="middle">event JSON</text>
+  <text x="896" y="642" class="s" text-anchor="middle">+ JPEG snapshot</text>
+  <line x1="430" y1="620" x2="446" y2="620" class="ln" marker-end="url(#a)"/>
+  <line x1="613" y1="620" x2="629" y2="620" class="ln" marker-end="url(#a)"/>
+  <line x1="796" y1="620" x2="812" y2="620" class="ln" marker-end="url(#a)"/>
+  <text x="620" y="700" class="s" text-anchor="middle">Models via BackendRegistry: OpenVINO (.onnx, x86 CPU)  |  RKNN (.rknn, RK3588 NPU)</text>
+
+  <!-- ============ RABBITMQ ============ -->
+  <rect x="1060" y="140" width="190" height="510" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="2.2"/>
+  <text x="1155" y="370" class="tb" text-anchor="middle">RabbitMQ</text>
+  <text x="1155" y="390" class="s" text-anchor="middle">exchange "sentinel"</text>
+  <rect x="1072" y="160" width="166" height="56" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="1155" y="184" class="t" text-anchor="middle">frames.full.&lt;camera&gt;</text>
+  <text x="1155" y="203" class="l" text-anchor="middle">live JPEGs</text>
+  <rect x="1072" y="578" width="166" height="56" rx="6" fill="#ffffff" stroke="#ea580c" stroke-width="1.5"/>
+  <text x="1155" y="602" class="t" text-anchor="middle">events.detection</text>
+  <text x="1155" y="621" class="l" text-anchor="middle">vehicles, plates, image</text>
+
+  <line x1="980" y1="190" x2="1070" y2="190" class="ln" marker-end="url(#a)"/>
+  <text x="1025" y="181" class="l" text-anchor="middle">JPEG</text>
+  <line x1="979" y1="620" x2="1070" y2="608" class="ln" marker-end="url(#a)"/>
+  <text x="1025" y="600" class="l" text-anchor="middle">events</text>
+
+  <!-- ============ GO SERVICES ============ -->
+  <rect x="1320" y="140" width="190" height="104" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+  <text x="1415" y="166" class="tb" text-anchor="middle">api (Go)</text>
+  <text x="1415" y="187" class="s" text-anchor="middle">REST, cameras, ONVIF</text>
+  <text x="1415" y="205" class="s" text-anchor="middle">MJPEG live stream</text>
+  <text x="1415" y="223" class="s" text-anchor="middle">/api/cameras/{id}/stream</text>
+  <line x1="1238" y1="190" x2="1318" y2="190" class="ln" marker-end="url(#a)"/>
+
+  <rect x="1560" y="150" width="140" height="86" rx="43" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/>
+  <text x="1630" y="187" class="tb" text-anchor="middle">Dashboard</text>
+  <text x="1630" y="207" class="s" text-anchor="middle">React :5173</text>
+  <line x1="1510" y1="193" x2="1558" y2="193" class="ln" marker-end="url(#a)"/>
+
+  <rect x="1320" y="560" width="190" height="96" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+  <text x="1415" y="586" class="tb" text-anchor="middle">archiver (Go)</text>
+  <text x="1415" y="607" class="s" text-anchor="middle">vehicle sessions, plates,</text>
+  <text x="1415" y="625" class="s" text-anchor="middle">entry / exit ledger,</text>
+  <text x="1415" y="643" class="s" text-anchor="middle">1 snapshot per incident</text>
+  <line x1="1238" y1="606" x2="1318" y2="606" class="ln" marker-end="url(#a)"/>
+
+  <!-- camera list poll: api -> supervisor -->
+  <polyline points="1415,140 1415,118 1030,118 1030,338 982,338" class="dl" marker-end="url(#a)"/>
+  <text x="1222" y="111" class="l" text-anchor="middle">camera list (GET /api/cameras, every 5 s)</text>
+
+  <!-- ============ STORAGE ============ -->
+  <rect x="1040" y="820" width="210" height="80" rx="40" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/>
+  <text x="1145" y="855" class="tb" text-anchor="middle">PostgreSQL</text>
+  <text x="1145" y="875" class="s" text-anchor="middle">TimescaleDB: cameras, events</text>
+  <rect x="1280" y="820" width="150" height="80" rx="40" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/>
+  <text x="1355" y="855" class="tb" text-anchor="middle">Redis</text>
+  <text x="1355" y="875" class="s" text-anchor="middle">session state</text>
+  <rect x="1460" y="820" width="240" height="80" fill="#fecdd3" stroke="#dc2626" stroke-width="2"/>
+  <text x="1580" y="848" class="tb" text-anchor="middle">MinIO (snapshots)</text>
+  <text x="1580" y="868" class="s" text-anchor="middle">OPEN: 7-day cleanup not applied;</text>
+  <text x="1580" y="885" class="s" text-anchor="middle">local folder / SeaweedFS considered</text>
+
+  <polyline points="1345,656 1345,770 1145,770 1145,818" class="ln" marker-end="url(#a)"/>
+  <line x1="1390" y1="656" x2="1390" y2="818" class="ln" marker-end="url(#a)"/>
+  <polyline points="1480,656 1480,740 1560,740 1560,818" class="ln" marker-end="url(#a)"/>
+  <text x="1530" y="733" class="l" text-anchor="middle">snapshot</text>
+  <polyline points="1510,232 1540,232 1540,500 1660,500 1660,818" class="dl" marker-end="url(#a)"/>
+  <text x="1600" y="492" class="l" text-anchor="middle">image links</text>
+  <text x="1545" y="290" class="l">reads PostgreSQL</text>
+  <text x="1545" y="305" class="l">(cameras, events)</text>
+
+  <!-- optional MQTT -->
+  <rect x="760" y="820" width="220" height="80" rx="8" fill="#ffffff" stroke="#6b7280" stroke-width="2" stroke-dasharray="7 5"/>
+  <text x="870" y="853" class="tb" text-anchor="middle">MQTT broker (optional)</text>
+  <text x="870" y="873" class="s" text-anchor="middle">Home Assistant, webhooks</text>
+  <line x1="870" y1="716" x2="870" y2="818" class="dl" marker-end="url(#a)"/>
+  <text x="878" y="770" class="l">events (no image), MQTT_URL</text>
+
+  <!-- ============ NOTES / LEGEND ============ -->
+  <rect x="30" y="760" width="700" height="150" rx="10" fill="#ffffff" stroke="#d1d5db" stroke-width="1.5"/>
+  <text x="48" y="788" class="tb">Key facts</text>
+  <text x="48" y="812" class="s">• Each camera is pulled and decoded once (Go ingestion and Python worker removed).</text>
+  <text x="48" y="832" class="s">• AI: 5 fps per camera. Live feed: 10 fps at 1280x720. Bounded queues drop old frames, never grow.</text>
+  <text x="48" y="852" class="s">• One inference thread: about 5-9 AI frames/s in total, so 2+ busy cameras start dropping AI frames.</text>
+  <text x="48" y="872" class="s">• Models run on the CPU (OpenVINO); no GPU model backend yet. GPU decode is opt-in.</text>
+  <text x="48" y="892" class="s">• Logs: [STATS] each second, stats: and preview: every 30 s (dropped=, stream_lag_ms=).</text>
+
+  <rect x="30" y="930" width="22" height="16" fill="#cfe2ff" stroke="#2b66c9" stroke-width="2"/><text x="60" y="943" class="s">C++ edge</text>
+  <rect x="150" y="930" width="22" height="16" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/><text x="180" y="943" class="s">Go services</text>
+  <rect x="290" y="930" width="22" height="16" fill="#ffedd5" stroke="#ea580c" stroke-width="2"/><text x="320" y="943" class="s">message broker</text>
+  <rect x="445" y="930" width="22" height="16" fill="#fef3c7" stroke="#d97706" stroke-width="2"/><text x="475" y="943" class="s">bounded queue</text>
+  <rect x="590" y="930" width="22" height="16" rx="8" fill="#b2f2dd" stroke="#0b8a5f" stroke-width="2"/><text x="620" y="943" class="s">source / storage / client</text>
+  <rect x="800" y="930" width="22" height="16" fill="#fecdd3" stroke="#dc2626" stroke-width="2"/><text x="830" y="943" class="s">open item</text>
+  <line x1="920" y1="938" x2="960" y2="938" class="dl"/><text x="968" y="943" class="s">optional / control path</text>
+</svg>

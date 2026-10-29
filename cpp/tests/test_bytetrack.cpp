@@ -3,8 +3,8 @@
 #include <map>
 #include <memory>
 
-#include "GoldenData.hpp"
-#include "vision/ByteTrack.hpp"
+#include "ByteTrack.h"
+#include "GoldenData.h"
 
 using sentinel::vision::ByteTrack;
 using sentinel::vision::ByteTrackParams;
