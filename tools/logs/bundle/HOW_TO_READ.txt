@@ -1,0 +1,23 @@
+SENTINEL AI LOG BUNDLE
+======================
+
+The logs in logs\ are compressed (.txt.gz). To read them:
+
+  Windows:  double-click EXTRACT_LOGS.bat
+  Linux:    ./extract_logs.sh        (or double-click it and choose "Run")
+  macOS:    bash extract_logs.sh
+
+This turns every logs\<service>.txt.gz into logs\<service>.txt (plain text, opens in any editor)
+and writes an analysis into analysis\:
+
+  analysis\_report.txt     start here: errors, cameras, plates, throughput, live view, shutdown
+  analysis\errors.txt      every ERROR / WARN line of every service
+  analysis\plates.txt      every plate read (time, camera, plate, reads)
+  analysis\stats.csv       the edge's 30-second counters (open in Excel)
+  analysis\by-class\       the edge log split by the class that wrote each line
+
+logs\_info.txt says when and where the bundle was collected, the software version (git commit),
+container status and a CPU / memory snapshot.
+
+Services: edge = cameras + AI (C++), api = REST API and live view, archiver = event storage,
+dashboard = web UI, rabbitmq / postgres / redis / minio = infrastructure.

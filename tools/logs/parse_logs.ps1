@@ -1,16 +1,18 @@
-# Opens a log bundle from collect_logs (.zip or an extracted folder), extracts it next to the archive
-# and writes an analysis. Windows PowerShell (Linux / macOS: parse_logs.sh).
+# Extracts a Sentinel AI log bundle and analyses it. Windows PowerShell (Linux / macOS: parse_logs.sh).
 #
-#   .\tools\logs\parse_logs.ps1 sentinel-logs_<host>_<date-time>.zip
+# Inside a bundle this file is scripts\parse_logs.ps1 and EXTRACT_LOGS.bat runs it on a double-click.
+# From the repository it also takes the bundle itself:
 #
-# Written into the extracted folder:
+#   .\tools\logs\parse_logs.ps1 sentinel-logs_<host>_<date-time>.zip     (.zip or a folder)
+#
+# It turns every logs\<service>.txt.gz into logs\<service>.txt and writes into analysis\:
 #   _report.txt        summary: lines per service, edge lines per level and class, errors and
 #                      warnings, cameras, plates read, throughput, live view
 #   errors.txt         every ERROR / WARN line of every service
 #   plates.txt         every locked plate (time, camera, plate, reads)
 #   stats.csv          the edge's 30-second counters, one row per line (open in Excel)
 #   by-class\<Class>.txt   the edge log split by the class that wrote each line
-param([Parameter(Mandatory = $true)][string]$Path)
+param([string]$Path = (Split-Path $PSScriptRoot -Parent))
 
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Path)) { Write-Error "not found: $Path"; exit 1 }
@@ -25,7 +27,26 @@ if ($item.PSIsContainer) {
 } else {
   Write-Error "expected a .zip or a folder (for a .tar.gz use: tar -xzf <file>, then pass the folder)"; exit 1
 }
-if (-not (Test-Path $dir)) { Write-Error "the archive did not contain the expected folder: $dir"; exit 1 }
+$logs = Join-Path $dir 'logs'
+$an = Join-Path $dir 'analysis'
+if (-not (Test-Path $logs)) { Write-Error "not a log bundle (no logs folder): $dir"; exit 1 }
+
+function Expand-Gzip([string]$source, [string]$target) {
+  $in = [System.IO.File]::OpenRead($source)
+  try {
+    $gz = New-Object System.IO.Compression.GZipStream($in, [System.IO.Compression.CompressionMode]::Decompress)
+    try {
+      $outFile = [System.IO.File]::Create($target)
+      try { $gz.CopyTo($outFile) } finally { $outFile.Dispose() }
+    } finally { $gz.Dispose() }
+  } finally { $in.Dispose() }
+}
+foreach ($gz in @(Get-ChildItem $logs -Filter '*.txt.gz')) {
+  Expand-Gzip $gz.FullName (Join-Path $logs $gz.BaseName)
+  Remove-Item $gz.FullName
+  "  extracted: logs\$($gz.BaseName)"
+}
+New-Item -ItemType Directory -Force -Path $an | Out-Null
 
 # Edge lines in one shape: "time | LEVEL | SENTINELAI | Class | message | key=value ...". JSON lines
 # (LOG_FORMAT=json, and older builds without app / class) are rewritten into it; libav lines get
@@ -51,17 +72,17 @@ function Get-Part([string]$line, [int]$index) {
   return $null
 }
 
-$edgeFile = Join-Path $dir 'sentinel-ai-edge.txt'
+$edgeFile = Join-Path $logs 'edge.txt'
 $edge = @()
 if (Test-Path $edgeFile) { $edge = @(Get-Content $edgeFile -Encoding UTF8 | ForEach-Object { Convert-EdgeLine $_ }) }
 
 # --- 2. side files ----------------------------------------------------------------------------
-$serviceFiles = @(Get-ChildItem $dir -Filter 'sentinel-ai-*.txt')
+$serviceFiles = @(Get-ChildItem $logs -Filter '*.txt' | Where-Object { $_.Name -ne '_info.txt' })
 $errors = @($serviceFiles | ForEach-Object {
     Select-String -Path $_.FullName -Pattern '\| (ERROR|WARN) |"level":"(ERROR|WARN)"|panic:|fatal' |
       ForEach-Object { $_.Line }
   })
-$errors | Set-Content (Join-Path $dir 'errors.txt') -Encoding UTF8
+$errors | Set-Content (Join-Path $an 'errors.txt') -Encoding UTF8
 
 $plates = @('time | camera | plate | reads')
 foreach ($l in $edge) {
@@ -69,7 +90,7 @@ foreach ($l in $edge) {
     $plates += "$($Matches[1]) | $($Matches[2]) | $($Matches[3]) | $($Matches[4])"
   }
 }
-$plates | Set-Content (Join-Path $dir 'plates.txt') -Encoding UTF8
+$plates | Set-Content (Join-Path $an 'plates.txt') -Encoding UTF8
 
 $keys = 'cameras', 'read', 'gated', 'queued', 'dropped', 'inferred', 'events', 'event_failures', 'source_errors', 'stream_lag_ms'
 $stats = @('time,' + ($keys -join ','))
@@ -80,9 +101,9 @@ foreach ($l in $edge) {
     $stats += ($row -join ',')
   }
 }
-$stats | Set-Content (Join-Path $dir 'stats.csv') -Encoding UTF8
+$stats | Set-Content (Join-Path $an 'stats.csv') -Encoding UTF8
 
-$byClass = Join-Path $dir 'by-class'
+$byClass = Join-Path $an 'by-class'
 if (Test-Path $byClass) { Remove-Item -Recurse -Force $byClass }
 New-Item -ItemType Directory -Path $byClass | Out-Null
 $edge | Group-Object { Get-Part $_ 3 } | Where-Object { $_.Name } | ForEach-Object {
@@ -96,7 +117,7 @@ $r.Add('SENTINEL AI LOG REPORT')
 $r.Add("source: $(Split-Path $dir -Leaf)")
 $r.Add("generated: $((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))")
 $r.Add('')
-$info = Join-Path $dir '_info.txt'
+$info = Join-Path $logs '_info.txt'
 if (Test-Path $info) { Get-Content $info | ForEach-Object { $r.Add($_) }; $r.Add('') }
 
 $r.Add('== lines per service')
@@ -161,7 +182,7 @@ $stop = @($edge | Where-Object { $_ -match 'edge service stopped cleanly' })
 if ($stop.Count -gt 0) { $r.Add('  clean stop logged: ' + ($stop[-1] -split ' ')[0]) }
 else { $r.Add('  no clean stop in this log (still running when collected, or it was killed)') }
 
-$report = Join-Path $dir '_report.txt'
+$report = Join-Path $an '_report.txt'
 $r | Set-Content $report -Encoding UTF8
 "report: $report"
-"also:   errors.txt, plates.txt, stats.csv, by-class\ in $dir"
+"also:   errors.txt, plates.txt, stats.csv, by-class in $an   (plain-text logs: $logs)"

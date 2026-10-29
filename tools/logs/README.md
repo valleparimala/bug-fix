@@ -1,41 +1,59 @@
 # Log bundle tools
 
-Collect the logs of every Sentinel AI container into one zip of `.txt` files, take the zip anywhere,
-and get a readable report from it with one command.
+Every service's log is pulled into one zip. The extractor travels inside the zip, so whoever receives
+it needs nothing else: extract, double-click, read.
 
-| Step | Linux / macOS | Windows (PowerShell) |
-|---|---|---|
-| 1. Collect (on the machine running the stack) | `tools/logs/collect_logs.sh` | `.\tools\logs\collect_logs.ps1` |
-| 2. Analyse (anywhere) | `tools/logs/parse_logs.sh <zip>` | `.\tools\logs\parse_logs.ps1 <zip>` |
+```
+device                       zip (send / download)                  receiver, after a double-click
+──────                       ─────────────────────                  ─────────────────────────────
+Docker keeps each log,  ──►  sentinel-logs_<host>_<date-time>/  ──► logs/<service>.txt   plain text
+rotated + compressed         ├── EXTRACT_LOGS.bat   (Windows)       analysis/_report.txt start here
+(compose `x-logging`)        ├── extract_logs.sh    (Linux/macOS)   analysis/errors.txt
+                             ├── HOW_TO_READ.txt                    analysis/plates.txt
+                             ├── logs/<service>.txt.gz              analysis/stats.csv
+                             ├── logs/_info.txt                     analysis/by-class/<Class>.txt
+                             └── scripts/parse_logs.ps1
+```
 
-## 1. Collect
+## On the device: logs are kept compressed
+
+`infra/docker/docker-compose.yml` gives every service the same logging setting. Docker rotates each
+log at 20 MB, keeps 10 files, and gzip-compresses the rotated files. That is at most about 200 MB of
+text per service, and much less on disk. It takes effect when the containers are recreated
+(`docker compose up -d`).
+
+Docker deletes a container's logs when the container is removed (`docker compose down`), so collect
+them before removing containers.
+
+## Pull the logs
+
+On the machine running the stack:
 
 ```bash
 tools/logs/collect_logs.sh                 # everything Docker still has
 tools/logs/collect_logs.sh --since 24h     # only the last 24 hours (also 30m, 2h, 2026-10-30T09:00:00)
 tools/logs/collect_logs.sh --out /tmp      # where to put the zip (default: current folder)
 ```
-PowerShell takes the same options as `-Since 24h` and `-Out C:\temp`.
+On Windows, run `.\tools\logs\collect_logs.ps1` with `-Since 24h` / `-Out C:\temp`.
 
-The result is `sentinel-logs_<host>_<date-time>.zip`, containing:
+The result is `sentinel-logs_<host>_<date-time>.zip`, laid out as shown above. `_info.txt` records
+when and where the bundle was collected, the git commit, container status, and a CPU / memory
+snapshot. To copy it off a remote box: `scp user@box:~/sentinel-logs_*.zip .`
 
-* `<container>.txt`: the full log of each service (edge, api, archiver, dashboard, rabbitmq,
-  postgres, redis, minio), stdout and stderr together;
-* `_info.txt`: when and where it was collected, the git commit, container status, and a CPU and
-  memory snapshot.
+On Linux, `zip` is needed (`sudo apt install zip`). Without it the script writes a `.tar.gz` with
+the same contents; open it with `tar -xzf <file>`.
 
-On Linux the script needs `zip` (`sudo apt install zip`). Without it, it writes a `.tar.gz`, which the
-parser also reads.
+## Open the logs
 
-To copy the bundle off a remote box: `scp user@box:~/sentinel-logs_*.zip .`
+Extract the zip (on Windows: right-click, Extract All), then:
 
-## 2. Analyse
+| | |
+|---|---|
+| Windows | double-click `EXTRACT_LOGS.bat`. It opens the `analysis` folder and the report when it finishes. |
+| Linux | `./extract_logs.sh`, or double-click it and choose Run |
+| macOS, or a zip made on Windows | `bash extract_logs.sh` (zips made on Windows do not keep the executable flag) |
 
-```bash
-tools/logs/parse_logs.sh sentinel-logs_<host>_<date-time>.zip
-```
-The parser extracts the bundle next to the zip. It also accepts an already extracted folder. It then
-adds these files to that folder:
+Every `logs/<service>.txt.gz` becomes `logs/<service>.txt`, and `analysis/` is written:
 
 | File | Contents |
 |---|---|
@@ -45,11 +63,19 @@ adds these files to that folder:
 | `stats.csv` | The edge's 30-second counters, one row each; opens in Excel |
 | `by-class/<Class>.txt` | The edge log split by the class that wrote each line (`PlateReader.txt`, `FfmpegSource.txt`, …) |
 
-Logs in the older JSON format, or written with `LOG_FORMAT=json`, are converted to the text format
-first. Lines from builds that did not record a class go to `by-class/unknown.txt`.
+Running it again is safe: the analysis is rewritten from the `.txt` files.
 
-On Linux the parser needs `unzip` for a `.zip` bundle. The Windows parser reads `.zip` files and
-folders; extract a `.tar.gz` with `tar -xzf` first.
+Edge logs in the older JSON format, or written with `LOG_FORMAT=json`, are converted to the text
+format first. Lines from builds that did not record a class go to `by-class/unknown.txt`.
 
-Note that `docker logs` only has what Docker kept. Logs are lost when a container is removed
-(`docker compose down`), so collect them before removing containers.
+From the repository, the parsers also take a bundle directly:
+`tools/logs/parse_logs.sh <zip, tar.gz or folder>` or `.\tools\logs\parse_logs.ps1 <zip or folder>`.
+
+## Files here
+
+| File | Role |
+|---|---|
+| `collect_logs.sh` / `.ps1` | Build the bundle (Linux / Windows) |
+| `parse_logs.sh` | Extract and analyse; copied into the bundle as `extract_logs.sh` |
+| `parse_logs.ps1` | Extract and analyse; copied into the bundle as `scripts/parse_logs.ps1` |
+| `bundle/EXTRACT_LOGS.bat`, `bundle/HOW_TO_READ.txt` | Copied into the bundle as-is |

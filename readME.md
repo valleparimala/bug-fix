@@ -113,9 +113,11 @@ In the edge log:
 
 Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 
-To take the logs off a machine, `tools/logs/collect_logs.sh` (Windows: `collect_logs.ps1`) zips every
-service's log as `.txt` files. `tools/logs/parse_logs.sh <zip>` (Windows: `parse_logs.ps1`) extracts
-the zip and writes a report: errors, plates, throughput, and the log split by class. See
+To take the logs off a machine, run `tools/logs/collect_logs.sh` (Windows: `collect_logs.ps1`). It
+writes one zip with every service's log, compressed, and an extractor. Whoever receives the zip
+extracts it and double-clicks `EXTRACT_LOGS.bat` (Linux: `./extract_logs.sh`). That gives plain
+`.txt` logs and a report covering errors, plates, throughput, and the log split by class. Docker
+keeps the logs rotated and compressed on the device (20 MB × 10 files per service). See
 [tools/logs/README.md](tools/logs/README.md).
 
 ---
