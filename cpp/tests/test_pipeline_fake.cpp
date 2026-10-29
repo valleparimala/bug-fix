@@ -167,6 +167,67 @@ std::vector<pipeline::FrameResult> run_sagging_vehicle(bool low_score_floor) {
   return out;
 }
 
+// One parked car seen for a second, then no frames at all for `silence` seconds (the motion gate
+// closed), then seen again. Returns the stable id of the car before and after.
+std::pair<std::string, std::string> park_and_resume(double credit, double silence) {
+  auto now = std::make_shared<double>(0.0);
+  auto vehicles = fake_detector([] { return Found{{100, 100, 300, 250}, 1, 0.9F}; });
+  auto plates = fake_detector([] { return Found{}; });
+  const core::AppConfig cfg =
+      core::AppConfig::from_env([&](std::string_view name) -> std::optional<std::string> {
+        if (name == "RABBITMQ_URL") return std::string("amqp://x");
+        if (name == "TRACK_PAUSE_CREDIT_SEC") return std::to_string(credit);
+        return std::nullopt;
+      });
+  int counter = 0;
+  pipeline::AlprPipeline pipeline(
+      cfg, std::move(vehicles), std::move(plates),
+      fake_ocr("KA01AB1234", 0.9F, std::filesystem::temp_directory_path() / "sentinel_pause.txt"),
+      [counter]() mutable { return std::to_string(++counter); }, [now] { return *now; });
+  const cv::Mat frame(400, 640, CV_8UC3, cv::Scalar(30, 30, 30));
+  std::string before;
+  for (int i = 0; i < 5; ++i) {
+    *now = 0.2 * i;
+    before = pipeline.process("gate", frame).detections.at(0).stable_vehicle_id;
+  }
+  *now += silence;
+  return {before, pipeline.process("gate", frame).detections.at(0).stable_vehicle_id};
+}
+
+// A plate-less vehicle that drifts `drift` px per frame for 15 frames, 0.2 s apart. Returns whether
+// any frame was published and whether the last frame still lists the vehicle as a mature detection.
+std::pair<bool, bool> run_plateless(float drift, const char* min_travel) {
+  struct State {
+    int frame{0};
+    double now{0.0};
+  };
+  auto st = std::make_shared<State>();
+  auto vehicles = fake_detector([st, drift] {
+    const float dx = drift * static_cast<float>(st->frame);
+    return Found{{100 + dx, 100, 300 + dx, 250}, 1, 0.9F};
+  });
+  auto plates = fake_detector([] { return Found{}; });
+  const core::AppConfig cfg =
+      core::AppConfig::from_env([&](std::string_view name) -> std::optional<std::string> {
+        if (name == "RABBITMQ_URL") return std::string("amqp://x");
+        if (name == "EVENT_MIN_TRAVEL") return std::string(min_travel);
+        return std::nullopt;
+      });
+  int counter = 0;
+  pipeline::AlprPipeline pipeline(
+      cfg, std::move(vehicles), std::move(plates),
+      fake_ocr("KA01AB1234", 0.9F, std::filesystem::temp_directory_path() / "sentinel_travel.txt"),
+      [counter]() mutable { return std::to_string(++counter); }, [st] { return st->now; });
+  bool published = false;
+  pipeline::FrameResult last;
+  for (; st->frame < 15; ++st->frame) {
+    st->now = 0.2 * st->frame;
+    last = pipeline.process("gate", cv::Mat(400, 640, CV_8UC3, cv::Scalar(30, 30, 30)));
+    published = published || last.publish;
+  }
+  return {published, !last.detections.empty() && last.detections[0].mature};
+}
+
 }  // namespace
 
 TEST(AlprPipelineFake, TracksOneVehicleLocksItsPlateAndPublishesWhenMature) {
@@ -378,4 +439,25 @@ TEST(AlprPipelineFake, LowScoreBoxesKeepATrackAliveOnlyWhenTheTrackerFloorIsLowe
     ASSERT_EQ(with[i].detections.size(), 1U) << "frame " << i;  // kept alive by the low-score pass
     EXPECT_EQ(with[i].detections[0].track_id, born_as);
   }
+}
+
+TEST(AlprPipelineFake, AVehicleWaitingWhileTheCameraIsQuietKeepsItsIdentity) {
+  const auto kept = park_and_resume(/*credit=*/60.0, /*silence=*/30.0);
+  EXPECT_EQ(kept.first, kept.second);
+  const auto lost = park_and_resume(/*credit=*/0.0, /*silence=*/30.0);  // the old behaviour
+  EXPECT_NE(lost.first, lost.second);
+}
+
+TEST(AlprPipelineFake, ThePauseCreditIsCappedSoALongAbsenceStillExpiresTheVehicle) {
+  const auto gone = park_and_resume(/*credit=*/20.0, /*silence=*/600.0);
+  EXPECT_NE(gone.first, gone.second);
+}
+
+TEST(AlprPipelineFake, APlatelessVehicleThatNeverMovesIsNotReportedWhenATravelIsRequired) {
+  EXPECT_EQ(run_plateless(0.0F, "0.05"), (std::pair<bool, bool>{false, false}));
+  EXPECT_EQ(run_plateless(0.0F, "0"), (std::pair<bool, bool>{true, true}));  // off: as before
+}
+
+TEST(AlprPipelineFake, APlatelessVehicleThatMovesIsReportedOnceItHasTravelled) {
+  EXPECT_EQ(run_plateless(20.0F, "0.05"), (std::pair<bool, bool>{true, true}));
 }

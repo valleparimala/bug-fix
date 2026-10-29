@@ -63,6 +63,9 @@ double detector_floor(const core::AppConfig& config) {
              : config.conf_vehicle;
 }
 
+// Silence from a camera longer than this is a pause (the motion gate closed), not slow frames.
+constexpr double kPauseGapSec = 2.0;
+
 }  // namespace
 
 AlprPipeline::AlprPipeline(core::AppConfig config,
@@ -105,6 +108,7 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
   }
   const double now = clock_();
 
+  note_frame_time(camera_id, now);
   registry_.expire(now);
   tracker_.forget_inactive(
       [this](const std::string& camera) { return registry_.has_camera(camera); });
@@ -183,6 +187,20 @@ alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const std
   return *state;
 }
 
+// A vehicle waiting at a barrier stops the motion gate, so its camera goes quiet; when it moves on,
+// the vehicle must still be the same one. The silence is credited back, up to the configured cap.
+void AlprPipeline::note_frame_time(const std::string& camera_id, double now) {
+  const auto [it, first] = last_frame_at_.try_emplace(camera_id, now);
+  if (first) {
+    return;
+  }
+  const double gap = now - it->second;
+  it->second = now;
+  if (config_.track_pause_credit_sec > 0.0 && gap > kPauseGapSec) {
+    registry_.credit_idle(camera_id, std::min(gap, config_.track_pause_credit_sec));
+  }
+}
+
 // Debounced publish decision (updates each vehicle's publish state).
 void AlprPipeline::decide_publish(FrameResult& result, double now) {
   for (events::VehicleDetection& d : result.detections) {
@@ -191,7 +209,12 @@ void AlprPipeline::decide_publish(FrameResult& result, double now) {
       continue;
     }
     d.first_seen = state->first_seen;
-    if (events::should_publish(*state, d.license_plate.has_value(), now, config_)) {
+    const bool has_plate = d.license_plate.has_value();
+    if (!has_plate && state->travel < config_.event_min_travel) {
+      d.mature = false;  // never moved and no plate: most likely a fixed object, not a vehicle
+      continue;
+    }
+    if (events::should_publish(*state, has_plate, now, config_)) {
       result.publish = true;
     }
     d.mature = state->published_initial || state->has_plate;

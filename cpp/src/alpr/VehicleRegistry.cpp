@@ -66,6 +66,31 @@ bool compatible_class(std::string_view a, std::string_view b) {
   return size_group(a) == size_group(b);
 }
 
+namespace {
+
+void record_travel(VehicleState& s, const Observation& obs) {
+  const double cx = (static_cast<double>(obs.bbox.x1) + static_cast<double>(obs.bbox.x2)) / 2.0;
+  const double cy = (static_cast<double>(obs.bbox.y1) + static_cast<double>(obs.bbox.y2)) / 2.0;
+  if (!s.has_origin) {
+    s.origin_x = cx;
+    s.origin_y = cy;
+    s.has_origin = true;
+    return;
+  }
+  const auto fw = static_cast<double>(obs.frame_w);
+  const auto fh = static_cast<double>(obs.frame_h);
+  const double diag = std::sqrt(fw * fw + fh * fh);
+  if (diag <= 0.0) {
+    return;
+  }
+  const double moved =
+      std::sqrt((cx - s.origin_x) * (cx - s.origin_x) + (cy - s.origin_y) * (cy - s.origin_y)) /
+      diag;
+  s.travel = std::max(s.travel, moved);
+}
+
+}  // namespace
+
 VehicleRegistry::VehicleRegistry(const core::AppConfig& cfg, IdSuffixGenerator next_suffix)
     : cfg_(cfg), next_suffix_(std::move(next_suffix)) {}
 
@@ -155,6 +180,7 @@ ObserveResult VehicleRegistry::observe(const Observation& obs) {
   state->last_seen = obs.now;
   state->track_id = obs.track_id;
   state->bbox = obs.bbox;
+  record_travel(*state, obs);
 
   state->category_buffer.push_back(obs.category);
   const auto cap = static_cast<std::size_t>(cfg_.category_buffer_size);
@@ -191,6 +217,14 @@ VehicleState& VehicleRegistry::split_stitched(VehicleState& state, double now) {
                   {"old_plate", old_plate},
                   {"new_vehicle", created.stable_id}});
   return created;
+}
+
+void VehicleRegistry::credit_idle(std::string_view camera_id, double seconds) {
+  for (VehicleState& s : states_) {
+    if (s.camera_id == camera_id) {
+      s.last_seen += seconds;
+    }
+  }
 }
 
 std::size_t VehicleRegistry::expire(double now) {

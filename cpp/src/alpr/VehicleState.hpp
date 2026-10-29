@@ -23,6 +23,13 @@ struct VehicleState {
   double last_seen{0.0};
   IntBox bbox;
 
+  // Farthest the box centre has been from where this vehicle was first seen, as a fraction of the
+  // frame diagonal. A false detection on a fixed object (a booth, a sign) stays near zero.
+  double origin_x{0.0};
+  double origin_y{0.0};
+  bool has_origin{false};
+  double travel{0.0};
+
   // Class voting over the last `category_buffer_size` frames.
   std::vector<std::string> category_buffer;
   std::string final_category{"unknown"};

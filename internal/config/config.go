@@ -30,6 +30,10 @@ type Config struct {
 	// Archiver
 	MinEventFrames     int
 	MinArchiveSeverity string
+	// An incident session closes after this many seconds without an event for its vehicle. Keep it
+	// above the longest wait the edge bridges (TRACK_PAUSE_CREDIT_SEC), or a vehicle waiting at a
+	// barrier is split into two incidents.
+	SessionIdleSeconds int
 
 	// Sweeper
 	SweepIntervalHours  int
@@ -60,6 +64,7 @@ func Load() *Config {
 
 		MinEventFrames:     getInt("MIN_EVENT_FRAMES", 5),
 		MinArchiveSeverity: getEnv("MIN_ARCHIVE_SEVERITY", "warning"),
+		SessionIdleSeconds: getInt("SESSION_IDLE_SECONDS", 15),
 
 		SweepIntervalHours:  getInt("SWEEP_INTERVAL_HOURS", 1),
 		ProlongedAfterHours: getInt("PROLONGED_AFTER_HOURS", 24),

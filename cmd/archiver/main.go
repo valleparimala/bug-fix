@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/hanyaa/sentinel-ai/internal/archiver"
 	"github.com/hanyaa/sentinel-ai/internal/broker/rabbitmq"
@@ -56,6 +57,7 @@ func main() {
 		cfg.RabbitMQEventsArchiveQueue,
 		rdb,
 		cfg.MinEventFrames,
+		time.Duration(cfg.SessionIdleSeconds)*time.Second,
 	)
 
 	slog.Info("archiver service started")

@@ -66,6 +66,9 @@ struct AppConfig {
 
   // Stable-ID stitching
   double track_grace_sec{10.0};
+  // A camera that delivers no frames for a while (the motion gate closes while a vehicle waits at a
+  // barrier) does not age its vehicles by that silence, up to this many seconds; 0 = it does.
+  double track_pause_credit_sec{0.0};
   double stitch_min_iou{0.30};
   double stitch_max_center_dist{0.15};
 
@@ -81,6 +84,10 @@ struct AppConfig {
   // Event publishing
   double new_track_maturity_sec{1.5};
   double event_heartbeat_seconds{0.0};  // 0 = disabled
+  // A vehicle with no plate is reported only after its box centre has travelled this fraction of
+  // the frame diagonal (a moving vehicle does; a booth or a parked ghost detection does not); 0 =
+  // off.
+  double event_min_travel{0.0};
 
   // OCR budget (defaults = OCR on every frame, no crop gates)
   int ocr_every_n_frames{1};

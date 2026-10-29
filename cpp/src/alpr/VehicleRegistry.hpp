@@ -54,6 +54,10 @@ class VehicleRegistry {
   // normally. Returns the new vehicle.
   VehicleState& split_stitched(VehicleState& state, double now);
 
+  // Treats `seconds` of silence from `camera_id` as not having happened for the vehicles seen on
+  // it, so they are not expired or stitched away because the camera paused.
+  void credit_idle(std::string_view camera_id, double seconds);
+
   // Drops vehicles unseen for longer than `track_grace_sec`; returns how many were removed.
   std::size_t expire(double now);
 

@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <list>
+#include <map>
 #include <memory>
 #include <opencv2/core.hpp>
 #include <string>
@@ -67,6 +68,7 @@ class AlprPipeline final : public IFrameAnalyzer {
                                                    double now, const alpr::IntBox& box,
                                                    const vision::PctBox& pct);
   void decide_publish(FrameResult& result, double now);
+  void note_frame_time(const std::string& camera_id, double now);
 
   core::AppConfig config_;
   std::unique_ptr<infer::IObjectDetector> vehicle_detector_;
@@ -75,6 +77,7 @@ class AlprPipeline final : public IFrameAnalyzer {
   VehicleTracker tracker_;
   alpr::VehicleRegistry registry_;
   PlateReader reader_;
+  std::map<std::string, double> last_frame_at_;  // per camera: when its previous frame arrived
 };
 
 }  // namespace sentinel::pipeline

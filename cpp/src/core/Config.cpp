@@ -55,6 +55,8 @@ void validate(const AppConfig& c) {
   require(!c.inference_backend.empty(), "INFERENCE_BACKEND must not be empty (use auto)");
   require(c.category_buffer_size >= 1, "CATEGORY_BUFFER_SIZE must be >= 1");
   require(c.track_grace_sec >= 0.0, "TRACK_GRACE_SEC must be >= 0");
+  require(c.track_pause_credit_sec >= 0.0, "TRACK_PAUSE_CREDIT_SEC must be >= 0");
+  require(unit(c.event_min_travel), "EVENT_MIN_TRAVEL must be within [0, 1]");
   require(c.plate_min_aspect > 0.0 && c.plate_min_aspect <= c.plate_max_aspect,
           "PLATE_MIN_ASPECT must be > 0 and <= PLATE_MAX_ASPECT");
 }
@@ -100,6 +102,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("plate_lock_score", c.plate_lock_score);
   r.read("category_buffer_size", c.category_buffer_size);
   r.read("track_grace_sec", c.track_grace_sec);
+  r.read("track_pause_credit_sec", c.track_pause_credit_sec);
   r.read("stitch_min_iou", c.stitch_min_iou);
   r.read("stitch_max_center_dist", c.stitch_max_center_dist);
   r.read("bytetrack_lost_buffer", c.bytetrack_lost_buffer);
@@ -108,6 +111,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("track_detector_conf", c.track_detector_conf);
   r.read("new_track_maturity_sec", c.new_track_maturity_sec);
   r.read("event_heartbeat_seconds", c.event_heartbeat_seconds);
+  r.read("event_min_travel", c.event_min_travel);
   r.read("stage1_target_size", c.stage1_target_size);
   r.read("stage2_target_size", c.stage2_target_size);
   r.read("ocr_every_n_frames", c.ocr_every_n_frames);

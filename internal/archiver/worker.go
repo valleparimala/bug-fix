@@ -33,6 +33,7 @@ type Worker struct {
 	queue     string
 	rdb       *redis.Client
 	minFrames int
+	idle      time.Duration // how long a vehicle's incident stays open without an event
 }
 
 // In-Memory Representation of the Session State for Redis
@@ -49,13 +50,17 @@ type SessionState struct {
 }
 
 func NewWorker(consumer *rabbitmq.Consumer, eventRepo *repository.EventRepo,
-	 queue string, rdb *redis.Client, minFrames int) *Worker {
+	 queue string, rdb *redis.Client, minFrames int, idle time.Duration) *Worker {
+	if idle <= 0 {
+		idle = 15 * time.Second
+	}
 	return &Worker{
 		consumer:  consumer,
 		eventRepo: eventRepo,
 		queue:     queue,
 		rdb:       rdb,
 		minFrames: minFrames,
+		idle:      idle,
 	}
 }
 
@@ -175,13 +180,13 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		metaKey := fmt.Sprintf("session_meta:%s:%s", event.CameraID, uniqueIdentifier)
 
 		// 2(Race Prevention) ──
-		wasNew, err := w.rdb.SetNX(ctx, sessionKey, "", 15*time.Second).Result()
+		wasNew, err := w.rdb.SetNX(ctx, sessionKey, "", w.idle).Result()
 		if err != nil {
 			slog.Error("redis setnx failed", "err", err)
 			continue
 		}
 		if !wasNew {
-			w.rdb.Expire(ctx, sessionKey, 15*time.Second) // Refresh sliding window
+			w.rdb.Expire(ctx, sessionKey, w.idle) // Refresh sliding window
 		}
 
 		//3. STATE MACHINE & SNAPSHOT ──
