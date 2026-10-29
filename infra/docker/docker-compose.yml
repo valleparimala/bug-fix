@@ -96,6 +96,9 @@ services:
       context: ../../cpp
       dockerfile: docker/Dockerfile.edge
     container_name: sentinel-ai-edge
+    # Clean shutdown takes under 1 s normally, about 4 s when RabbitMQ is unreachable (an in-flight
+    # connect has to time out); give it room before docker sends SIGKILL.
+    stop_grace_period: 15s
     env_file: ../../.env.example
     environment:
       CPU_THREADS: "4"

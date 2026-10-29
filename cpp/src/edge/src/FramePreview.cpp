@@ -33,7 +33,10 @@ FramePreview::FramePreview(PublisherFactory connect, const PreviewOptions& optio
 }
 
 FramePreview::~FramePreview() {
-  queue_.close();  // the worker drains what is left, then exits
+  // Pending pictures are dropped, not sent: they are stale, and sending them to an unreachable
+  // broker blocked shutdown for over a minute (docker kills the process after 10 s).
+  stopping_.store(true);
+  queue_.close();
   if (thread_.joinable()) {
     thread_.join();
   }
@@ -67,7 +70,7 @@ void FramePreview::offer(const std::string& camera_id, const cv::Mat& bgr) {
 }
 
 void FramePreview::run() {
-  while (true) {
+  while (!stopping_.load()) {
     std::optional<PreviewFrame> item = queue_.pop(kPollSlice);
     if (!item) {
       if (queue_.finished()) {
@@ -133,7 +136,7 @@ void FramePreview::send(const PreviewFrame& frame) {
       return;
     } catch (const worker::TransportError& e) {
       publisher_.reset();
-      if (attempt == 1) {
+      if (attempt == 1 || stopping_.load()) {  // no reconnect attempt while shutting down
         throw;
       }
       core::log_warn(std::string("preview: broker connection lost, reconnecting: ") + e.what());
@@ -157,6 +160,9 @@ std::unique_ptr<IFramePreview> make_amqp_preview(const std::string& url,
   config.url = url;
   config.exchange = exchange;
   config.consume = false;  // publish-only connection
+  // Short: a live-view picture is worthless after a few seconds, and a long wait for a dead broker
+  // only delays shutdown.
+  config.connect_timeout = std::chrono::milliseconds(3000);
   return make_preview(
       [config] { return std::unique_ptr<worker::IMessagePublisher>(worker::connect_amqp(config)); },
       options,
