@@ -10,6 +10,8 @@
 
 namespace sentinel::infer {
 
+constexpr core::Logger kLog{"ModelSet"};
+
 ModelSet load_models(const core::AppConfig& config, const std::string& models_dir,
                      const BackendRegistry& backends) {
   BackendOptions common;
@@ -41,13 +43,13 @@ ModelSet load_models(const core::AppConfig& config, const std::string& models_di
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now() - start)
                         .count();
-    core::log_info("model loaded",
-                   {{"model", stem},
-                    {"file", file},
-                    {"backend", options.backend},
-                    {"threads", std::to_string(options.threads)},
-                    {"static_shapes", model->has_static_input_shapes() ? "true" : "false"},
-                    {"load_ms", std::to_string(ms)}});
+    kLog.info("model loaded",
+              {{"model", stem},
+               {"file", file},
+               {"backend", options.backend},
+               {"threads", std::to_string(options.threads)},
+               {"static_shapes", model->has_static_input_shapes() ? "true" : "false"},
+               {"load_ms", std::to_string(ms)}});
     return model;
   };
   set.vehicles = std::make_unique<DetectorEngine>(

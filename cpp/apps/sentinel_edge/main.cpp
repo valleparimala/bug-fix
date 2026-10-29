@@ -30,6 +30,8 @@
 
 namespace {
 
+constexpr sentinel::core::Logger kLog{"EdgeMain"};
+
 double unix_seconds() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
@@ -49,15 +51,15 @@ int main() {
   try {
     const core::EnvLookup env = core::AppConfig::process_env();
     core::init_logging(env);
-    core::log_info("starting", {{"service", "sentinel_edge"},
+    kLog.info("starting", {{"service", "sentinel_edge"},
                                 {"openvino", infer::backend_available("openvino") ? "yes" : "no"},
                                 {"rknn", infer::backend_available("rknn") ? "yes" : "no"}});
     const core::AppConfig config = core::AppConfig::from_env(env);
     const edge::EdgeConfig edge_config = edge::EdgeConfig::from_env(env);
-    core::log_info("effective configuration:\n" + config.describe());
+    kLog.info("effective configuration:\n" + config.describe());
 
     const std::string models = env("SENTINEL_MODELS_DIR").value_or("/app/models");
-    core::log_info("loading models from " + models);
+    kLog.info("loading models from " + models);
 
     infer::ModelSet models_loaded = infer::load_models(config, models);
     core::UuidGenerator vehicle_ids;
@@ -71,7 +73,7 @@ int main() {
     sinks.push_back(
         edge::make_amqp_sink(config.rabbitmq_url, config.rabbitmq_exchange, "events.detection"));
     if (!edge_config.mqtt_url.empty()) {
-      core::log_info("MQTT output enabled", {{"broker", core::redact_url(edge_config.mqtt_url)}});
+      kLog.info("MQTT output enabled", {{"broker", core::redact_url(edge_config.mqtt_url)}});
       sinks.push_back(edge::make_mqtt_sink(edge_config.mqtt_url, edge_config.mqtt_topic_prefix,
                                            "sentinel-edge"));
     }
@@ -80,11 +82,11 @@ int main() {
     // Which cameras to read.
     std::unique_ptr<edge::ICameraDirectory> directory;
     if (!edge_config.cameras_json.empty()) {
-      core::log_info("using the static camera list from SENTINEL_CAMERAS");
+      kLog.info("using the static camera list from SENTINEL_CAMERAS");
       directory = edge::make_static_directory(
           parse_static_cameras(edge_config.cameras_json, edge_config.ai_substream));
     } else {
-      core::log_info("polling cameras from " + edge_config.api_url);
+      kLog.info("polling cameras from " + edge_config.api_url);
       directory = edge::make_api_directory(edge_config.api_url, edge_config.ai_substream);
     }
 
@@ -105,15 +107,15 @@ int main() {
         pipeline, sink, [&event_ids] { return event_ids.next(); }, unix_seconds, preview.get());
 
     core::install_shutdown_handlers();
-    core::log_info("edge service running");
+    kLog.info("edge service running");
     service.run(core::shutdown_requested());
-    core::log_info("edge service stopped cleanly");
+    kLog.info("edge service stopped cleanly");
     return 0;
   } catch (const core::ConfigError& e) {
-    core::log_error(std::string("invalid configuration: ") + e.what());
+    kLog.error(std::string("invalid configuration: ") + e.what());
     return 1;
   } catch (const std::exception& e) {
-    core::log_error(std::string("fatal: ") + e.what());
+    kLog.error(std::string("fatal: ") + e.what());
     return 2;
   }
 }

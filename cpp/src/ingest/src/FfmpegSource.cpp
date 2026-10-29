@@ -26,6 +26,8 @@ extern "C" {
 #include "Log.h"
 
 namespace sentinel::ingest {
+
+constexpr core::Logger kLog{"FfmpegSource"};
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -234,15 +236,15 @@ class FfmpegSource::Impl {
           return;
         }
       }
-      core::log_info("no hardware decoder found; using software decoding");
+      kLog.info("no hardware decoder found; using software decoding");
       return;
     }
     if (av_hwdevice_find_type_by_name(options_.hwaccel.c_str()) == AV_HWDEVICE_TYPE_NONE) {
       throw SourceError("unknown hardware acceleration '" + options_.hwaccel + "'");
     }
     if (!try_hardware(codec, options_.hwaccel)) {
-      core::log_warn("hardware decoding '" + options_.hwaccel +
-                     "' is not available here; using software decoding");
+      kLog.warn("hardware decoding '" + options_.hwaccel +
+                "' is not available here; using software decoding");
     }
   }
 
@@ -280,7 +282,7 @@ class FfmpegSource::Impl {
     codec_->hw_device_ctx = av_buffer_ref(hw_device_.get());
     codec_->opaque = &hw_pix_fmt_;
     codec_->get_format = &pick_hw_format;
-    core::log_info("hardware decoding enabled: " + name);
+    kLog.info("hardware decoding enabled: " + name);
     return true;
   }
 

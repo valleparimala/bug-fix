@@ -13,6 +13,8 @@
 #include "VehicleClasses.h"
 
 namespace sentinel::pipeline {
+
+constexpr core::Logger kLog{"AlprPipeline"};
 namespace {
 
 std::shared_ptr<PipelineStats> stats_or_new(std::shared_ptr<PipelineStats> stats,
@@ -33,7 +35,7 @@ class StatsFlush {
     const double wall =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if (const auto line = stats_.maybe_flush(wall, registry_.size())) {
-      core::log_info(*line);
+      kLog.info(*line);
     }
   }
 
@@ -45,15 +47,14 @@ class StatsFlush {
 void log_identity(const alpr::ObserveResult& observed, const std::string& camera_id, int track_id,
                   const std::string& category) {
   if (observed.stitched) {
-    core::log_debug("track stitched onto an existing vehicle",
-                    {{"camera", camera_id},
-                     {"vehicle", observed.state.stable_id},
-                     {"track", std::to_string(track_id)}});
+    kLog.debug("track stitched onto an existing vehicle", {{"camera", camera_id},
+                                                           {"vehicle", observed.state.stable_id},
+                                                           {"track", std::to_string(track_id)}});
   } else if (observed.is_new && core::log_enabled(core::LogLevel::kDebug)) {
-    core::log_debug("new vehicle", {{"camera", camera_id},
-                                    {"vehicle", observed.state.stable_id},
-                                    {"track", std::to_string(track_id)},
-                                    {"class", category}});
+    kLog.debug("new vehicle", {{"camera", camera_id},
+                               {"vehicle", observed.state.stable_id},
+                               {"track", std::to_string(track_id)},
+                               {"class", category}});
   }
 }
 
@@ -142,11 +143,11 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
 
   decide_publish(result, now);
   if (core::log_enabled(core::LogLevel::kDebug)) {
-    core::log_debug("frame processed", {{"camera", camera_id},
-                                        {"raw_detections", std::to_string(raw.size())},
-                                        {"tracked", std::to_string(tracked.size())},
-                                        {"active_vehicles", std::to_string(registry_.size())},
-                                        {"publish", result.publish ? "true" : "false"}});
+    kLog.debug("frame processed", {{"camera", camera_id},
+                                   {"raw_detections", std::to_string(raw.size())},
+                                   {"tracked", std::to_string(tracked.size())},
+                                   {"active_vehicles", std::to_string(registry_.size())},
+                                   {"publish", result.publish ? "true" : "false"}});
   }
   return result;
 }

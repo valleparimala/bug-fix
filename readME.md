@@ -98,6 +98,13 @@ docker ps                                   # edge, api, archiver, dashboard, ra
 docker logs -f sentinel-ai-edge             # Ctrl+C to leave
 docker stats sentinel-ai-edge --no-stream   # CPU and memory
 ```
+Every edge log line reads `time | LEVEL | SENTINELAI | Class | message | fields`, for example:
+```
+2026-10-29T18:09:44.937Z | INFO  | SENTINELAI | PlateReader     | plate locked | camera=cam1 plate=AP29BX2586 reads=16
+```
+Filter by class with `docker logs sentinel-ai-edge 2>&1 | grep "| PlateReader"` (Windows: `Select-String "PlateReader"`),
+or by level with `grep "| ERROR"`. Set `LOG_FORMAT=json` for one JSON object per line instead.
+
 In the edge log:
 * `camera connected` for each camera;
 * `[STATS] in=… proc=…` every second: `proc` close to `in` means the AI keeps up;
@@ -122,6 +129,7 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `CPU_THREADS` | `4` | CPU threads used by the models |
 | `FRAME_WIDTH` / `FRAME_HEIGHT` | `1280` / `720` | Size of the frames the AI analyses |
 | `SENTINEL_CAMERAS` | empty | Fixed camera list (JSON) instead of the API |
+| `LOG_LEVEL` / `LOG_FORMAT` | `info` / `text` | Log detail (`debug` for per-frame detail) and line format (`json` for log tools) |
 | `CONF_VEHICLE`, `CONF_PLATE`, `OCR_MIN_CONF`, `PLATE_LOCK_SCORE` | see `.env.example` | Detection and plate thresholds |
 | `CONF_VEHICLE_TRACK` | `0.10` | Weaker vehicle boxes that only keep an existing track alive (a car behind a barrier) |
 | `PUBLISH_MATURE_ONLY` | `true` | Events carry only vehicles older than 1.5 s or with a locked plate (no ghost sessions) |

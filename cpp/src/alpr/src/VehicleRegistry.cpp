@@ -10,6 +10,8 @@
 #include "Log.h"
 
 namespace sentinel::alpr {
+
+constexpr core::Logger kLog{"VehicleRegistry"};
 namespace {
 
 enum class SizeGroup : std::uint8_t { kUnknown, kSmall, kTwoWheeler, kLarge };
@@ -184,12 +186,12 @@ VehicleState& VehicleRegistry::split_stitched(VehicleState& state, double now) {
   // The old state keeps its plate and expires normally; it no longer owns this track.
   state.track_id = -1;
   static_cast<void>(created.plates.submit(std::nullopt, 0.0, cfg_));
-  core::log_info("track split from a stitched vehicle: its plate reads disagree with the old plate",
-                 {{"camera", state.camera_id},
-                  {"track", std::to_string(created.track_id)},
-                  {"old_vehicle", state.stable_id},
-                  {"old_plate", old_plate},
-                  {"new_vehicle", created.stable_id}});
+  kLog.info("track split from a stitched vehicle: its plate reads disagree with the old plate",
+            {{"camera", state.camera_id},
+             {"track", std::to_string(created.track_id)},
+             {"old_vehicle", state.stable_id},
+             {"old_plate", old_plate},
+             {"new_vehicle", created.stable_id}});
   return created;
 }
 

@@ -15,6 +15,8 @@
 #include "Log.h"
 
 namespace sentinel::edge {
+
+constexpr core::Logger kLog{"FramePreview"};
 namespace {
 
 constexpr std::chrono::milliseconds kPollSlice{200};  // how often the worker checks for shutdown
@@ -82,8 +84,7 @@ void FramePreview::run() {
       send(*item);
       note_sent(item->timestamp);
     } catch (const std::exception& e) {
-      core::log_warn(std::string("preview frame not sent: ") + e.what(),
-                     {{"camera", item->camera_id}});
+      kLog.warn(std::string("preview frame not sent: ") + e.what(), {{"camera", item->camera_id}});
     }
   }
 }
@@ -100,11 +101,11 @@ void FramePreview::note_sent(double offered_at) {
   age_sum_ms_ += age_ms;
   age_max_ms_ = std::max(age_max_ms_, age_ms);
   if (now - report_start_ >= kReportSeconds) {
-    core::log_info("preview: sent=" + std::to_string(sent_) +
-                   " fps=" + std::to_string(static_cast<double>(sent_) / (now - report_start_)) +
-                   " avg_age_ms=" + std::to_string(age_sum_ms_ / static_cast<double>(sent_)) +
-                   " max_age_ms=" + std::to_string(age_max_ms_) +
-                   " dropped=" + std::to_string(queue_.dropped()));
+    kLog.info("preview: sent=" + std::to_string(sent_) +
+              " fps=" + std::to_string(static_cast<double>(sent_) / (now - report_start_)) +
+              " avg_age_ms=" + std::to_string(age_sum_ms_ / static_cast<double>(sent_)) +
+              " max_age_ms=" + std::to_string(age_max_ms_) +
+              " dropped=" + std::to_string(queue_.dropped()));
     report_start_ = now;
     sent_ = 0;
     age_sum_ms_ = 0.0;
@@ -139,7 +140,7 @@ void FramePreview::send(const PreviewFrame& frame) {
       if (attempt == 1 || stopping_.load()) {  // no reconnect attempt while shutting down
         throw;
       }
-      core::log_warn(std::string("preview: broker connection lost, reconnecting: ") + e.what());
+      kLog.warn(std::string("preview: broker connection lost, reconnecting: ") + e.what());
     }
   }
 }

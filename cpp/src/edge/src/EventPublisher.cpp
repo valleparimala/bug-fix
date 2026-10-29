@@ -10,6 +10,8 @@
 
 namespace sentinel::edge {
 
+constexpr core::Logger kLog{"EventPublisher"};
+
 EventPublisher::EventPublisher(IEventSink& sink, IdGenerator event_ids, WallClock clock,
                                int jpeg_quality)
     : sink_(sink),
@@ -33,7 +35,7 @@ bool EventPublisher::publish(const std::string& camera_id, const cv::Mat& frame,
     sink_.publish(event);
     return true;
   } catch (const std::exception& e) {
-    core::log_error(std::string("event not delivered: ") + e.what(), {{"camera", camera_id}});
+    kLog.error(std::string("event not delivered: ") + e.what(), {{"camera", camera_id}});
     return false;
   }
 }

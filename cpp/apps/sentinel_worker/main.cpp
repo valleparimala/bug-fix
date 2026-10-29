@@ -26,6 +26,8 @@
 
 namespace {
 
+constexpr sentinel::core::Logger kLog{"WorkerMain"};
+
 double unix_seconds() {
   return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
@@ -38,15 +40,15 @@ int main() {
   try {
     const core::EnvLookup env = core::AppConfig::process_env();
     core::init_logging(env);
-    core::log_info("starting", {{"service", "sentinel_worker"},
+    kLog.info("starting", {{"service", "sentinel_worker"},
                                 {"openvino", infer::backend_available("openvino") ? "yes" : "no"},
                                 {"rknn", infer::backend_available("rknn") ? "yes" : "no"}});
     const core::AppConfig config = core::AppConfig::from_env(env);
-    core::log_info("effective configuration:\n" + config.describe());
+    kLog.info("effective configuration:\n" + config.describe());
 
     const std::string models = env("SENTINEL_MODELS_DIR").value_or("/app/models");
 
-    core::log_info("loading models from " + models);
+    kLog.info("loading models from " + models);
     infer::ModelSet models_loaded = infer::load_models(config, models);
     core::UuidGenerator vehicle_ids;
     sentinel::pipeline::AlprPipeline pipeline(
@@ -72,15 +74,15 @@ int main() {
                core::shutdown_requested());
 
     const auto& s = worker.stats();
-    core::log_info("messages=" + std::to_string(s.messages) + " events=" +
+    kLog.info("messages=" + std::to_string(s.messages) + " events=" +
                    std::to_string(s.events_published) + " bad=" + std::to_string(s.bad_messages) +
                    " errors=" + std::to_string(s.processing_errors));
     return 0;
   } catch (const core::ConfigError& e) {
-    core::log_error(std::string("invalid configuration: ") + e.what());
+    kLog.error(std::string("invalid configuration: ") + e.what());
     return 1;
   } catch (const std::exception& e) {
-    core::log_error(std::string("fatal: ") + e.what());
+    kLog.error(std::string("fatal: ") + e.what());
     return 2;
   }
 }

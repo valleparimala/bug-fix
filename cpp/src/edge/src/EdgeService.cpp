@@ -11,6 +11,8 @@
 
 namespace sentinel::edge {
 
+constexpr core::Logger kLog{"EdgeService"};
+
 // Supervisor + inference loop. Reading cameras is CameraReader's job, building events
 // EventPublisher's.
 struct EdgeService::Impl {
@@ -49,8 +51,7 @@ struct EdgeService::Impl {
         }
       } catch (const std::exception& e) {
         ++counters.inference_errors;
-        core::log_error(std::string("inference failed: ") + e.what(),
-                        {{"camera", item->camera_id}});
+        kLog.error(std::string("inference failed: ") + e.what(), {{"camera", item->camera_id}});
       }
     }
   }
@@ -61,7 +62,7 @@ struct EdgeService::Impl {
       const auto cfg = std::find_if(wanted.begin(), wanted.end(),
                                     [&](const CameraConfig& c) { return c.id == it->first; });
       if (cfg == wanted.end() || cfg->url != it->second->config().url) {
-        core::log_info("camera stopped (removed or changed)", {{"camera", it->first}});
+        kLog.info("camera stopped (removed or changed)", {{"camera", it->first}});
         it->second->stop();
         it = readers.erase(it);
       } else {
@@ -81,15 +82,14 @@ struct EdgeService::Impl {
 
   void log_stats() const {
     const EdgeStats s = snapshot();
-    core::log_info("stats: cameras=" + std::to_string(s.cameras_running) + " read=" +
-                   std::to_string(s.frames_read) + " gated=" + std::to_string(s.frames_gated) +
-                   " queued=" + std::to_string(s.frames_queued) +
-                   " dropped=" + std::to_string(s.frames_dropped) +
-                   " inferred=" + std::to_string(s.frames_inferred) +
-                   " events=" + std::to_string(s.events_published) +
-                   " event_failures=" + std::to_string(s.event_failures) +
-                   " source_errors=" + std::to_string(s.source_errors) +
-                   " stream_lag_ms=" + std::to_string(s.stream_lag_ms));
+    kLog.info("stats: cameras=" + std::to_string(s.cameras_running) + " read=" +
+              std::to_string(s.frames_read) + " gated=" + std::to_string(s.frames_gated) +
+              " queued=" + std::to_string(s.frames_queued) + " dropped=" +
+              std::to_string(s.frames_dropped) + " inferred=" + std::to_string(s.frames_inferred) +
+              " events=" + std::to_string(s.events_published) +
+              " event_failures=" + std::to_string(s.event_failures) +
+              " source_errors=" + std::to_string(s.source_errors) +
+              " stream_lag_ms=" + std::to_string(s.stream_lag_ms));
   }
 
   [[nodiscard]] EdgeStats snapshot() const {
@@ -151,8 +151,8 @@ struct EdgeService::Impl {
           directory_failing = false;
         } catch (const DirectoryError& e) {
           if (!directory_failing) {
-            core::log_error(std::string("camera list unavailable, keeping current cameras: ") +
-                            e.what());
+            kLog.error(std::string("camera list unavailable, keeping current cameras: ") +
+                       e.what());
           }
           directory_failing = true;
         }
