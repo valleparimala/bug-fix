@@ -26,7 +26,13 @@ bool EventPublisher::publish(const std::string& camera_id, const cv::Mat& frame,
   event.event_id = event_ids_();
   event.camera_id = camera_id;
   event.timestamp = clock_();
-  event.detections = result.detections;
+  // Only vehicles that have matured (or found a plate) are reported: a young track that happens to
+  // share a frame with a publishing vehicle is usually a one-frame flicker, not a new vehicle.
+  for (const events::VehicleDetection& d : result.detections) {
+    if (d.mature) {
+      event.detections.push_back(d);
+    }
+  }
   event.situations = result.situations;
   event.frame_data = core::base64_encode(jpeg);
   try {

@@ -71,6 +71,22 @@ TEST(EventPublisher, BuildsTheEventWithAJpegOfTheFrameAndDeliversIt) {
   EXPECT_EQ((*jpeg)[1], 0xD8);
 }
 
+TEST(EventPublisher, LeavesYoungTracksOutOfTheEvent) {
+  CaptureSink sink;
+  edge::EventPublisher publisher(sink, [] { return "e"; }, [] { return 1.0; }, 85);
+  const cv::Mat frame(48, 64, CV_8UC3, cv::Scalar(10, 100, 200));
+  pipeline::FrameResult r = one_car();
+  events::VehicleDetection flicker;
+  flicker.class_name = "truck";
+  flicker.stable_vehicle_id = "cam_2";
+  flicker.mature = false;
+  r.detections.push_back(flicker);
+  EXPECT_TRUE(publisher.publish("cam", frame, r));
+  ASSERT_EQ(sink.count(), 1U);
+  ASSERT_EQ(sink.received()[0].detections.size(), 1U);
+  EXPECT_EQ(sink.received()[0].detections[0].stable_vehicle_id, "cam_1");
+}
+
 TEST(EventPublisher, ADeliveryFailureIsReportedNotThrown) {
   CaptureSink sink;
   sink.fail = true;

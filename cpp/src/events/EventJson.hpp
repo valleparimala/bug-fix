@@ -18,6 +18,9 @@ struct VehicleDetection {
   std::string stable_vehicle_id;
   std::optional<std::string> license_plate;  // only once locked
   double first_seen{0.0};
+  // False while the vehicle is still a young track that has neither passed the maturity wait nor
+  // found a plate; such detections are kept out of published events (they are mostly flicker).
+  bool mature{true};
 };
 
 struct DetectionEvent {

@@ -55,6 +55,14 @@ void log_identity(const alpr::ObserveResult& observed, const std::string& camera
   }
 }
 
+// Score floor of the vehicle detector. Boxes between this floor and CONF_VEHICLE only feed the
+// tracker's low-score association.
+double detector_floor(const core::AppConfig& config) {
+  return config.track_detector_conf > 0.0
+             ? std::min(config.track_detector_conf, config.conf_vehicle)
+             : config.conf_vehicle;
+}
+
 }  // namespace
 
 AlprPipeline::AlprPipeline(core::AppConfig config,
@@ -93,7 +101,7 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
   std::vector<infer::RawBox> raw;
   {
     const auto timer = stats_->timer("det");
-    raw = vehicle_detector_->predict(frame, config_.conf_vehicle);
+    raw = vehicle_detector_->predict(frame, detector_floor(config_));
   }
   const double now = clock_();
 
@@ -186,6 +194,7 @@ void AlprPipeline::decide_publish(FrameResult& result, double now) {
     if (events::should_publish(*state, d.license_plate.has_value(), now, config_)) {
       result.publish = true;
     }
+    d.mature = state->published_initial || state->has_plate;
   }
 }
 

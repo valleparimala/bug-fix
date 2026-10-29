@@ -73,6 +73,10 @@ struct AppConfig {
   int bytetrack_lost_buffer{90};
   double bytetrack_min_matching_threshold{0.4};
   int bytetrack_frame_rate{5};
+  // Lowest vehicle score handed to the tracker; 0 = CONF_VEHICLE. Below CONF_VEHICLE, ByteTrack
+  // uses a box only to keep an existing track alive (its second, low-score association), never to
+  // start one.
+  double track_detector_conf{0.0};
 
   // Event publishing
   double new_track_maturity_sec{1.5};

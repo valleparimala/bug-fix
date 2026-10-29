@@ -25,6 +25,7 @@ void require(bool ok, const std::string& message) {
 void validate(const AppConfig& c) {
   const auto unit = [](double v) { return v >= 0.0 && v <= 1.0; };
   require(unit(c.conf_vehicle), "CONF_VEHICLE must be within [0, 1]");
+  require(unit(c.track_detector_conf), "TRACK_DETECTOR_CONF must be within [0, 1]");
   require(unit(c.conf_plate), "CONF_PLATE must be within [0, 1]");
   require(unit(c.ocr_min_conf), "OCR_MIN_CONF must be within [0, 1]");
   require(unit(c.nms_threshold), "NMS_THRESHOLD must be within [0, 1]");
@@ -104,6 +105,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("bytetrack_lost_buffer", c.bytetrack_lost_buffer);
   r.read("bytetrack_min_matching_threshold", c.bytetrack_min_matching_threshold);
   r.read("bytetrack_frame_rate", c.bytetrack_frame_rate);
+  r.read("track_detector_conf", c.track_detector_conf);
   r.read("new_track_maturity_sec", c.new_track_maturity_sec);
   r.read("event_heartbeat_seconds", c.event_heartbeat_seconds);
   r.read("stage1_target_size", c.stage1_target_size);

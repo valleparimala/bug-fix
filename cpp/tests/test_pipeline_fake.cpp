@@ -136,6 +136,37 @@ pipeline::FrameResult step(Rig& rig, const std::string& camera, double now) {
   return out;
 }
 
+// A vehicle whose score sags below CONF_VEHICLE for a while (glare, a barrier crossing it).
+std::vector<pipeline::FrameResult> run_sagging_vehicle(bool low_score_floor) {
+  struct State {
+    int frame{0};
+    double now{0.0};
+  };
+  auto st = std::make_shared<State>();
+  auto vehicles = fake_detector([st] {
+    const float score = st->frame < 5 ? 0.9F : 0.3F;
+    return Found{{100, 100, 300, 250}, 1, score};
+  });
+  auto plates = fake_detector([] { return Found{}; });
+  const core::AppConfig cfg =
+      core::AppConfig::from_env([&](std::string_view name) -> std::optional<std::string> {
+        if (name == "RABBITMQ_URL") return std::string("amqp://x");
+        if (name == "TRACK_DETECTOR_CONF" && low_score_floor) return std::string("0.2");
+        return std::nullopt;
+      });
+  int counter = 0;
+  pipeline::AlprPipeline pipeline(
+      cfg, std::move(vehicles), std::move(plates),
+      fake_ocr("KA01AB1234", 0.9F, std::filesystem::temp_directory_path() / "sentinel_floor.txt"),
+      [counter]() mutable { return std::to_string(++counter); }, [st] { return st->now; });
+  std::vector<pipeline::FrameResult> out;
+  for (; st->frame < 10; ++st->frame) {
+    st->now = 0.2 * st->frame;
+    out.push_back(pipeline.process("cam", cv::Mat(400, 640, CV_8UC3, cv::Scalar(30, 30, 30))));
+  }
+  return out;
+}
+
 }  // namespace
 
 TEST(AlprPipelineFake, TracksOneVehicleLocksItsPlateAndPublishesWhenMature) {
@@ -333,4 +364,18 @@ TEST(AlprPipelineFake, CountsEveryFrameItReceivesAndProcesses) {
   for (int i = 0; i < 3; ++i) (void)pipe->process("cam1", cv::Mat(400, 640, CV_8UC3));
   EXPECT_EQ(pipe->stats()->counter("frames_in"), 3);
   EXPECT_EQ(pipe->stats()->counter("frames_proc"), 3);
+}
+
+TEST(AlprPipelineFake, LowScoreBoxesKeepATrackAliveOnlyWhenTheTrackerFloorIsLowered) {
+  const auto without = run_sagging_vehicle(false);
+  const auto with = run_sagging_vehicle(true);
+  ASSERT_EQ(without.size(), 10U);
+  ASSERT_EQ(with.size(), 10U);
+  ASSERT_EQ(with[0].detections.size(), 1U);
+  const int born_as = with[0].detections[0].track_id;
+  for (std::size_t i = 5; i < 10; ++i) {
+    EXPECT_TRUE(without[i].detections.empty()) << "frame " << i;  // under CONF_VEHICLE: invisible
+    ASSERT_EQ(with[i].detections.size(), 1U) << "frame " << i;  // kept alive by the low-score pass
+    EXPECT_EQ(with[i].detections[0].track_id, born_as);
+  }
 }
