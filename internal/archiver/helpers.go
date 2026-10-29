@@ -14,9 +14,15 @@ func classifySeverity(situations []models.SituationLabel) models.Severity {
 		switch s {
 		case "fire", "fight":
 			return models.SeverityCritical
+		// Vehicle categories from the C++ edge service (cpp/src/pipeline/include/VehicleClasses.h):
+		// every vehicle at the gate is a critical event for this ALPR deployment.
+		case "vehicle", "car", "suv", "van", "bus", "motorcycle", "truck", "pickup_truck",
+			"machinery_vehicle", "sports_car", "scooter", "tricycle", "fire_truck", "heavy_truck",
+			"ambulance", "rickshaw":
+			return models.SeverityCritical
 		case "smoke", "ppe-violation", "crowd":
 			return models.SeverityWarning
-		case "animal", "person", "vehicle":
+		case "animal", "person":
 			return models.SeverityLow
 		}
 	}
