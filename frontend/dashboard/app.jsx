@@ -173,11 +173,15 @@ function App(){
               ts: new Date(evt.occurred_at || evt.started_at || Date.now()),
               type: (evt.class_name || evt.event_type || 'vehicle').toLowerCase(),
               camId: evt.camera_id,
+              // The API joins the camera name (also for deleted cameras), so history keeps the name
+              camName: evt.camera_name || null,
 
               // ── ADD THE PLATE STRING TO THE NOTIFICATION TEXT HERE ──
               note: `${(evt.event_type || evt.class_name || 'Vehicle').toUpperCase()} DETECTED${plateStr}`,
 
-              sev: isAcked ? 'low' : (status === 'active' ? 'critical' : 'medium'),
+              // Severity stored by the archiver (low / warning / critical), not derived from the session
+              // status: a session that closes (e.g. after its camera is deleted) keeps its severity.
+              sev: isAcked ? 'low' : ({ critical: 'critical', warning: 'medium', low: 'low' }[String(evt.severity || '').toLowerCase()] || 'medium'),
               status: status,
               conf: evt.confidence || evt.peak_confidence || 0.85,
               ClipPath: evt.clip_path || null,

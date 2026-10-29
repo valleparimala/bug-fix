@@ -5,7 +5,9 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
   function getCamera(notification) {
     const x = notification?.inc || {};
     const cameras = window.CAMERAS || [];
-    return cameras.find(camera => String(camera.id) === String(x.camId)) || { id: x.camId || '', name: x.camId || 'Camera', location: '' };
+    // Live cameras first; a deleted camera is no longer in the list, so fall back to the name the event
+    // carries from the API, and only then to the id.
+    return cameras.find(camera => String(camera.id) === String(x.camId)) || { id: x.camId || '', name: x.camName || x.camId || 'Camera', location: '' };
   }
 
   function getConfidence(notification) {
