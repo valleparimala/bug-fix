@@ -53,8 +53,8 @@ macOS, Docker Engine on Linux). No Python or C++ compiler is needed on the host.
 
 ### Step 1: Clone and configure
 ```bash
-git clone -b cpp-on-pi-optimization https://github.com/Hanyaa-Technologies/SENTINEL-AI---CCTV-INTELLIGENCE.git
-cd SENTINEL-AI---CCTV-INTELLIGENCE
+git clone -b cpp-on-pi-optimization https://github.com/Hanyaa-Technologies/EDGE-SENTINEL-AI.git
+cd EDGE-SENTINEL-AI
 cp .env.example .env
 ```
 
@@ -96,6 +96,16 @@ Rebuilds are incremental: after a change, the edge recompiles only the changed C
 services recompile only changed packages. A C++ change does not rebuild the Go images, and the reverse
 also holds. If a build ever behaves oddly, clear these build caches with
 `docker builder prune --filter type=exec.cachemount` and build again.
+
+**Sharing a build with testers.** Testers don't need to clone and build. Pack a ready-to-run build
+(images, models, compose file, about 400 MB) into one file and send it:
+```bash
+tools/build-share/export_build.sh            # writes sentinel-build_<commit>_<date>.tar
+```
+The tester, on a Linux x86 machine with Docker, runs `tar -xf <file>`, then `./install.sh` inside the
+folder: about 1 minute, and no git, compiler or model conversion. The tester then adds their cameras in
+the dashboard. Installing a newer build the same way keeps their data. For comparison, a first build
+from scratch takes about 35 minutes, 31 of them for the Python model-converter image.
 
 ### Step 4: Check that it works
 ```bash

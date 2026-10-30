@@ -1,0 +1,20 @@
+SENTINEL AI TEST BUILD
+======================
+
+Needs: a Linux machine (x86_64) with Docker Engine and the Docker Compose plugin.
+Nothing else: no git, no compilers, no model files to download.
+
+Install or update
+  tar -xf sentinel-build_<commit>_<date>.tar
+  cd sentinel-build_<commit>_<date>
+  ./install.sh
+
+Then open http://localhost:5173 and add your cameras (RTSP or ONVIF).
+Installing a newer build the same way keeps the database and events.
+
+Useful commands
+  docker logs -f sentinel-ai-edge        live log of the AI service
+  docker stats                           CPU and memory per service
+  ./install.sh stop                      stop everything (data is kept)
+
+BUILD_INFO.txt says which version (git commit) this build is. Quote it when reporting a problem.
