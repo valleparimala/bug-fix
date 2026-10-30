@@ -97,19 +97,6 @@ services recompile only changed packages. A C++ change does not rebuild the Go i
 also holds. If a build ever behaves oddly, clear these build caches with
 `docker builder prune --filter type=exec.cachemount` and build again.
 
-**Without building (ready images).** On every push to `cpp-on-pi-optimization`, CI
-([.github/workflows/images.yml](.github/workflows/images.yml)) builds all images for x86 and ARM64
-and publishes them to GitHub Container Registry. A machine can pull them instead of building:
-```bash
-docker login ghcr.io          # once: GitHub user + a token with read:packages
-cd infra/docker
-docker compose -f docker-compose.yml -f docker-compose.registry.yml pull
-docker compose -f docker-compose.yml -f docker-compose.registry.yml up -d
-```
-Docker picks the variant matching the machine's CPU. Set `SENTINEL_TAG=sha-<commit>` to run, or roll
-back to, a specific build. The ARM64 edge image targets Rockchip RK3588 boards (NPU, `.rknn` models;
-see `cpp/docs/CUTOVER.md`).
-
 ### Step 4: Check that it works
 ```bash
 docker ps                                   # edge, api, archiver, dashboard, rabbitmq, postgres, redis, minio
