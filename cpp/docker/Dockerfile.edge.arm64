@@ -4,9 +4,11 @@
 #
 #   docker buildx build --platform linux/arm64 -f cpp/docker/Dockerfile.edge.arm64 -t sentinel-edge:arm64 --load cpp
 #
-# On an x86 machine this runs under QEMU emulation (slow but exact). The build stage runs the logic and
-# RKNN-backend tests (against the runtime test double) before the production binary is linked against the
-# real librknnrt, so a broken ARM build fails here and not on the board.
+# On an x86 machine this runs under QEMU emulation (slow but exact). By default only the production
+# binary is compiled: the tests do not belong on the device and roughly double the build time. The same
+# ARM configuration is tested on developer machines (`dev.sh rknn` / `dev.ps1 rknn`) and in CI
+# (cpp-build.yml, build-rknn). To also build and run the tests here, against the runtime test double,
+# before the production binary is linked: add --build-arg RUN_TESTS=ON.
 # Models are NOT baked in: mount cpp/models (*.rknn from scripts/export_rknn.py) at /app/models.
 # The container needs the NPU device: --device /dev/dri --device /dev/rknpu (driver >= 0.9.x).
 
@@ -27,12 +29,17 @@ COPY tests ./tests
 COPY third_party/rknn ./third_party/rknn
 
 # Build trees live in a cache mount (separate from the x86 one): Ninja recompiles only what changed.
-# 1) tests with the runtime test double
+# 1) optional: tests with the runtime test double (RUN_TESTS=ON)
+ARG RUN_TESTS=OFF
 RUN --mount=type=cache,target=/build,id=sentinel-edge-arm64 \
-    cmake -S . -B /build/test -G Ninja -DCMAKE_BUILD_TYPE=Release \
-        -DSENTINEL_WITH_OPENVINO=OFF -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON \
-    && cmake --build /build/test \
-    && ctest --test-dir /build/test --output-on-failure
+    if [ "$RUN_TESTS" = "ON" ]; then \
+      cmake -S . -B /build/test -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DSENTINEL_WITH_OPENVINO=OFF -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON \
+      && cmake --build /build/test \
+      && ctest --test-dir /build/test --output-on-failure; \
+    else \
+      echo "tests skipped (RUN_TESTS=$RUN_TESTS)"; \
+    fi
 # 2) production binary against the real librknnrt.so
 RUN --mount=type=cache,target=/build,id=sentinel-edge-arm64 \
     cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_BUILD_TESTS=OFF \

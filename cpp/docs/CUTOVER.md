@@ -22,7 +22,7 @@ The reference is the original Python worker callback; the candidate is the C++ p
 |---|---|---|
 | Intel N100: VAAPI/QSV decode | `EDGE_HWACCEL=vaapi EDGE_HWACCEL_DEVICE=/dev/dri/renderD128`, check "hwaccel" in the camera start log and CPU use | [ ] |
 | NVIDIA NVDEC decode (verified on RTX 5050) | `EDGE_HWACCEL=cuda` (or `auto`), container started with `--gpus all` and `NVIDIA_DRIVER_CAPABILITIES=compute,video,utility`; look for "hardware decoding enabled: cuda" | [x] |
-| RK3588: build | `docker build -f cpp/docker/Dockerfile.edge.arm64 ...` or native `-DSENTINEL_WITH_RKNN=ON -DSENTINEL_WITH_OPENVINO=OFF` | [ ] |
+| RK3588: build | `docker build -f cpp/docker/Dockerfile.edge.arm64 ...` (production binary only; `--build-arg RUN_TESTS=ON` also runs the tests) or native `-DSENTINEL_WITH_RKNN=ON -DSENTINEL_WITH_OPENVINO=OFF -DSENTINEL_BUILD_TESTS=OFF` | [ ] |
 | RK3588: models | `python cpp/scripts/export_rknn.py` -> `cpp/models/*.rknn`; INT8 needs a calibration set of real frames | [ ] |
 | RK3588: accuracy | RKNN vs ONNX comparison in `rknn_report.json`, then step 1 above on the board | [ ] |
 | 24 h soak | `docker stats` / `/proc/<pid>/status` RSS every 5 min: flat memory, no restarts, queue drops stay near 0 | [ ] |

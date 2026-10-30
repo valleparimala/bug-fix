@@ -63,6 +63,9 @@ on the `edge` service shows per-frame detail. The model files must exist first (
   `SENTINEL_PLATFORM=` (no flag). `tsan` is not available under emulation; run it on x86 Linux or leave it to CI.
 * **Building for an ARM64 board** (Rockchip RK3588, Raspberry Pi class): `docker buildx build --platform
   linux/arm64 -f cpp/docker/Dockerfile.edge.arm64 -t sentinel-edge:arm64 --load cpp`. This works from any host.
+  It compiles only the production binary; the tests are not built for the device. The ARM configuration
+  is tested on developer machines with `dev.sh rknn` (Windows: `dev.ps1 rknn`) and in CI. To also build
+  and run the tests inside this image, add `--build-arg RUN_TESTS=ON`.
 * **Files written by containers.** The containers run as root; `dev.sh` hands anything it writes into the repo
   (models, test data, formatted sources) back to your user. On Windows the question does not arise.
 * **Line endings.** `.gitattributes` keeps `*.sh`, Dockerfiles and `models/en_dict.txt` as LF even on a Windows
