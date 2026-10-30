@@ -1,0 +1,9 @@
+# Build context of the images built from the repository root (api, archiver, alerting, dashboard).
+# Allow-list: send only what those Dockerfiles copy, so videos/, cpp/ (its own context) and docs never
+# reach the builder and a change there does not rebuild the Go services.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!frontend/dashboard/

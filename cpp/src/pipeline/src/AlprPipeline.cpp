@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "EventGate.h"
 #include "Geometry.h"
@@ -11,6 +13,8 @@
 #include "VehicleClasses.h"
 
 namespace sentinel::pipeline {
+
+constexpr core::Logger kLog{"AlprPipeline"};
 namespace {
 
 std::shared_ptr<PipelineStats> stats_or_new(std::shared_ptr<PipelineStats> stats,
@@ -31,7 +35,7 @@ class StatsFlush {
     const double wall =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     if (const auto line = stats_.maybe_flush(wall, registry_.size())) {
-      core::log_info(*line);
+      kLog.info(*line);
     }
   }
 
@@ -43,15 +47,14 @@ class StatsFlush {
 void log_identity(const alpr::ObserveResult& observed, const std::string& camera_id, int track_id,
                   const std::string& category) {
   if (observed.stitched) {
-    core::log_debug("track stitched onto an existing vehicle",
-                    {{"camera", camera_id},
-                     {"vehicle", observed.state.stable_id},
-                     {"track", std::to_string(track_id)}});
+    kLog.debug("track stitched onto an existing vehicle", {{"camera", camera_id},
+                                                           {"vehicle", observed.state.stable_id},
+                                                           {"track", std::to_string(track_id)}});
   } else if (observed.is_new && core::log_enabled(core::LogLevel::kDebug)) {
-    core::log_debug("new vehicle", {{"camera", camera_id},
-                                    {"vehicle", observed.state.stable_id},
-                                    {"track", std::to_string(track_id)},
-                                    {"class", category}});
+    kLog.debug("new vehicle", {{"camera", camera_id},
+                               {"vehicle", observed.state.stable_id},
+                               {"track", std::to_string(track_id)},
+                               {"class", category}});
   }
 }
 
@@ -104,6 +107,8 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
   std::vector<infer::RawBox> raw;
   {
     const auto timer = stats_->timer("det");
+    // Down to TRACK_DETECTOR_CONF: ByteTrack uses the weaker boxes only to keep existing tracks
+    // alive (a car half hidden by a barrier); a new track still needs conf_vehicle.
     raw = vehicle_detector_->predict(frame, detector_floor(config_));
   }
   const double now = clock_();
@@ -149,11 +154,11 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
 
   decide_publish(result, now);
   if (core::log_enabled(core::LogLevel::kDebug)) {
-    core::log_debug("frame processed", {{"camera", camera_id},
-                                        {"raw_detections", std::to_string(raw.size())},
-                                        {"tracked", std::to_string(tracked.size())},
-                                        {"active_vehicles", std::to_string(registry_.size())},
-                                        {"publish", result.publish ? "true" : "false"}});
+    kLog.debug("frame processed", {{"camera", camera_id},
+                                   {"raw_detections", std::to_string(raw.size())},
+                                   {"tracked", std::to_string(tracked.size())},
+                                   {"active_vehicles", std::to_string(registry_.size())},
+                                   {"publish", result.publish ? "true" : "false"}});
   }
   return result;
 }
@@ -201,24 +206,50 @@ void AlprPipeline::note_frame_time(const std::string& camera_id, double now) {
   }
 }
 
-// Debounced publish decision (updates each vehicle's publish state).
+// Debounced publish decision (updates each vehicle's publish state). Two filters decide what a
+// published event carries: a vehicle without a plate must have travelled EVENT_MIN_TRAVEL (drops
+// fixed objects), and with publish_mature_only it must also have matured or have a locked plate,
+// so a one-frame noise track in the same frame is not sent along with the vehicle that triggered
+// the event.
 void AlprPipeline::decide_publish(FrameResult& result, double now) {
-  for (events::VehicleDetection& d : result.detections) {
+  std::vector<bool> eligible(result.detections.size(), true);
+  for (std::size_t i = 0; i < result.detections.size(); ++i) {
+    events::VehicleDetection& d = result.detections[i];
     alpr::VehicleState* state = registry_.find(d.stable_vehicle_id);
     if (state == nullptr) {
+      eligible[i] = false;
       continue;
     }
     d.first_seen = state->first_seen;
     const bool has_plate = d.license_plate.has_value();
     if (!has_plate && state->travel < config_.event_min_travel) {
       d.mature = false;  // never moved and no plate: most likely a fixed object, not a vehicle
+      eligible[i] = false;
       continue;
     }
     if (events::should_publish(*state, has_plate, now, config_)) {
       result.publish = true;
     }
     d.mature = state->published_initial || state->has_plate;
+    eligible[i] = (now - state->first_seen) >= config_.new_track_maturity_sec || has_plate;
   }
+  if (!result.publish || !config_.publish_mature_only) {
+    return;
+  }
+  std::vector<events::VehicleDetection> kept;
+  std::vector<std::string> situations;
+  for (std::size_t i = 0; i < result.detections.size(); ++i) {
+    if (!eligible[i]) {
+      continue;
+    }
+    const std::string& category = result.detections[i].class_name;
+    if (std::find(situations.begin(), situations.end(), category) == situations.end()) {
+      situations.push_back(category);
+    }
+    kept.push_back(std::move(result.detections[i]));
+  }
+  result.detections = std::move(kept);
+  result.situations = std::move(situations);
 }
 
 }  // namespace sentinel::pipeline

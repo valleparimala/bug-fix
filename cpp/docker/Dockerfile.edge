@@ -6,15 +6,20 @@
 #
 # Models are NOT baked in (private weights): mount cpp/models at /app/models (see dev.ps1 export).
 
+# syntax=docker/dockerfile:1
 ARG BUILDER=sentinel-cpp-dev
 FROM ${BUILDER} AS build
 WORKDIR /src/cpp
 COPY CMakeLists.txt ./
 COPY src ./src
 COPY apps ./apps
-RUN cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_BUILD_TESTS=OFF \
+# The build tree lives in a cache mount, so Ninja recompiles only the files that changed since the
+# last build. The mount is not part of the image: the stripped binary is copied out of it.
+# Clear it with: docker builder prune --filter type=exec.cachemount
+RUN --mount=type=cache,target=/build,id=sentinel-edge-amd64 \
+    cmake -S . -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_BUILD_TESTS=OFF \
     && cmake --build /build --target sentinel_edge \
-    && strip /build/sentinel_edge
+    && strip -o /sentinel_edge /build/sentinel_edge
 
 FROM ubuntu:24.04 AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
@@ -35,7 +40,7 @@ COPY --from=build /opt/openvino/runtime/lib/intel64/libopenvino_ir_frontend.so.*
 COPY --from=build /opt/openvino/runtime/3rdparty/tbb/lib/libtbb.so.* /opt/openvino/lib/
 COPY --from=build /opt/openvino/runtime/3rdparty/tbb/lib/libtbbbind_2_5.so.* /opt/openvino/lib/
 COPY --from=build /opt/openvino/runtime/3rdparty/tbb/lib/libhwloc.so.* /opt/openvino/lib/
-COPY --from=build /build/sentinel_edge /usr/local/bin/sentinel_edge
+COPY --from=build /sentinel_edge /usr/local/bin/sentinel_edge
 
 ENV LD_LIBRARY_PATH=/opt/openvino/lib \
     SENTINEL_MODELS_DIR=/app/models

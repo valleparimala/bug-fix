@@ -74,8 +74,8 @@ Everything runs in **Docker**: the Go services, the C++ edge service, PostgreSQL
 
 ### Step 1: Clone and configure
 ```bash
-git clone -b cpp-on-pi-optimization https://github.com/Hanyaa-Technologies/SENTINEL-AI---CCTV-INTELLIGENCE.git
-cd SENTINEL-AI---CCTV-INTELLIGENCE
+git clone -b cpp-on-pi-optimization https://github.com/Hanyaa-Technologies/EDGE-SENTINEL-AI.git
+cd EDGE-SENTINEL-AI
 cp .env.example .env
 ```
 
@@ -113,12 +113,34 @@ Optional:
 
 Stop with `docker compose -f infra/docker/docker-compose.yml stop` (keeps all data) or `down`.
 
+Rebuilds are incremental: after a change, the edge recompiles only the changed C++ files, and the Go
+services recompile only changed packages. A C++ change does not rebuild the Go images, and the reverse
+also holds. If a build ever behaves oddly, clear these build caches with
+`docker builder prune --filter type=exec.cachemount` and build again.
+
+**Sharing a build with testers.** Testers don't need to clone and build. Pack a ready-to-run build
+(images, models, compose file, about 400 MB) into one file and send it:
+```bash
+tools/build-share/export_build.sh            # writes sentinel-build_<commit>_<date>.tar
+```
+The tester, on a Linux x86 machine with Docker, runs `tar -xf <file>`, then `./install.sh` inside the
+folder: about 1 minute, and no git, compiler or model conversion. The tester then adds their cameras in
+the dashboard. Installing a newer build the same way keeps their data. For comparison, a first build
+from scratch takes about 35 minutes, 31 of them for the Python model-converter image.
+
 ### Step 4: Check that it works
 ```bash
 docker ps                                   # edge, api, archiver, dashboard, rabbitmq, postgres, redis
 docker logs -f sentinel-ai-edge             # Ctrl+C to leave
 docker stats sentinel-ai-edge --no-stream   # CPU and memory
 ```
+Every edge log line reads `time | LEVEL | SENTINELAI | Class | message | fields`, for example:
+```
+2026-10-29T18:09:44.937Z | INFO  | SENTINELAI | PlateReader     | plate locked | camera=cam1 plate=AP29BX2586 reads=16
+```
+Filter by class with `docker logs sentinel-ai-edge 2>&1 | grep "| PlateReader"` (Windows: `Select-String "PlateReader"`),
+or by level with `grep "| ERROR"`. Set `LOG_FORMAT=json` for one JSON object per line instead.
+
 In the edge log:
 * `camera connected` for each camera;
 * `[STATS] in=… proc=…` every second: `proc` close to `in` means the AI keeps up;
@@ -143,7 +165,12 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `CPU_THREADS` | `4` | CPU threads used by the models |
 | `FRAME_WIDTH` / `FRAME_HEIGHT` | `1280` / `720` | Size of the frames the AI analyses |
 | `SENTINEL_CAMERAS` | empty | Fixed camera list (JSON) instead of the API |
+| `LOG_LEVEL` / `LOG_FORMAT` | `info` / `text` | Log detail (`debug` for per-frame detail) and line format (`json` for log tools) |
 | `CONF_VEHICLE`, `CONF_PLATE`, `OCR_MIN_CONF`, `PLATE_LOCK_SCORE` | see `.env.example` | Detection and plate thresholds |
+| `TRACK_DETECTOR_CONF` | `0.2` | Weaker vehicle boxes that only keep an existing track alive (a car behind a barrier) |
+| `TRACK_PAUSE_CREDIT_SEC` | `60` | A vehicle waiting at a barrier (camera quiet) keeps its identity this long |
+| `EVENT_MIN_TRAVEL` | `0.05` | A vehicle without a plate is reported only after it has moved (drops parked ghosts and fixed objects) |
+| `PUBLISH_MATURE_ONLY` | `true` | Events carry only vehicles older than 1.5 s or with a locked plate (no one-frame duplicate incidents) |
 
 All settings are listed in `.env.example` and `cpp/src/edge/include/EdgeConfig.h`.
 

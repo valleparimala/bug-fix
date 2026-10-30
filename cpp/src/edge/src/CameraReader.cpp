@@ -8,6 +8,8 @@
 
 namespace sentinel::edge {
 
+constexpr core::Logger kLog{"CameraReader"};
+
 namespace {
 constexpr std::chrono::milliseconds kSleepSlice{50};  // how often a sleeping reader checks stop()
 }  // namespace
@@ -26,8 +28,7 @@ CameraReader::~CameraReader() { stop(); }
 
 void CameraReader::start() {
   thread_ = std::thread([this] { run(); });
-  core::log_info("camera started",
-                 {{"camera", config_.id}, {"source", core::redact_url(config_.url)}});
+  kLog.info("camera started", {{"camera", config_.id}, {"source", core::redact_url(config_.url)}});
 }
 
 void CameraReader::stop() {
@@ -71,7 +72,7 @@ void CameraReader::stream_once(const ingest::SourceOptions& source_options) {
     ~ClearCurrent() { owner.set_current(nullptr); }
   };
   const ClearCurrent clear_current{*this};
-  core::log_info(
+  kLog.info(
       "camera connected",
       {{"camera", config_.id}, {"decode", source->hardware_decoding() ? "hardware" : "software"}});
   lag_started_ = false;  // a new connection starts a new measurement
@@ -131,7 +132,7 @@ void CameraReader::run() {
     try {
       stream_once(source_options);
       if (!stop_.load()) {
-        core::log_warn("stream ended, reconnecting", who);
+        kLog.warn("stream ended, reconnecting", who);
         interruptible_sleep(options_.reconnect_delay);
       }
     } catch (const ingest::SourceError& e) {
@@ -139,14 +140,14 @@ void CameraReader::run() {
         break;
       }
       ++counters_.source_errors;
-      core::log_error(std::string("camera source error, retrying: ") + e.what(), who);
+      kLog.error(std::string("camera source error, retrying: ") + e.what(), who);
       interruptible_sleep(options_.reconnect_delay);
     } catch (const std::exception& e) {
       if (stop_.load()) {
         break;
       }
       ++counters_.source_errors;
-      core::log_error(std::string("unexpected camera error: ") + e.what(), who);
+      kLog.error(std::string("unexpected camera error: ") + e.what(), who);
       interruptible_sleep(options_.reconnect_delay);
     }
   }

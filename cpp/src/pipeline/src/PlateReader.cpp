@@ -10,6 +10,8 @@
 #include "VehicleClasses.h"
 
 namespace sentinel::pipeline {
+
+constexpr core::Logger kLog{"PlateReader"};
 namespace {
 
 // Variance of the Laplacian of the grey crop: the sharpness score of the OCR gate.
@@ -126,11 +128,11 @@ void PlateReader::submit(alpr::VehicleState& state, const core::LogFields& who,
   if (outcome.relocked) {
     state.has_plate = false;  // re-publish with the corrected plate
     fields.emplace_back("previous_plate", before);
-    core::log_info("plate relocked", fields);
+    kLog.info("plate relocked", fields);
   } else if (!was_locked && outcome.locked) {
-    core::log_info("plate locked", fields);
+    kLog.info("plate locked", fields);
   } else if (was_reverifying && !state.plates.needs_reverify() && !state.plates.split_pending()) {
-    core::log_info("plate re-confirmed after track stitch", fields);
+    kLog.info("plate re-confirmed after track stitch", fields);
   }
 }
 
@@ -154,7 +156,7 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
           core::LogFields f = who;
           f.emplace_back("text", clean);
           f.emplace_back("conf", std::to_string(text_read.conf));
-          core::log_debug("OCR read rejected (not a plate)", f);
+          kLog.debug("OCR read rejected (not a plate)", f);
         }
         submit(state, who, std::nullopt, 0.0);
         return;
@@ -166,7 +168,7 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
         f.emplace_back("conf", std::to_string(text_read.conf));
         f.emplace_back("edits", std::to_string(resolved->edits));
         f.emplace_back("sharpness", std::to_string(sharpness));
-        core::log_debug("OCR read", f);
+        kLog.debug("OCR read", f);
       }
       submit(state, who, resolved->plate,
              text_read.conf * std::pow(config_.plate_edit_penalty, resolved->edits));
@@ -176,7 +178,7 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
     ++ocr_failures_;
     core::LogFields f = who;
     f.emplace_back("failures", std::to_string(ocr_failures_));
-    core::log_warn(std::string("OCR failed: ") + e.what(), f);
+    kLog.warn(std::string("OCR failed: ") + e.what(), f);
   }
   submit(state, who, std::nullopt, 0.0);
 }

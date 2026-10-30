@@ -15,6 +15,7 @@ namespace sentinel::core {
 namespace {
 
 std::atomic<LogLevel> g_level{LogLevel::kInfo};
+std::atomic<LogFormat> g_format{LogFormat::kText};
 std::mutex g_mutex;
 std::function<void(const std::string&)> g_sink;  // guarded by g_mutex
 
@@ -52,6 +53,72 @@ std::string utc_timestamp() {
   return out;
 }
 
+constexpr std::size_t kLevelWidth = 5;  // "ERROR"
+constexpr std::size_t kComponentWidth =
+    15;  // most class names fit; longer ones just push the column
+
+constexpr Logger kLog{"Logging"};
+
+void pad_to(std::string& out, std::size_t start, std::size_t width) {
+  const std::size_t used = out.size() - start;
+  if (used < width) {
+    out.append(width - used, ' ');
+  }
+}
+
+// key=value; values with spaces or separators are quoted so the line still splits cleanly.
+void append_field(std::string& out, const std::string& key, const std::string& value) {
+  out += key;
+  out += '=';
+  const bool quote = value.empty() || value.find_first_of(" |=\"") != std::string::npos;
+  if (quote) {
+    out += '"';
+  }
+  out += value;
+  if (quote) {
+    out += '"';
+  }
+}
+
+std::string text_line(LogLevel level, std::string_view component, std::string_view message,
+                      const LogFields& fields) {
+  std::string out = utc_timestamp();
+  out += " | ";
+  std::size_t start = out.size();
+  out += level_name(level);
+  pad_to(out, start, kLevelWidth);
+  out += " | ";
+  out += kLogAppName;
+  out += " | ";
+  start = out.size();
+  out += component;
+  pad_to(out, start, kComponentWidth);
+  out += " | ";
+  out += message;
+  if (!fields.empty()) {
+    out += " |";
+    for (const auto& [key, value] : fields) {
+      out += ' ';
+      append_field(out, key, value);
+    }
+  }
+  return out;
+}
+
+std::string json_line(LogLevel level, std::string_view component, std::string_view message,
+                      const LogFields& fields) {
+  nlohmann::ordered_json j;
+  j["time"] = utc_timestamp();
+  j["level"] = level_name(level);
+  j["app"] = std::string(kLogAppName);
+  j["class"] = std::string(component);
+  j["msg"] = std::string(message);
+  for (const auto& [key, value] : fields) {
+    j[key] = value;
+  }
+  return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
 }  // namespace
 
 void set_log_level(LogLevel level) { g_level.store(level); }
@@ -77,15 +144,38 @@ std::optional<LogLevel> parse_log_level(std::string_view name) {
   return std::nullopt;
 }
 
-void init_logging(const EnvLookup& env) {
-  const auto value = env("LOG_LEVEL");
-  if (!value || value->empty()) {
-    return;
+void set_log_format(LogFormat format) { g_format.store(format); }
+LogFormat log_format() { return g_format.load(); }
+
+std::optional<LogFormat> parse_log_format(std::string_view name) {
+  std::string s(name);
+  std::transform(s.begin(), s.end(), s.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  if (s == "text") {
+    return LogFormat::kText;
   }
-  if (const auto level = parse_log_level(*value)) {
-    set_log_level(*level);
-  } else {
-    log_warn("unknown LOG_LEVEL '" + *value + "' (use debug, info, warn or error); keeping info");
+  if (s == "json") {
+    return LogFormat::kJson;
+  }
+  return std::nullopt;
+}
+
+void init_logging(const EnvLookup& env) {
+  // Format first, so a warning about the level is already written in the chosen format.
+  if (const auto value = env("LOG_FORMAT"); value && !value->empty()) {
+    if (const auto format = parse_log_format(*value)) {
+      set_log_format(*format);
+    } else {
+      kLog.warn("unknown LOG_FORMAT '" + *value + "' (use text or json); keeping text");
+    }
+  }
+  if (const auto value = env("LOG_LEVEL"); value && !value->empty()) {
+    if (const auto level = parse_log_level(*value)) {
+      set_log_level(*level);
+    } else {
+      kLog.warn("unknown LOG_LEVEL '" + *value +
+                "' (use debug, info, warn or error); keeping info");
+    }
   }
 }
 
@@ -94,18 +184,14 @@ void set_log_sink(std::function<void(const std::string&)> sink) {
   g_sink = std::move(sink);
 }
 
-void log(LogLevel level, std::string_view message, const LogFields& fields) {
+void log(LogLevel level, std::string_view component, std::string_view message,
+         const LogFields& fields) {
   if (!log_enabled(level)) {
     return;
   }
-  nlohmann::ordered_json j;
-  j["time"] = utc_timestamp();
-  j["level"] = level_name(level);
-  j["msg"] = std::string(message);
-  for (const auto& [key, value] : fields) {
-    j[key] = value;
-  }
-  const std::string line = j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+  const std::string line = log_format() == LogFormat::kJson
+                               ? json_line(level, component, message, fields)
+                               : text_line(level, component, message, fields);
   const std::lock_guard<std::mutex> lock(g_mutex);
   if (g_sink) {
     g_sink(line);

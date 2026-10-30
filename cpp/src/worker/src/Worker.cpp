@@ -11,6 +11,8 @@
 #include "Log.h"
 
 namespace sentinel::worker {
+
+constexpr core::Logger kLog{"Worker"};
 namespace {
 
 // Sleeps up to `total`, waking early when `stop` is set (shutdown must not wait 5 s).
@@ -53,8 +55,8 @@ void Worker::handle(ITransport& transport, const Delivery& delivery) {
       if (const auto reason = budget_->drop_reason(camera_id, timestamp, clock_())) {
         pipeline_stats_->count("frames_in");
         pipeline_stats_->count(std::string("drop_") + pipeline::drop_reason_name(*reason));
-        core::log_debug("frame dropped by the budget",
-                        {{"camera", camera_id}, {"reason", pipeline::drop_reason_name(*reason)}});
+        kLog.debug("frame dropped by the budget",
+                   {{"camera", camera_id}, {"reason", pipeline::drop_reason_name(*reason)}});
         transport.ack(delivery.tag);
         return;
       }
@@ -74,8 +76,8 @@ void Worker::handle(ITransport& transport, const Delivery& delivery) {
     }
     if (frame.empty()) {
       ++stats_.bad_messages;  // Python: img is None -> ack and skip
-      core::log_warn("frame_data is not a decodable image, dropping the message",
-                     {{"camera", camera_id}, {"bytes", std::to_string(frame_b64.size())}});
+      kLog.warn("frame_data is not a decodable image, dropping the message",
+                {{"camera", camera_id}, {"bytes", std::to_string(frame_b64.size())}});
       transport.ack(delivery.tag);
       return;
     }
@@ -91,24 +93,24 @@ void Worker::handle(ITransport& transport, const Delivery& delivery) {
       event.frame_data = frame_b64;
       transport.publish(publish_key_, events::to_json(event));
       ++stats_.events_published;
-      core::log_debug("event published", {{"camera", camera_id},
-                                          {"event", event.event_id},
-                                          {"detections", std::to_string(event.detections.size())}});
+      kLog.debug("event published", {{"camera", camera_id},
+                                     {"event", event.event_id},
+                                     {"detections", std::to_string(event.detections.size())}});
     }
   } catch (const TransportError&) {
     throw;  // not acked: redelivered after reconnect
   } catch (const nlohmann::json::exception& e) {
     ++stats_.bad_messages;
-    core::log_warn(std::string("dropping malformed message: ") + e.what(),
-                   {{"camera", camera_id}, {"delivery_tag", std::to_string(delivery.tag)}});
+    kLog.warn(std::string("dropping malformed message: ") + e.what(),
+              {{"camera", camera_id}, {"delivery_tag", std::to_string(delivery.tag)}});
   } catch (const std::invalid_argument& e) {
     ++stats_.bad_messages;
-    core::log_warn(std::string("dropping malformed message: ") + e.what(),
-                   {{"camera", camera_id}, {"delivery_tag", std::to_string(delivery.tag)}});
+    kLog.warn(std::string("dropping malformed message: ") + e.what(),
+              {{"camera", camera_id}, {"delivery_tag", std::to_string(delivery.tag)}});
   } catch (const std::exception& e) {
     ++stats_.processing_errors;
-    core::log_error(std::string("error processing frame: ") + e.what(),
-                    {{"camera", camera_id}, {"delivery_tag", std::to_string(delivery.tag)}});
+    kLog.error(std::string("error processing frame: ") + e.what(),
+               {{"camera", camera_id}, {"delivery_tag", std::to_string(delivery.tag)}});
   }
   transport.ack(delivery.tag);
 }
@@ -117,9 +119,9 @@ void Worker::run(const std::function<std::unique_ptr<ITransport>()>& connect,
                  const std::atomic<bool>& stop, std::chrono::milliseconds retry_delay) {
   while (!stop.load()) {
     try {
-      core::log_info("connecting to the message broker");
+      kLog.info("connecting to the message broker");
       const std::unique_ptr<ITransport> transport = connect();
-      core::log_info("inference worker running");
+      kLog.info("inference worker running");
       while (!stop.load()) {
         if (const auto delivery = transport->next(std::chrono::milliseconds(500))) {
           handle(*transport, *delivery);
@@ -129,11 +131,11 @@ void Worker::run(const std::function<std::unique_ptr<ITransport>()>& connect,
       if (stop.load()) {
         break;
       }
-      core::log_error(std::string("broker connection error, retrying: ") + e.what());
+      kLog.error(std::string("broker connection error, retrying: ") + e.what());
       interruptible_sleep(retry_delay, stop);
     }
   }
-  core::log_info("worker stopped cleanly");
+  kLog.info("worker stopped cleanly");
 }
 
 }  // namespace sentinel::worker

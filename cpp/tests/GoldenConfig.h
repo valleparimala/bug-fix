@@ -16,6 +16,10 @@ inline core::AppConfig golden_config(const nlohmann::json& overrides) {
     if (name == "RABBITMQ_URL") return std::string("amqp://x");
     std::string key(name);
     for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    // Settings the Python reference does not have: pin them to its behaviour so the recorded
+    // results still apply (every box of a published frame sent). TRACK_DETECTOR_CONF,
+    // EVENT_MIN_TRAVEL and TRACK_PAUSE_CREDIT_SEC already default to the reference behaviour.
+    if (key == "publish_mature_only" && !overrides.contains(key)) return std::string("false");
     if (!overrides.contains(key)) return std::nullopt;
     const auto& v = overrides[key];
     if (v.is_null()) return std::nullopt;  // Optional[...] = None in the Python config

@@ -3,10 +3,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <opencv2/core.hpp>
@@ -460,4 +462,70 @@ TEST(AlprPipelineFake, APlatelessVehicleThatNeverMovesIsNotReportedWhenATravelIs
 
 TEST(AlprPipelineFake, APlatelessVehicleThatMovesIsReportedOnceItHasTravelled) {
   EXPECT_EQ(run_plateless(20.0F, "0.05"), (std::pair<bool, bool>{true, true}));
+}
+
+namespace {
+
+struct ScriptedBox {
+  std::array<float, 4> box;
+  std::size_t cls{1};
+  float score{0.9F};
+};
+
+// Pipeline whose vehicle detector returns, on each frame, whatever `next()` lists; time from `now`.
+std::unique_ptr<pipeline::AlprPipeline> scripted_pipeline(
+    std::function<std::vector<ScriptedBox>()> next, std::function<double()> now,
+    const std::filesystem::path& dict) {
+  auto probe = std::make_shared<Probe>();
+  auto vehicles = std::make_unique<infer::DetectorEngine>(
+      std::make_unique<FakeModel>(probe,
+                                  [next = std::move(next)] {
+                                    const std::vector<ScriptedBox> boxes = next();
+                                    const std::size_t n = std::max<std::size_t>(boxes.size(), 1);
+                                    std::vector<float> flat(4 * n, 0.0F);
+                                    std::vector<float> scores(kClasses * n, 0.0F);
+                                    for (std::size_t i = 0; i < boxes.size(); ++i) {
+                                      std::copy(boxes[i].box.begin(), boxes[i].box.end(),
+                                                flat.begin() + static_cast<long>(4 * i));
+                                      scores[boxes[i].cls * n + i] = boxes[i].score;
+                                    }
+                                    return std::vector<infer::Tensor>{
+                                        make_tensor({1, n, 4}, flat),
+                                        make_tensor({1, kClasses, n}, scores)};
+                                  }),
+      640);
+  auto plates = fake_detector([] { return Found{}; });  // never finds a plate
+  int counter = 0;
+  return std::make_unique<pipeline::AlprPipeline>(
+      default_config(), std::move(vehicles), std::move(plates), fake_ocr("KA01AB1234", 0.9F, dict),
+      [counter]() mutable { return std::to_string(++counter); }, std::move(now));
+}
+
+}  // namespace
+
+// When a mature car triggers an event, a short-lived box (shadow, noise) tracked for only a moment
+// must not ride along: it would become a zero-length "ghost" session and snapshot downstream.
+// ByteTrack confirms a new box on its second frame, so the newcomer shows up at t=1.6 with an age
+// of 0 s, exactly when the car matures and publishes.
+TEST(AlprPipelineFake, PublishedEventsCarryOnlyMatureVehicles) {
+  const auto dict = std::filesystem::temp_directory_path() / "sentinel_pipeline_dict_mature.txt";
+  double now = 0.0;
+  auto pipe = scripted_pipeline(
+      [&] {
+        std::vector<ScriptedBox> boxes{{{100, 100, 300, 250}, 1, 0.9F}};  // the real car
+        if (now >= 1.0) {
+          boxes.push_back({{400, 200, 600, 380}, 4, 0.9F});  // short-lived newcomer
+        }
+        return boxes;
+      },
+      [&] { return now; }, dict);
+  pipeline::FrameResult out;
+  for (const double t : {0.0, 0.5, 1.0, 1.6}) {
+    now = t;
+    out = pipe->process("cam1", cv::Mat(400, 640, CV_8UC3));
+  }
+  ASSERT_TRUE(out.publish) << "the car matured (1.5 s) at t=1.6";
+  ASSERT_EQ(out.detections.size(), 1U) << "the one-frame newcomer is not part of the event";
+  EXPECT_EQ(out.detections[0].class_name, "car");
+  EXPECT_EQ(out.situations, (std::vector<std::string>{"car"}));
 }

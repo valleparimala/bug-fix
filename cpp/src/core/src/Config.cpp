@@ -110,6 +110,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("bytetrack_frame_rate", c.bytetrack_frame_rate);
   r.read("track_detector_conf", c.track_detector_conf);
   r.read("new_track_maturity_sec", c.new_track_maturity_sec);
+  r.read("publish_mature_only", c.publish_mature_only);
   r.read("event_heartbeat_seconds", c.event_heartbeat_seconds);
   r.read("event_min_travel", c.event_min_travel);
   r.read("stage1_target_size", c.stage1_target_size);
@@ -162,11 +163,13 @@ std::string AppConfig::describe() const {
     << "INFERENCE_BACKEND=" << inference_backend << "\n"
     << "USE_GPU=" << (use_gpu ? "true" : "false") << "\n"
     << "CONF_VEHICLE=" << conf_vehicle << "\n"
+    << "TRACK_DETECTOR_CONF=" << track_detector_conf << "\n"
     << "CONF_PLATE=" << conf_plate << "\n"
     << "OCR_MIN_CONF=" << ocr_min_conf << "\n"
     << "PLATE_LOCK_SCORE=" << plate_lock_score << "\n"
     << "TRACK_GRACE_SEC=" << track_grace_sec << "\n"
     << "NEW_TRACK_MATURITY_SEC=" << new_track_maturity_sec << "\n"
+    << "PUBLISH_MATURE_ONLY=" << (publish_mature_only ? "true" : "false") << "\n"
     << "EVENT_HEARTBEAT_SECONDS=" << event_heartbeat_seconds << "\n";
   return o.str();
 }

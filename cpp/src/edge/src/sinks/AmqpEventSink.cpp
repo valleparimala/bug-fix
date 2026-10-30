@@ -8,6 +8,8 @@
 
 namespace sentinel::edge {
 
+constexpr core::Logger kLog{"AmqpEventSink"};
+
 AmqpEventSink::AmqpEventSink(std::string url, std::string exchange, std::string routing_key)
     : routing_key_(std::move(routing_key)) {
   config_.url = std::move(url);
@@ -33,7 +35,7 @@ void AmqpEventSink::publish(const events::DetectionEvent& event) {
       if (attempt == 1) {
         throw std::runtime_error(std::string("RabbitMQ publish failed: ") + e.what());
       }
-      core::log_warn(std::string("RabbitMQ connection lost, reconnecting: ") + e.what());
+      kLog.warn(std::string("RabbitMQ connection lost, reconnecting: ") + e.what());
     }
   }
 }

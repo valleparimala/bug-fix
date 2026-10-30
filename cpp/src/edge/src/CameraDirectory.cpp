@@ -44,8 +44,9 @@ std::vector<CameraConfig> parse_cameras_json(const std::string& text, bool ai_su
   } catch (const nlohmann::json::exception& e) {
     throw DirectoryError(std::string("camera list is not valid JSON: ") + e.what());
   }
+  // "items": null is how an older API reported an empty list: no cameras, not an error.
   if (j.is_object() && j.contains("items") && j["items"].is_null()) {
-    return {};  // "items": null is how an older API reported an empty list: no cameras, not an error
+    return {};
   }
   const nlohmann::json& items = j.is_object() && j.contains("items") ? j["items"] : j;
   if (!items.is_array()) {
