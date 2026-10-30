@@ -14,7 +14,7 @@ and the JPEG-over-RabbitMQ frame path.
 ```
 
 * **Cameras:** from the API (`GET /api/cameras/`, polled; dashboard / ONVIF) or `SENTINEL_CAMERAS` (JSON).
-  The AI reads the camera's sub-stream (`EDGE_AI_SUBSTREAM`, or an explicit `ai_rtsp_url`).
+  The AI reads the camera's main stream (`rtsp_url`). `EDGE_AI_SUBSTREAM` is off in the compose file; `ai_rtsp_url` is cleared by the API at start-up and ignored on create/update.
 * **Backends:** OpenVINO (Intel CPU/iGPU, ONNX models) or RKNN (Rockchip NPU, `.rknn` models), chosen with
   `INFERENCE_BACKEND=auto|openvino|rknn`.
 * **Events:** identical to the former worker (`events.detection`, same JSON), so the archiver, API and

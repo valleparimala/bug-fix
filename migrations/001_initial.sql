@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS cameras (
     id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     name       TEXT        NOT NULL,
     rtsp_url   TEXT        NOT NULL,
-    ai_rtsp_url TEXT       NOT NULL DEFAULT '',   -- low-res stream for the AI (ONVIF sub stream); '' = edge derives it
+    ai_rtsp_url TEXT       NOT NULL DEFAULT '',   -- deprecated, always '' (the API clears it): the AI reads the main stream rtsp_url
     location   TEXT        NOT NULL DEFAULT '',
     status     TEXT        NOT NULL DEFAULT 'inactive'
                            CHECK (status IN ('active','inactive','error')),

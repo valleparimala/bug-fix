@@ -10,7 +10,7 @@ The AI and video path is written in **C++** (branch `cpp-on-pi-optimization`). I
 inference worker and the Go ingestion service: each camera is now pulled and decoded **once**, in one process.
 
 ### High-Level Data Flow
-1. **Edge (C++):** `sentinel_edge` pulls every camera stream itself (libav), skips static frames, runs detection / plate / OCR models and publishes events to RabbitMQ (`events.detection`). It also publishes a downscaled live view (`frames.full.<camera_id>`). If a camera has an `ai_rtsp_url`, the AI reads that low-resolution sub-stream while the dashboard keeps the main stream.
+1. **Edge (C++):** `sentinel_edge` pulls every camera stream itself (libav), skips static frames, runs detection / plate / OCR models and publishes events to RabbitMQ (`events.detection`). It also publishes a downscaled live view (`frames.full.<camera_id>`). The AI and the live view both read the camera's main stream (`rtsp_url`): the sub-stream is too small for plate OCR.
 2. **Archiver:** A Go service runs a Redis-backed session state machine, writes sessions (`event_sessions`) and gate/plate logs (`vehicle_sessions`) to PostgreSQL, and saves snapshot JPEGs to local disk (`/media/snapshots`).
 3. **API Service:** A Go service exposes REST endpoints for cameras (including ONVIF discovery), events and vehicle sessions, and serves the live view as MJPEG (`/api/cameras/{id}/stream`).
 4. **Dashboard:** A React single-page app served by nginx. nginx also serves `/media/` (snapshots, read-only). A snapshot older than `SNAPSHOT_RETENTION_DAYS` (default 7) is deleted and shows "Image expired".
@@ -137,7 +137,7 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `EDGE_PREVIEW_FPS` | `10` | Live-view pictures per second per camera (0 = off) |
 | `EDGE_PREVIEW_WIDTH` | `1280` | Live-view picture width (1280 = 720p) |
 | `EDGE_PREVIEW_JPEG_QUALITY` | `80` | Live-view JPEG quality |
-| `EDGE_AI_SUBSTREAM` | on | Read the camera's low-resolution sub-stream for the AI |
+| `EDGE_AI_SUBSTREAM` | on (the compose file sets `off`) | Derive the camera's low-resolution sub-stream from `rtsp_url` for the AI. Keep it off: the sub-stream is too small to read plates |
 | `EDGE_MOTION_GATE` | on | Skip frames where nothing moves |
 | `EDGE_HWACCEL` | empty (software) | `auto`, `cuda`, `vaapi`, `qsv` for GPU decoding. Do not write `false` |
 | `CPU_THREADS` | `4` | CPU threads used by the models |
@@ -165,7 +165,7 @@ The edge service has no port: it only connects out (cameras, RabbitMQ, the API).
 
 ## Cameras: Hikvision and Dahua (ONVIF)
 
-ONVIF discovery returns one profile per stream. The API groups profiles by channel (Dahua `channel=N&subtype=S`, Hikvision `/Streaming/Channels/<N><SS>`), stores the highest-resolution stream as `rtsp_url` (dashboard viewing) and the lowest as `ai_rtsp_url` (AI). When resolution is not reported, the Hikvision `101` / `102` convention is used. Set `EDGE_AI_SUBSTREAM=false` to make the AI use `rtsp_url` anyway.
+ONVIF discovery returns one profile per stream. The API groups profiles by channel (Dahua `channel=N&subtype=S`, Hikvision `/Streaming/Channels/<N><SS>`), keeps only the highest-resolution stream as `rtsp_url`; the AI and the live view both read it. The sub-stream is dropped, and the API clears any `ai_rtsp_url` left by an earlier import when it starts. When resolution is not reported, the Hikvision `101` / `102` convention is used.
 
 ## Snapshot Storage
 
@@ -283,7 +283,6 @@ the scene; measure on the target hardware.
 - **No authentication:** the API has no auth. Add it before exposing the device outside a trusted network.
 - **ONVIF:** discovery uses raw SOAP on port 80 and has been unit-tested, but not yet against a real Hikvision or Dahua NVR.
 - **Browser stream limit:** about 6 parallel MJPEG streams per browser (HTTP/1.1 connection limit). Move to HTTP/2, WebRTC or WebSockets to lift it.
-- **`ai_rtsp_url` in the UI:** it can be set through the API; the dashboard has no field for it yet.
 - **Observability:** Prometheus / Grafana configs exist but are not deployed.
 
 ---

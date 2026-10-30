@@ -214,6 +214,6 @@ Upon successful discovery, the NVR's hardware signature (retrieved during valida
 * **Serial Number:** Captures physical device identifiers for hardware-audit logging.
 
 ## Notes (current behaviour)
-* `POST /api/cameras/discover` (ONVIF) pairs each channel's streams: highest resolution becomes `rtsp_url`, lowest becomes `ai_rtsp_url`. Hikvision (`/Streaming/Channels/<N><SS>`) and Dahua (`channel=N&subtype=S`) are supported.
+* `POST /api/cameras/discover` (ONVIF) pairs each channel's streams and keeps only the highest-resolution one as `rtsp_url` (the AI and the live view read it); the sub-stream is dropped. Hikvision (`/Streaming/Channels/<N><SS>`) and Dahua (`channel=N&subtype=S`) are supported.
 * `DELETE /api/cameras/{id}` soft-deletes the row only. Source files under `/videos` are never removed.
 * Routes: `/health`, `/metrics`, `/api/cameras*`, `/api/cameras/{id}/stream`, `/api/events*`, `/api/vehicle-sessions`. There are no `/api/settings`, `/api/alerts`, `/api/events/{id}/clip` or WebSocket routes.

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestPairStreamsPicksMainAndAIByResolution(t *testing.T) {
+func TestPairStreamsPicksTheMainStreamByResolution(t *testing.T) {
 	got := pairStreams([]streamCandidate{
 		{URL: "rtsp://h/cam/realmonitor?channel=1&subtype=1", Width: 640, Height: 360},
 		{URL: "rtsp://h/cam/realmonitor?channel=1&subtype=0", Width: 1920, Height: 1080},
@@ -15,10 +15,10 @@ func TestPairStreamsPicksMainAndAIByResolution(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("want 2 channels, got %d", len(got))
 	}
-	if got[0].Main != "rtsp://h/cam/realmonitor?channel=1&subtype=0" || got[0].AI != "rtsp://h/cam/realmonitor?channel=1&subtype=1" {
+	if got[0].Main != "rtsp://h/cam/realmonitor?channel=1&subtype=0" {
 		t.Errorf("channel 1: %+v", got[0])
 	}
-	if got[1].Main != "rtsp://h/cam/realmonitor?channel=2&subtype=0" || got[1].AI != "rtsp://h/cam/realmonitor?channel=2&subtype=1" {
+	if got[1].Main != "rtsp://h/cam/realmonitor?channel=2&subtype=0" {
 		t.Errorf("channel 2: %+v", got[1])
 	}
 }
@@ -33,10 +33,10 @@ func TestPairStreamsHikvisionFallsBackToTheUrlConvention(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("want 2 channels, got %d: %+v", len(got), got)
 	}
-	if got[0].Channel != "1" || got[0].Main != "rtsp://h:554/Streaming/Channels/101" || got[0].AI != "rtsp://h:554/Streaming/Channels/102" {
+	if got[0].Channel != "1" || got[0].Main != "rtsp://h:554/Streaming/Channels/101" {
 		t.Errorf("channel 1: %+v", got[0])
 	}
-	if got[1].Channel != "10" || got[1].Main != "rtsp://h:554/Streaming/Channels/1001" || got[1].AI != "rtsp://h:554/Streaming/Channels/1002" {
+	if got[1].Channel != "10" || got[1].Main != "rtsp://h:554/Streaming/Channels/1001" {
 		t.Errorf("channel 10: %+v", got[1])
 	}
 }
@@ -51,8 +51,8 @@ func TestPairStreamsKeepsSingleAndUnknownStreams(t *testing.T) {
 		t.Fatalf("want 3 entries, got %d", len(got))
 	}
 	for _, p := range got {
-		if p.AI != "" {
-			t.Errorf("no sub stream known, AI must stay empty: %+v", p)
+		if p.Main == "" {
+			t.Errorf("every entry keeps its stream: %+v", p)
 		}
 	}
 }

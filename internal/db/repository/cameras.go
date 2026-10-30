@@ -26,7 +26,7 @@ func (r *CameraRepo) List(ctx context.Context) ([]models.Camera, error) {
 	}
 	defer rows.Close()
 
-	var cams []models.Camera
+	cams := []models.Camera{} // never nil: an empty list must encode as [], not null
 	for rows.Next() {
 		var c models.Camera
 		var gateRole *string
@@ -38,6 +38,16 @@ func (r *CameraRepo) List(ctx context.Context) ([]models.Camera, error) {
 		cams = append(cams, c)
 	}
 	return cams, rows.Err()
+}
+
+// ClearAIStreams empties every ai_rtsp_url: the AI reads the main stream (rtsp_url), so a sub-stream left
+// by an earlier ONVIF import would silently win over it. Returns how many cameras were changed.
+func (r *CameraRepo) ClearAIStreams(ctx context.Context) (int64, error) {
+	tag, err := r.db.Exec(ctx, `UPDATE cameras SET ai_rtsp_url = '', updated_at = now() WHERE ai_rtsp_url <> ''`)
+	if err != nil {
+		return 0, fmt.Errorf("clear ai streams: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 func (r *CameraRepo) Get(ctx context.Context, id uuid.UUID) (*models.Camera, error) {

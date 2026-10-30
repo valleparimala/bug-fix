@@ -18,7 +18,7 @@ The schema is created by `migrations/001_initial.sql` (tables) and `migrations/0
 | `id` | UUID primary key |
 | `name`, `location` | Display values |
 | `rtsp_url` | Stream the dashboard shows (main stream, or a `/videos/...` file) |
-| `ai_rtsp_url` | Low-resolution stream the AI reads. Empty means the edge derives a sub-stream from `rtsp_url` (Dahua `subtype=1`, Hikvision `...02`) when `EDGE_AI_SUBSTREAM` is on |
+| `ai_rtsp_url` | Deprecated, always empty: the API clears it at start-up. The AI reads the main stream `rtsp_url` |
 | `status` | `active`, `inactive` or `error` |
 | `fps_target`, `gate_role` | Frame rate target; `general`, entry or exit role for plate logging |
 | `deleted_at` | Soft delete. A deleted camera is hidden but its history stays |

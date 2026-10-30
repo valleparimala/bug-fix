@@ -99,7 +99,7 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		candidates = append(candidates, streamCandidate{URL: rawURL, Name: profile.Name, Width: profile.Width, Height: profile.Height})
 	}
 
-	// ─── One camera per channel: main stream for viewing, sub stream for the AI ───
+	// ─── One camera per channel, on its main stream (the edge reads it for the AI and the live view) ───
 	for _, pair := range pairStreams(candidates) {
 		// Skip if this camera is already streaming in our system
 		if existingUrls[pair.Main] {
@@ -116,7 +116,6 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		cam := models.Camera{
 			Name:      camName,
 			RTSPURL:   pair.Main,
-			AIRTSPURL: pair.AI,
 			Location:  req.IPAddress,
 			Status:    "active",
 			FPSTarget: 5,
@@ -178,6 +177,7 @@ func (h *CameraHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cam.Status = "active"
+	cam.AIRTSPURL = "" // the AI always reads the main stream (rtsp_url)
 	if cam.FPSTarget == 0 {
 		cam.FPSTarget = 5
 	}
@@ -219,9 +219,6 @@ func (h *CameraHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	if updates.GateRole != "" {
 		existingCam.GateRole = updates.GateRole
-	}
-	if updates.AIRTSPURL != "" {
-		existingCam.AIRTSPURL = updates.AIRTSPURL
 	}
 	// Save changes using the repo.Update method
 	if err := h.repo.Update(r.Context(), existingCam); err != nil {

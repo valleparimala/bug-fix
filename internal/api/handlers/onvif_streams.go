@@ -1,9 +1,9 @@
 package handlers
 
 // onvif_streams.go
-// An NVR reports one ONVIF profile per stream, so a channel shows up twice (main + sub). The
-// dashboard keeps the high-resolution stream as rtsp_url and the low-resolution one as ai_rtsp_url:
-// the edge service reads ai_rtsp_url for inference and the live view, so the AI never decodes 1080p/4K.
+// An NVR reports one ONVIF profile per stream, so a channel shows up twice (main + sub). Only the
+// highest-resolution stream is kept, as rtsp_url: the edge reads it for the AI and the live view alike.
+// The sub-stream is too small for plate OCR (plates read as garbage and never lock), so it is dropped.
 
 import (
 	"regexp"
@@ -21,7 +21,6 @@ type streamPair struct {
 	Channel string // channel number as the NVR names it; empty for an unrecognised URL scheme
 	Name    string // profile name of the main stream
 	Main    string // highest-resolution stream
-	AI      string // lowest-resolution stream; empty when the channel offers only one
 }
 
 var (
@@ -58,7 +57,7 @@ func score(c streamCandidate, hint int) int {
 }
 
 // pairStreams groups the candidates by channel, in first-seen order, and picks each channel's main
-// and AI stream. URLs of an unrecognised vendor are kept as they are, one channel per URL.
+// stream. URLs of an unrecognised vendor are kept as they are, one channel per URL.
 func pairStreams(cands []streamCandidate) []streamPair {
 	type entry struct {
 		c     streamCandidate
@@ -83,20 +82,13 @@ func pairStreams(cands []streamCandidate) []streamPair {
 	pairs := make([]streamPair, 0, len(order))
 	for _, key := range order {
 		g := groups[key]
-		hi, lo := g[0], g[0]
+		hi := g[0]
 		for _, e := range g[1:] {
 			if e.score > hi.score {
 				hi = e
 			}
-			if e.score < lo.score {
-				lo = e
-			}
 		}
-		p := streamPair{Channel: named[key], Name: hi.c.Name, Main: hi.c.URL}
-		if lo.c.URL != hi.c.URL {
-			p.AI = lo.c.URL
-		}
-		pairs = append(pairs, p)
+		pairs = append(pairs, streamPair{Channel: named[key], Name: hi.c.Name, Main: hi.c.URL})
 	}
 	return pairs
 }

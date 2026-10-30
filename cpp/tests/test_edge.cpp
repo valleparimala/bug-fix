@@ -352,6 +352,13 @@ TEST(CameraDirectory, ParsesTheGoApiResponseAndFiltersInactiveCameras) {
                edge::DirectoryError);
 }
 
+TEST(CameraDirectory, ANullItemsListMeansNoCamerasButANullBodyIsStillAnError) {
+  EXPECT_TRUE(edge::parse_cameras_json(R"({"items":null,"total":0})").empty());
+  EXPECT_TRUE(edge::parse_cameras_json(R"({"items":[],"total":0})").empty());
+  EXPECT_THROW(static_cast<void>(edge::parse_cameras_json("null")), edge::DirectoryError)
+      << "a bare null is a broken response, it must not stop every camera";
+}
+
 TEST(CompositeSink, OneFailingSinkDoesNotStopTheOthers) {
   struct Counting final : edge::IEventSink {
     explicit Counting(int* n, bool fail) : count(n), fails(fail) {}

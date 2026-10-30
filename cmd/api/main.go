@@ -39,6 +39,11 @@ func main() {
 	hub := websocket.NewHub()
 
 	cameraRepo := repository.NewCameraRepo(pool)
+	if n, err := cameraRepo.ClearAIStreams(ctx); err != nil {
+		slog.Error("clear ai_rtsp_url", "err", err)
+	} else if n > 0 {
+		slog.Info("cleared ai_rtsp_url: the AI reads the main stream", "cameras", n)
+	}
 	eventRepo := repository.NewEventRepo(pool)
 
 	router := api.NewRouter(
