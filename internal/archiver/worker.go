@@ -22,6 +22,7 @@ import (
 	"github.com/hanyaa/sentinel-ai/internal/config"
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
 	"github.com/hanyaa/sentinel-ai/internal/models"
+	platefmt "github.com/hanyaa/sentinel-ai/internal/plate"
 
 	// "github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
@@ -221,7 +222,16 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			state.LastSeenAt = event.Timestamp
 			state.ClassName = det.ClassName
 		}
-		hasPlate := det.LicensePlate != nil && *det.LicensePlate != ""
+		// Only a read that fits an Indian plate counts: garbage text neither picks the snapshot nor opens a session.
+		var plateStr string
+		if det.LicensePlate != nil && *det.LicensePlate != "" {
+			if norm, ok := platefmt.Normalize(*det.LicensePlate); ok {
+				plateStr = norm
+			} else {
+				slog.Debug("plate rejected: not an Indian plate format", "plate", *det.LicensePlate, "camera", event.CameraID)
+			}
+		}
+		hasPlate := plateStr != ""
 		shouldSave := wasNew || 
               (hasPlate && !state.HasPlate) || 
               (hasPlate == state.HasPlate && det.Confidence > state.PeakConfidence)
@@ -249,7 +259,6 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			}
 		}
 		// ── 4. ALPR LOGIC: Process License Plates & Gate Ledger ──
-		var plateStr string
 		var authStatus string = "unknown"
 		var vehicleSessionID uuid.UUID
 		var gateRole string
@@ -262,8 +271,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		// }
 
 
-		if det.LicensePlate != nil && *det.LicensePlate != "" {
-			plateStr = *det.LicensePlate
+		if plateStr != "" {
 			var err error
 
 			// PASS state.SnapshotURL! It exists safely whether this is Frame 1 or Frame 50!

@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/hanyaa/sentinel-ai/internal/models"
+	platefmt "github.com/hanyaa/sentinel-ai/internal/plate"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -191,15 +191,22 @@ func (r *EventRepo) UpdateSession(ctx context.Context, sessionID uuid.UUID, ende
 	return err
 }
 
-var nonAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]+`)
+// sqlPlateCanon folds OCR look-alikes (O/0, B/8 ...) on the stored plate, so it compares with platefmt.Canon of a
+// read. Two plates match only when they are equal or differ by look-alike characters; sequential fleet plates
+// (AP39TA1234 / AP39TA1235) stay apart.
+var sqlPlateCanon = fmt.Sprintf("translate(plate_number, '%s', '%s')", platefmt.ConfusableFrom, platefmt.ConfusableTo)
+
+// withCanon fills the {canon} placeholder of a query with sqlPlateCanon.
+func withCanon(query string) string { return strings.ReplaceAll(query, "{canon}", sqlPlateCanon) }
 
 // ProcessLicensePlate executes a thread-safe, optimized plate event pipeline
 func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time,imageURL *string,) (uuid.UUID, string, error) {
-	// 1. Sanitize OCR Noise
-	plate := strings.ToUpper(nonAlphanumeric.ReplaceAllString(rawPlate, ""))
-	if len(plate) < 4 {
+	// 1. Repair OCR look-alikes by position and reject anything that is not an Indian plate
+	plate, ok := platefmt.Normalize(rawPlate)
+	if !ok {
 		return uuid.Nil, "ignored", nil
 	}
+	plateCanon := platefmt.Canon(plate)
 	// 2. Determine Gate Role
 	var gateRole string
 	_ = r.db.QueryRow(ctx, `SELECT COALESCE(gate_role, 'general') FROM cameras WHERE id = $1`, cameraID).Scan(&gateRole)
@@ -214,28 +221,28 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 	switch gateRole {
 	// EXIT GATE LOGIC
 	case "exit":
-		err = tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, withCanon(`
 			UPDATE vehicle_sessions
 			SET session_status = 'CLOSED', exit_time = $1, exit_camera_id = $2,  exit_image = $3, updated_at = NOW()
 			WHERE id = (
 				SELECT id FROM vehicle_sessions
 				WHERE session_status IN ('OPEN', 'PROLONGED')
-				  AND (plate_number = $4::text OR levenshtein(plate_number, $4::text) <= 2)
-				ORDER BY entry_time DESC LIMIT 1
+				  AND (plate_number = $4::text OR {canon} = $5::text)
+				ORDER BY (plate_number = $4::text) DESC, entry_time DESC LIMIT 1
 				FOR UPDATE SKIP LOCKED
 			)
-			RETURNING id`, capturedAt, cameraID,imageURL, plate).Scan(&sessionID)
+			RETURNING id`), capturedAt, cameraID, imageURL, plate, plateCanon).Scan(&sessionID)
         //Checks if an earlier frame ALREADY closed this car in the last 60s!
 		if errors.Is(err, pgx.ErrNoRows) {
-			err = tx.QueryRow(ctx, `
+			err = tx.QueryRow(ctx, withCanon(`
 				SELECT id FROM vehicle_sessions
 				WHERE session_status = 'CLOSED'
 				  AND exit_camera_id = $2
-				  AND (plate_number = $3::text OR levenshtein(plate_number, $3::text) <= 2)
+				  AND (plate_number = $3::text OR {canon} = $4::text)
 				  AND updated_at > $1::timestamptz - INTERVAL '60 seconds'
 				ORDER BY exit_time DESC LIMIT 1
 				FOR UPDATE SKIP LOCKED
-			`, capturedAt, cameraID, plate).Scan(&sessionID)
+			`), capturedAt, cameraID, plate, plateCanon).Scan(&sessionID)
 
 			if err == nil {
 				_, err = tx.Exec(ctx, `UPDATE vehicle_sessions SET updated_at = NOW() WHERE id = $1`, sessionID)
@@ -273,17 +280,17 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 	//  ENTRY
 	case "entry":
 		var existingPlate string
-		err = tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, withCanon(`
 			SELECT id, plate_number FROM vehicle_sessions
 			WHERE session_status = 'OPEN'
 			  AND entry_camera_id = $2
 			  AND (
 			      (plate_number = $3::text AND updated_at > $1::timestamptz - INTERVAL '30 seconds')
-	              OR (entry_time > $1::timestamptz - INTERVAL '10 minutes' AND levenshtein(plate_number, $3::text) <= 2)
+	              OR (entry_time > $1::timestamptz - INTERVAL '10 minutes' AND {canon} = $4::text)
 			  )
 			ORDER BY entry_time DESC LIMIT 1
 			FOR UPDATE SKIP LOCKED
-		`, capturedAt, cameraID, plate).Scan(&sessionID, &existingPlate)
+		`), capturedAt, cameraID, plate, plateCanon).Scan(&sessionID, &existingPlate)
 
 		if err == nil {
 			// UPDATE existing row with the longer/better plate string AND bump updated_at
@@ -305,16 +312,16 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 		}
 
 	case "general":
-		err = tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, withCanon(`
 			SELECT id FROM vehicle_sessions
 			WHERE session_status IN ('OPEN', 'PROLONGED')
 			  AND (
 			      plate_number = $2::text
-			      OR (entry_time > $1::timestamptz - INTERVAL '10 minutes' AND levenshtein(plate_number, $2::text) <= 2)
+			      OR (entry_time > $1::timestamptz - INTERVAL '10 minutes' AND {canon} = $3::text)
 			  )
-			ORDER BY entry_time DESC LIMIT 1
-			FOR UPDATE SKIP LOCKED`,
-			capturedAt, plate).Scan(&sessionID)
+			ORDER BY (plate_number = $2::text) DESC, entry_time DESC LIMIT 1
+			FOR UPDATE SKIP LOCKED`),
+			capturedAt, plate, plateCanon).Scan(&sessionID)
 
 		if err == nil {
 			_, err = tx.Exec(ctx, `UPDATE vehicle_sessions SET updated_at = NOW() WHERE id = $1`, sessionID)
