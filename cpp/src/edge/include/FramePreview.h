@@ -8,6 +8,7 @@
 // bounded drop-oldest queue and one worker thread do the JPEG encoding and the broker round trip,
 // so a slow broker can never stall a camera or grow memory.
 
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -75,6 +76,7 @@ class FramePreview final : public IFramePreview {
   long long sent_{0};
   double age_sum_ms_{0.0};
   double age_max_ms_{0.0};
+  std::atomic<bool> stopping_{false};  // set by the destructor: drop pending pictures, no retries
   std::thread thread_;  // declared last: started in the constructor body, joined first
 };
 

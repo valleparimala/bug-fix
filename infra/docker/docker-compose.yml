@@ -81,10 +81,20 @@ services:
       context: ../../cpp
       dockerfile: docker/Dockerfile.edge
     container_name: sentinel-ai-edge
+    # Clean shutdown takes under 1 s normally, about 4 s when RabbitMQ is unreachable (an in-flight
+    # connect has to time out); give it room before docker sends SIGKILL.
+    stop_grace_period: 15s
     env_file: ../../.env.example
     environment:
       CPU_THREADS: "4"
       EDGE_API_URL: "http://api:8000"
+      # Plate reading needs detail: the AI reads the camera MAIN stream (subtype=0), scaled down to 1280x720
+      # (as the old Go/Python pipeline did). The sub-stream (EDGE_AI_SUBSTREAM on) is cheaper but too blurry
+      # for OCR: plates read as garbage and never lock. If plates still fail, try FRAME_WIDTH/HEIGHT 1920/1080
+      # and watch `dropped=` in the edge `stats:` log line (larger frames cost CPU).
+      EDGE_AI_SUBSTREAM: "off"
+      FRAME_WIDTH: "1280"
+      FRAME_HEIGHT: "720"
       # LOG_LEVEL: "debug"                     # per-frame detail for live debugging
       # SENTINEL_CAMERAS: '[{"id":"gate1","rtsp_url":"rtsp://user:pass@192.168.1.20:554/Streaming/Channels/101"}]'
     depends_on:

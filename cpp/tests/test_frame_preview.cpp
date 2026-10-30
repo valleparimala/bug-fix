@@ -158,3 +158,36 @@ TEST(FramePreview, ShrinksWidePicturesToTheConfiguredWidth) {
   EXPECT_EQ(j.at("width"), 64);
   EXPECT_EQ(j.at("height"), 36);
 }
+
+// With the broker down, shutting down must not send (and wait on) every queued picture: before the
+// fix, a full queue against an unreachable broker kept the process alive for over a minute.
+TEST(FramePreview, ShutdownDropsPendingPicturesInsteadOfSendingThem) {
+  std::atomic<int> attempts{0};
+  struct SlowFailingPublisher final : IMessagePublisher {
+    explicit SlowFailingPublisher(std::atomic<int>& a) : attempts(a) {}
+    void publish(const std::string&, const std::string&) override {
+      ++attempts;
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      throw TransportError("broker unreachable");
+    }
+    std::atomic<int>& attempts;
+  };
+  PreviewOptions options;
+  options.fps = 1.0;
+  options.queue_capacity = 8;
+  auto preview = make_preview(
+      [&attempts] {
+        return std::unique_ptr<IMessagePublisher>(std::make_unique<SlowFailingPublisher>(attempts));
+      },
+      options, [] { return 1.0; });
+  for (int cam = 0; cam < 8; ++cam) {
+    preview->offer("cam-" + std::to_string(cam), kFrame);  // fills the queue
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));  // the worker is inside a send now
+  const auto t0 = std::chrono::steady_clock::now();
+  preview.reset();
+  const auto took = std::chrono::steady_clock::now() - t0;
+  EXPECT_LT(took, std::chrono::milliseconds(1000))
+      << "only the send already in progress may finish";
+  EXPECT_LE(attempts.load(), 2) << "no new sends after shutdown began";
+}

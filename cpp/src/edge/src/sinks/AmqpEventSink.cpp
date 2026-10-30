@@ -1,5 +1,6 @@
 #include "sinks/AmqpEventSink.h"
 
+#include <chrono>
 #include <stdexcept>
 #include <utility>
 
@@ -12,6 +13,8 @@ AmqpEventSink::AmqpEventSink(std::string url, std::string exchange, std::string 
   config_.url = std::move(url);
   config_.exchange = std::move(exchange);
   config_.consume = false;  // publish-only connection
+  // Short: with the broker down, a long wait per event only delays the pipeline and shutdown.
+  config_.connect_timeout = std::chrono::milliseconds(3000);
 }
 
 void AmqpEventSink::publish(const events::DetectionEvent& event) {

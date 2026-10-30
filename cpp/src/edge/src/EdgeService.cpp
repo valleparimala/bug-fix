@@ -27,11 +27,14 @@ struct EdgeService::Impl {
   // --- inference thread ----------------------------------------------------------------------
   void infer_loop() {
     while (true) {
+      // Shutting down: frames still queued are dropped, not analysed. They are stale live video,
+      // and publishing their events could block on an unreachable broker past docker's stop
+      // timeout.
+      if (inference_stop.load()) {
+        return;
+      }
       std::optional<QueuedFrame> item = queue.pop(std::chrono::milliseconds(200));
       if (!item) {
-        if (inference_stop.load()) {
-          return;
-        }
         continue;
       }
       try {
@@ -108,7 +111,35 @@ struct EdgeService::Impl {
   void run(const std::atomic<bool>& stop) {
     inference_stop.store(false);
     std::thread inference([this] { infer_loop(); });
+    // Stops every thread on every way out of this function, including an exception from the loop:
+    // camera readers first (they feed the queue), then the inference thread. Without it, an
+    // exception would destroy a joinable std::thread and terminate the process.
+    struct StopThreads {
+      Impl& self;
+      std::thread& inference;
+      StopThreads(const StopThreads&) = delete;
+      StopThreads& operator=(const StopThreads&) = delete;
+      StopThreads(StopThreads&&) = delete;
+      StopThreads& operator=(StopThreads&&) = delete;
+      ~StopThreads() {
+        self.readers.clear();  // each reader's destructor stops and joins its thread
+        self.cameras_running.store(0);
+        self.inference_stop.store(true);
+        self.queue.close();
+        if (inference.joinable()) {
+          inference.join();
+        }
+      }
+    };
+    {
+      const StopThreads stop_threads{*this, inference};
+      supervise(stop);
+    }
+    log_stats();
+  }
 
+  // Polls the camera directory and logs the counters until `stop` is set.
+  void supervise(const std::atomic<bool>& stop) {
     auto next_poll = std::chrono::steady_clock::now();
     auto next_stats = std::chrono::steady_clock::now() + options.stats_interval;
     bool directory_failing = false;
@@ -134,13 +165,6 @@ struct EdgeService::Impl {
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
-
-    readers.clear();  // each reader's destructor stops and joins its thread
-    cameras_running.store(0);
-    inference_stop.store(true);
-    queue.close();
-    inference.join();
-    log_stats();
   }
 
   EdgeOptions options;

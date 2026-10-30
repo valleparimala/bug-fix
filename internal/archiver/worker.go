@@ -296,7 +296,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				SessionID:      state.SessionID,
 				CameraID:       camUUID,
 				ClassName:      state.ClassName,
-				Severity:       models.SeverityWarning,
+				Severity:       classifySeverity([]models.SituationLabel{models.SituationLabel(state.ClassName)}),
 				Status:         "active",
 				StartedAt:      unixToTime(state.StartedAt),
 				PeakConfidence: state.PeakConfidence,
