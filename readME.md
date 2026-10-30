@@ -92,6 +92,11 @@ Optional:
 
 Stop with `docker compose -f infra/docker/docker-compose.yml stop` (keeps all data) or `down`.
 
+Rebuilds are incremental: after a change, the edge recompiles only the changed C++ files, and the Go
+services recompile only changed packages. A C++ change does not rebuild the Go images, and the reverse
+also holds. If a build ever behaves oddly, clear these build caches with
+`docker builder prune --filter type=exec.cachemount` and build again.
+
 ### Step 4: Check that it works
 ```bash
 docker ps                                   # edge, api, archiver, dashboard, rabbitmq, postgres, redis, minio

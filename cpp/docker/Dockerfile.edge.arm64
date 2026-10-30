@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Edge service for ARM64 boards with a Rockchip NPU (RK3588 / RK3576 ...): RKNN backend, no OpenVINO.
 # Build context: the repository's cpp/ directory. Needs third_party/rknn (scripts/fetch_rknn_sdk.sh).
 #
@@ -25,16 +26,19 @@ COPY apps ./apps
 COPY tests ./tests
 COPY third_party/rknn ./third_party/rknn
 
+# Build trees live in a cache mount (separate from the x86 one): Ninja recompiles only what changed.
 # 1) tests with the runtime test double
-RUN cmake -S . -B /build/test -G Ninja -DCMAKE_BUILD_TYPE=Release \
+RUN --mount=type=cache,target=/build,id=sentinel-edge-arm64 \
+    cmake -S . -B /build/test -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DSENTINEL_WITH_OPENVINO=OFF -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON \
     && cmake --build /build/test \
     && ctest --test-dir /build/test --output-on-failure
 # 2) production binary against the real librknnrt.so
-RUN cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_BUILD_TESTS=OFF \
+RUN --mount=type=cache,target=/build,id=sentinel-edge-arm64 \
+    cmake -S . -B /build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_BUILD_TESTS=OFF \
         -DSENTINEL_WITH_OPENVINO=OFF -DSENTINEL_WITH_RKNN=ON \
     && cmake --build /build/release --target sentinel_edge \
-    && strip /build/release/sentinel_edge
+    && strip -o /sentinel_edge /build/release/sentinel_edge
 
 FROM ubuntu:24.04 AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
@@ -47,7 +51,7 @@ RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --no-create-home --uid 10001 sentinel
 COPY --from=build /src/cpp/third_party/rknn/lib/aarch64/librknnrt.so /usr/lib/librknnrt.so
-COPY --from=build /build/release/sentinel_edge /usr/local/bin/sentinel_edge
+COPY --from=build /sentinel_edge /usr/local/bin/sentinel_edge
 ENV SENTINEL_MODELS_DIR=/app/models \
     INFERENCE_BACKEND=rknn
 USER sentinel
