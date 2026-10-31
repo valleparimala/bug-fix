@@ -2,6 +2,7 @@
 
 #include <nlohmann/json.hpp>
 #include <regex>
+#include <stdexcept>
 
 #include "Log.h"
 
@@ -183,4 +184,12 @@ TEST(Log, LogFormatIsReadFromTheEnvironment) {
   EXPECT_EQ(log_format(), LogFormat::kJson) << "an unknown value keeps the current format";
   EXPECT_EQ(parse_log_format("text"), LogFormat::kText);
   EXPECT_FALSE(parse_log_format("yaml").has_value());
+}
+
+TEST(Log, AFailingSinkNeverThrowsIntoTheCaller) {
+  set_log_sink([](const std::string&) { throw std::runtime_error("sink broken"); });
+  const Logger log{"Probe"};
+  EXPECT_NO_THROW(log.info("shutdown line", {{"camera", "cam-1"}}));
+  EXPECT_NO_THROW(log.error("another line"));
+  set_log_sink({});
 }

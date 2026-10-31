@@ -54,25 +54,26 @@ void init_logging(const EnvLookup& env);
 // Redirects output (tests); an empty function restores stderr.
 void set_log_sink(std::function<void(const std::string& line)> sink);
 
-// Writes one line for `component` (the class name).
+// Writes one line for `component` (the class name). Never throws: a line that cannot be formatted
+// or written is dropped, so logging is safe on shutdown paths and inside destructors.
 void log(LogLevel level, std::string_view component, std::string_view message,
-         const LogFields& fields = {});
+         const LogFields& fields = {}) noexcept;
 
 // A class's logger: stamps every line with its class name. Cheap, constant-initialised, copyable.
 class Logger {
  public:
   constexpr explicit Logger(std::string_view component) : component_(component) {}
 
-  void debug(std::string_view m, const LogFields& f = {}) const {
+  void debug(std::string_view m, const LogFields& f = {}) const noexcept {
     log(LogLevel::kDebug, component_, m, f);
   }
-  void info(std::string_view m, const LogFields& f = {}) const {
+  void info(std::string_view m, const LogFields& f = {}) const noexcept {
     log(LogLevel::kInfo, component_, m, f);
   }
-  void warn(std::string_view m, const LogFields& f = {}) const {
+  void warn(std::string_view m, const LogFields& f = {}) const noexcept {
     log(LogLevel::kWarn, component_, m, f);
   }
-  void error(std::string_view m, const LogFields& f = {}) const {
+  void error(std::string_view m, const LogFields& f = {}) const noexcept {
     log(LogLevel::kError, component_, m, f);
   }
 

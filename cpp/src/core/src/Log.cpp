@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <ctime>
+#include <exception>
 #include <iostream>
 #include <mutex>
 #include <nlohmann/json.hpp>
@@ -185,20 +186,25 @@ void set_log_sink(std::function<void(const std::string&)> sink) {
 }
 
 void log(LogLevel level, std::string_view component, std::string_view message,
-         const LogFields& fields) {
+         const LogFields& fields) noexcept {
   if (!log_enabled(level)) {
     return;
   }
-  const std::string line = log_format() == LogFormat::kJson
-                               ? json_line(level, component, message, fields)
-                               : text_line(level, component, message, fields);
-  const std::lock_guard<std::mutex> lock(g_mutex);
-  if (g_sink) {
-    g_sink(line);
-    return;
+  // Formatting allocates and a sink may throw; a failed log line must never end the program
+  // (for example from a shutdown path), so it is dropped instead.
+  try {
+    const std::string line = log_format() == LogFormat::kJson
+                                 ? json_line(level, component, message, fields)
+                                 : text_line(level, component, message, fields);
+    const std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_sink) {
+      g_sink(line);
+      return;
+    }
+    std::cerr << line << '\n';
+    std::cerr.flush();
+  } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch): the line is dropped on purpose
   }
-  std::cerr << line << '\n';
-  std::cerr.flush();
 }
 
 std::string redact_url(std::string_view url) {

@@ -72,11 +72,12 @@ void FramePreview::offer(const std::string& camera_id, const cv::Mat& bgr) {
 }
 
 void FramePreview::run() {
+  kLog.info("live-view thread started");
   while (!stopping_.load()) {
     std::optional<PreviewFrame> item = queue_.pop(kPollSlice);
     if (!item) {
       if (queue_.finished()) {
-        return;
+        break;
       }
       continue;
     }
@@ -87,6 +88,7 @@ void FramePreview::run() {
       kLog.warn(std::string("preview frame not sent: ") + e.what(), {{"camera", item->camera_id}});
     }
   }
+  kLog.info("live-view thread stopped");
 }
 
 // Counts a delivered picture and, every kReportSeconds, logs the live-view rate and how long

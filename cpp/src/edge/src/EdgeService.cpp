@@ -28,11 +28,15 @@ struct EdgeService::Impl {
 
   // --- inference thread ----------------------------------------------------------------------
   void infer_loop() {
+    kLog.info("inference thread started");
     while (true) {
       // Shutting down: frames still queued are dropped, not analysed. They are stale live video,
       // and publishing their events could block on an unreachable broker past docker's stop
       // timeout.
       if (inference_stop.load()) {
+        kLog.info("inference thread stopped",
+                  {{"frames_analysed", std::to_string(counters.frames_inferred.load())},
+                   {"frames_left_in_queue", std::to_string(queue.size())}});
         return;
       }
       std::optional<QueuedFrame> item = queue.pop(std::chrono::milliseconds(200));

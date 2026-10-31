@@ -151,6 +151,7 @@ void CameraReader::run() {
       interruptible_sleep(options_.reconnect_delay);
     }
   }
+  kLog.info("camera thread stopped", who);
 }
 
 }  // namespace sentinel::edge

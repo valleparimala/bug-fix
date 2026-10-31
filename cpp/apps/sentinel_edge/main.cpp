@@ -95,20 +95,25 @@ int main() {
     preview_options.fps = edge_config.options.preview_fps;
     preview_options.jpeg_quality = edge_config.options.preview_quality;
     preview_options.width = edge_config.options.preview_width;
-    const std::unique_ptr<edge::IFramePreview> preview =
-        edge::make_amqp_preview(config.rabbitmq_url, config.rabbitmq_exchange, preview_options);
+    {
+      // Scope of every thread owner: leaving it joins the camera and inference threads
+      // (service.run) and then the live-view thread (preview's destructor), so the line below
+      // is written only after all of them have finished.
+      const std::unique_ptr<edge::IFramePreview> preview =
+          edge::make_amqp_preview(config.rabbitmq_url, config.rabbitmq_exchange, preview_options);
 
-    core::UuidGenerator event_ids;
-    edge::EdgeService service(
-        edge_config.options, *directory,
-        [](const edge::CameraConfig& cam, const ingest::SourceOptions& opts) {
-          return ingest::open_ffmpeg_source(cam.url, opts);
-        },
-        pipeline, sink, [&event_ids] { return event_ids.next(); }, unix_seconds, preview.get());
+      core::UuidGenerator event_ids;
+      edge::EdgeService service(
+          edge_config.options, *directory,
+          [](const edge::CameraConfig& cam, const ingest::SourceOptions& opts) {
+            return ingest::open_ffmpeg_source(cam.url, opts);
+          },
+          pipeline, sink, [&event_ids] { return event_ids.next(); }, unix_seconds, preview.get());
 
-    core::install_shutdown_handlers();
-    kLog.info("edge service running");
-    service.run(core::shutdown_requested());
+      core::install_shutdown_handlers();
+      kLog.info("edge service running");
+      service.run(core::shutdown_requested());
+    }
     kLog.info("edge service stopped cleanly");
     return 0;
   } catch (const core::ConfigError& e) {
