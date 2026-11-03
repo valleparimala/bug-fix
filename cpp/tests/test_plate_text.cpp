@@ -78,3 +78,27 @@ TEST(PlateRules, EditDistanceMatchesPython) {
         c["expected"].get<int>());
   }
 }
+
+// The settings of .env.example: state codes are checked and Bharat series plates are accepted.
+TEST(PlateRules, StateCodeCheckRejectsImpossibleStatesAndBharatSeriesIsAccepted) {
+  const auto cfg = sentinel::testing::golden_config(
+      {{"plate_validate_state_code", true}, {"plate_allow_bh", true}});
+  const sentinel::alpr::PlateRules rules(cfg);
+  EXPECT_FALSE(rules.resolve("RP33F7999")) << "RP is not a state";
+  EXPECT_FALSE(rules.resolve("SO73S9670"));
+  ASSERT_TRUE(rules.resolve("AP33KF7999"));
+  EXPECT_EQ(rules.resolve("AP33KF7999")->plate, "AP33KF7999");
+  ASSERT_TRUE(rules.resolve("TG09AB1234")) << "Telangana";
+  ASSERT_TRUE(rules.resolve("22BH1234AA"));
+  EXPECT_EQ(rules.resolve("22BH1234AA")->plate, "22BH1234AA");
+  ASSERT_TRUE(rules.resolve("22BH1234A"));
+  const auto fixed = rules.resolve("22BHI234AA");  // I read for 1 in the number
+  ASSERT_TRUE(fixed);
+  EXPECT_EQ(fixed->plate, "22BH1234AA");
+  EXPECT_EQ(fixed->edits, 1);
+}
+
+TEST(PlateRules, WithoutTheStateCheckAnyTwoLettersPass) {
+  const auto cfg = sentinel::testing::golden_config({{"plate_validate_state_code", false}});
+  EXPECT_TRUE(sentinel::alpr::PlateRules(cfg).resolve("RP33F7999"));
+}
