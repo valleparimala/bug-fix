@@ -10,8 +10,10 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,6 +52,9 @@ func TestGatePlateSessions(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	cams, events := NewCameraRepo(pool), NewEventRepo(pool)
+	if _, err := events.EnsureOneOpenVisit(ctx); err != nil { // the archiver does this at start-up
+		t.Fatal(err)
+	}
 	entry := newGateCamera(t, ctx, cams, "it-entry-"+uuid.NewString()[:8], "entry")
 	exit := newGateCamera(t, ctx, cams, "it-exit-"+uuid.NewString()[:8], "exit")
 	t.Cleanup(func() {
@@ -142,5 +147,165 @@ func TestClearAIStreams(t *testing.T) {
 	}
 	if n, _ := repo.ClearAIStreams(ctx); n != 0 {
 		t.Errorf("second run must change nothing, changed %d", n)
+	}
+}
+
+// Bucket item: a vehicle must never be "Inside" twice. Whatever entry camera reads it and however long
+// after its entry, a plate with an open visit (OPEN or PROLONGED, look-alikes folded) joins that visit;
+// only an exit camera ends it, and only then can a new visit start.
+func TestOneOpenVisitPerPlate(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	cams, events := NewCameraRepo(pool), NewEventRepo(pool)
+	if _, err := events.EnsureOneOpenVisit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	lane1 := newGateCamera(t, ctx, cams, "it-lane1-"+uuid.NewString()[:8], "entry")
+	lane2 := newGateCamera(t, ctx, cams, "it-lane2-"+uuid.NewString()[:8], "entry")
+	exit := newGateCamera(t, ctx, cams, "it-out-"+uuid.NewString()[:8], "exit")
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM vehicle_sessions WHERE entry_camera_id IN ($1, $2) OR exit_camera_id = $3`, lane1, lane2, exit)
+		_, _ = pool.Exec(ctx, `DELETE FROM cameras WHERE id IN ($1, $2, $3)`, lane1, lane2, exit)
+	})
+	read := func(cam uuid.UUID, plate string, at time.Time) uuid.UUID {
+		t.Helper()
+		id, _, err := events.ProcessLicensePlate(ctx, plate, "car", cam, at, nil)
+		if err != nil {
+			t.Fatalf("ProcessLicensePlate(%q): %v", plate, err)
+		}
+		return id
+	}
+	openVisits := func(plate string) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, withCanon(`SELECT count(*) FROM vehicle_sessions WHERE `+openVisit+` AND {canon} = $1`), plate).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	plate := "KA05MN" + fmt.Sprintf("%04d", time.Now().Nanosecond()%9000+1000)
+	start := time.Now()
+	first := read(lane1, plate, start)
+	if got := read(lane2, plate, start.Add(5*time.Second)); got != first {
+		t.Errorf("a second entry lane opened another visit: %v != %v", got, first)
+	}
+	if got := read(lane1, plate, start.Add(3*time.Hour)); got != first {
+		t.Errorf("a read hours later opened another visit: %v != %v", got, first)
+	}
+	if n := openVisits(plate); n != 1 {
+		t.Fatalf("%d open visits for %s, want 1", n, plate)
+	}
+
+	// A prolonged visit is still open: an entry read joins it.
+	if _, err := pool.Exec(ctx, `UPDATE vehicle_sessions SET session_status = 'PROLONGED' WHERE id = $1`, first); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(lane2, plate, start.Add(30*time.Hour)); got != first {
+		t.Errorf("an entry read of a prolonged vehicle opened another visit")
+	}
+
+	// The exit closes it; the next entry is a new visit.
+	if got := read(exit, plate, start.Add(31*time.Hour)); got != first {
+		t.Fatalf("exit closed %v, want %v", got, first)
+	}
+	second := read(lane1, plate, start.Add(32*time.Hour))
+	if second == uuid.Nil || second == first {
+		t.Fatalf("an entry after the exit must open a new visit, got %v", second)
+	}
+
+	// Two reads of a new plate at the same moment (two archivers, a burst): one visit.
+	racer := "KA05MN" + fmt.Sprintf("%04d", (time.Now().Nanosecond()+4321)%9000+1000)
+	var wg sync.WaitGroup
+	ids := make([]uuid.UUID, 8)
+	for i := range ids {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			id, _, err := events.ProcessLicensePlate(ctx, racer, "car", lane1, time.Now(), nil)
+			if err != nil {
+				t.Errorf("concurrent read: %v", err)
+			}
+			ids[i] = id
+		}(i)
+	}
+	wg.Wait()
+	for _, id := range ids[1:] {
+		if id != ids[0] {
+			t.Errorf("concurrent entry reads returned different visits: %v", ids)
+			break
+		}
+	}
+	if n := openVisits(racer); n != 1 {
+		t.Errorf("%d open visits after concurrent reads, want 1", n)
+	}
+}
+
+// Databases written by builds without the rule can already hold several open visits of one plate. Start-up
+// keeps the earliest (the real entry), marks the later copies DUPLICATE without inventing an exit, and the
+// vehicle-session list no longer shows them.
+func TestEnsureOneOpenVisitCleansUpExistingDuplicates(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	cams, events := NewCameraRepo(pool), NewEventRepo(pool)
+	entry := newGateCamera(t, ctx, cams, "it-dup-"+uuid.NewString()[:8], "entry")
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM vehicle_sessions WHERE entry_camera_id = $1`, entry)
+		_, _ = pool.Exec(ctx, `DELETE FROM cameras WHERE id = $1`, entry)
+	})
+	if _, err := pool.Exec(ctx, `DROP INDEX IF EXISTS uq_vehicle_sessions_one_open_visit`); err != nil {
+		t.Fatal(err)
+	}
+	plate := "TN09ZX" + fmt.Sprintf("%04d", time.Now().Nanosecond()%9000+1000)
+	earliest := time.Now().Add(-2 * time.Hour)
+	var keep, copy1, copy2 uuid.UUID
+	for _, row := range []struct {
+		id *uuid.UUID
+		at time.Time
+	}{{&copy1, earliest.Add(time.Hour)}, {&keep, earliest}, {&copy2, earliest.Add(90 * time.Minute)}} {
+		if err := pool.QueryRow(ctx, `
+			INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status)
+			VALUES ('car', $1, 'authorized', $2, $3, 'OPEN') RETURNING id`, plate, entry, row.at).Scan(row.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	marked, err := events.EnsureOneOpenVisit(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if marked < 2 {
+		t.Errorf("marked %d duplicates, want at least 2", marked)
+	}
+	status := func(id uuid.UUID) string {
+		var s string
+		var exit *time.Time
+		if err := pool.QueryRow(ctx, `SELECT session_status, exit_time FROM vehicle_sessions WHERE id = $1`, id).Scan(&s, &exit); err != nil {
+			t.Fatal(err)
+		}
+		if exit != nil {
+			t.Errorf("visit %v got an exit time it never had", id)
+		}
+		return s
+	}
+	if s := status(keep); s != "OPEN" {
+		t.Errorf("the earliest visit is %q, want OPEN", s)
+	}
+	for _, id := range []uuid.UUID{copy1, copy2} {
+		if s := status(id); s != "DUPLICATE" {
+			t.Errorf("copy %v is %q, want DUPLICATE", id, s)
+		}
+	}
+	listed, err := events.ListVehicleSessions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range listed {
+		if s.ID == copy1 || s.ID == copy2 {
+			t.Errorf("a DUPLICATE copy is still listed: %v", s.ID)
+		}
+	}
+	if again, err := events.EnsureOneOpenVisit(ctx); err != nil || again != 0 {
+		t.Errorf("a second start changed %d rows (%v); it must change nothing", again, err)
 	}
 }

@@ -188,8 +188,18 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `TRACK_PAUSE_CREDIT_SEC` | `60` | A vehicle waiting at a barrier (camera quiet) keeps its identity this long |
 | `EVENT_MIN_TRAVEL` | `0.05` | A vehicle without a plate is reported only after it has moved (drops parked ghosts and fixed objects) |
 | `PUBLISH_MATURE_ONLY` | `true` | Events carry only vehicles older than 1.5 s or with a locked plate (no one-frame duplicate incidents) |
+| `PARKED_AFTER_SEC` | `20` | A vehicle that stays put this long (within `PARKED_MAX_MOVE` = 1% of the picture) is parked; `0` = off. Log: `vehicle parked` / `vehicle moving again` |
+| `PARKED_OCR_MAX_ATTEMPTS` / `PARKED_OCR_INTERVAL_SEC` | `6` / `10` | A parked vehicle with a locked plate is not read again; an unlocked one gets this many tries, this far apart (then `plate_status=gave_up`) until it moves more than `PARKED_RESUME_MOVE` (3%) |
+| `PARKED_HEARTBEAT_SECONDS` | `25` | Repeat event of a parked vehicle (instead of every 3 s). Keep it under 30: the archiver merges repeat reads at the gates within 30 s |
 
 All settings are listed in `.env.example` and `cpp/src/edge/include/EdgeConfig.h`.
+
+**Vehicle Entry / Exit:** a plate has at most one open visit ("Inside" or "Prolonged"). Any entry-camera read
+of a vehicle that is already inside, at any entry camera and however long after its entry, joins that visit;
+only an exit-camera read ends it. The database enforces this (unique index created by the archiver at
+start-up; open visits left twice by older builds keep the earliest and the later copies are marked
+`DUPLICATE` and hidden). A camera's gate role must be `general`, `entry` or `exit`; the API refuses
+anything else.
 
 ---
 

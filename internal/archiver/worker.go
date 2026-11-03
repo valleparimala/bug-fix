@@ -158,12 +158,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 
 	for _, det := range event.Detections {
 
-		isVehicle := det.ClassName == "car" || det.ClassName == "suv" || det.ClassName == "van" ||
-			det.ClassName == "bus" || det.ClassName == "motorcycle" || det.ClassName == "truck" ||
-			det.ClassName == "pickup_truck" || det.ClassName == "heavy_truck" || det.ClassName == "auto_rickshaw" ||
-			det.ClassName == "ambulance" || det.ClassName == "fire_truck"
-
-		if !isVehicle {
+		if !isVehicleClass(det.ClassName) {
 			continue //
 		}
 

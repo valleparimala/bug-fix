@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -199,6 +200,45 @@ var sqlPlateCanon = fmt.Sprintf("translate(plate_number, '%s', '%s')", platefmt.
 // withCanon fills the {canon} placeholder of a query with sqlPlateCanon.
 func withCanon(query string) string { return strings.ReplaceAll(query, "{canon}", sqlPlateCanon) }
 
+// openVisit is the condition of a visit that has not ended: the vehicle is (still) inside.
+const openVisit = `session_status IN ('OPEN', 'PROLONGED')`
+
+// EnsureOneOpenVisit makes the database refuse a second open visit for one plate (look-alike characters
+// folded), so a vehicle that is inside can never be entered twice, whatever the code path or timing. Safe
+// to run on every start; the archiver runs it before it consumes events.
+//
+// Visits that already break the rule (left by builds without it) are cleaned up first, without inventing
+// an exit: per plate the earliest open visit stays (the real entry) and the later copies are marked
+// DUPLICATE, which the API leaves out. Returns how many copies were marked.
+func (r *EventRepo) EnsureOneOpenVisit(ctx context.Context) (int64, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("one open visit: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, withCanon(`
+		UPDATE vehicle_sessions v
+		SET session_status = 'DUPLICATE', updated_at = NOW()
+		FROM (
+			SELECT id, row_number() OVER (PARTITION BY {canon} ORDER BY entry_time ASC NULLS LAST, created_at ASC) AS n
+			FROM vehicle_sessions
+			WHERE `+openVisit+`
+		) d
+		WHERE v.id = d.id AND d.n > 1`))
+	if err != nil {
+		return 0, fmt.Errorf("one open visit: mark duplicates: %w", err)
+	}
+	if _, err := tx.Exec(ctx, withCanon(`
+		CREATE UNIQUE INDEX IF NOT EXISTS uq_vehicle_sessions_one_open_visit
+		ON vehicle_sessions (({canon})) WHERE `+openVisit)); err != nil {
+		return 0, fmt.Errorf("one open visit: unique index: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("one open visit: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // ProcessLicensePlate executes a thread-safe, optimized plate event pipeline
 func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time,imageURL *string,) (uuid.UUID, string, error) {
 	// 1. Repair OCR look-alikes by position and reject anything that is not an Indian plate
@@ -208,8 +248,13 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 	}
 	plateCanon := platefmt.Canon(plate)
 	// 2. Determine Gate Role
+	// Legacy rows hold 'none' (the column default) or a differently written role ("Entry"): read them as the
+	// role they mean instead of failing every plate of that camera. The API only accepts the three roles.
 	var gateRole string
-	_ = r.db.QueryRow(ctx, `SELECT COALESCE(gate_role, 'general') FROM cameras WHERE id = $1`, cameraID).Scan(&gateRole)
+	_ = r.db.QueryRow(ctx, `SELECT lower(trim(COALESCE(gate_role, ''))) FROM cameras WHERE id = $1`, cameraID).Scan(&gateRole)
+	if gateRole == "" || gateRole == "none" {
+		gateRole = "general"
+	}
 	// 3. Initiate Transaction to prevent frame-burst race conditions
 	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
@@ -232,6 +277,9 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 				FOR UPDATE SKIP LOCKED
 			)
 			RETURNING id`), capturedAt, cameraID, imageURL, plate, plateCanon).Scan(&sessionID)
+		if err == nil {
+			slog.Info("exit recorded", "plate", plate, "visit", sessionID, "camera", cameraID)
+		}
         //Checks if an earlier frame ALREADY closed this car in the last 60s!
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = tx.QueryRow(ctx, withCanon(`
@@ -274,41 +322,50 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 					INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, exit_camera_id, exit_time, entry_time, session_status, exit_image, updated_at)
 					VALUES ($1, $2, 'unregistered_exit', $3, $4, NULL, 'ORPHAN_EXIT', $5, NOW())
 					RETURNING id`, vehicleType, plate, cameraID, capturedAt, imageURL).Scan(&sessionID)
+				if err == nil {
+					slog.Info("orphan exit recorded", "plate", plate, "visit", sessionID, "camera", cameraID)
+				}
 			}
 		}
 
 	//  ENTRY
 	case "entry":
+		// One open visit per plate: a vehicle already inside (OPEN or PROLONGED, the same or a
+		// look-alike plate, read by any entry camera, however long ago) is the same visit. The read
+		// refreshes it and never adds a row. The exit is never guessed: only an exit camera ends a visit.
 		var existingPlate string
 		err = tx.QueryRow(ctx, withCanon(`
 			SELECT id, plate_number FROM vehicle_sessions
-			WHERE session_status = 'OPEN'
-			  AND entry_camera_id = $2
-			  AND (
-			      (plate_number = $3::text AND updated_at > $1::timestamptz - INTERVAL '30 seconds')
-	              OR (entry_time > $1::timestamptz - INTERVAL '10 minutes' AND {canon} = $4::text)
-			  )
-			ORDER BY entry_time DESC LIMIT 1
-			FOR UPDATE SKIP LOCKED
-		`), capturedAt, cameraID, plate, plateCanon).Scan(&sessionID, &existingPlate)
+			WHERE `+openVisit+`
+			  AND (plate_number = $1::text OR {canon} = $2::text)
+			ORDER BY (plate_number = $1::text) DESC, entry_time ASC LIMIT 1
+			FOR UPDATE`), plate, plateCanon).Scan(&sessionID, &existingPlate)
 
-		if err == nil {
-			// UPDATE existing row with the longer/better plate string AND bump updated_at
-			bestPlate := existingPlate
-			if len(plate) > len(existingPlate) {
-				bestPlate = plate
-			}
+		switch {
+		case err == nil:
 			_, err = tx.Exec(ctx, `
 				UPDATE vehicle_sessions
-				SET plate_number = $1, entry_image = COALESCE(entry_image, $3), updated_at = NOW()
-				WHERE id = $2`,
-				bestPlate, sessionID, imageURL)
-		} else {
-			// INSERT NEW SESSION
-			err = tx.QueryRow(ctx, `
-				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status,entry_image, updated_at)
+				SET entry_image = COALESCE(entry_image, $2), updated_at = NOW()
+				WHERE id = $1`,
+				sessionID, imageURL)
+			if err == nil {
+				slog.Info("entry already open", "plate", plate, "stored_plate", existingPlate, "visit", sessionID, "camera", cameraID)
+			}
+		case errors.Is(err, pgx.ErrNoRows):
+			// New visit. The unique index of EnsureOneOpenVisit turns a concurrent second insert of
+			// the same plate into a refresh of the visit the first one created.
+			var inserted bool
+			err = tx.QueryRow(ctx, withCanon(`
+				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, entry_image, updated_at)
 				VALUES ($1, $2, 'authorized', $3, $4, 'OPEN', $5, NOW())
-				RETURNING id`, vehicleType, plate, cameraID, capturedAt, imageURL).Scan(&sessionID)
+				ON CONFLICT (({canon})) WHERE `+openVisit+`
+				DO UPDATE SET updated_at = NOW()
+				RETURNING id, (xmax = 0)`), vehicleType, plate, cameraID, capturedAt, imageURL).Scan(&sessionID, &inserted)
+			if err == nil && inserted {
+				slog.Info("entry recorded", "plate", plate, "visit", sessionID, "camera", cameraID)
+			} else if err == nil {
+				slog.Info("entry already open", "plate", plate, "visit", sessionID, "camera", cameraID)
+			}
 		}
 
 	case "general":
@@ -378,6 +435,7 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSe
 		FROM vehicle_sessions v
 		LEFT JOIN cameras c1 ON c1.id = v.entry_camera_id
 		LEFT JOIN cameras c2 ON c2.id = v.exit_camera_id
+		WHERE v.session_status <> 'DUPLICATE' -- copies cleaned up by EnsureOneOpenVisit
 		ORDER BY v.created_at DESC
 	`
 	rows, err := r.db.Query(ctx, query)
