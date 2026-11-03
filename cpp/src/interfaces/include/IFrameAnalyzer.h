@@ -19,8 +19,16 @@ class IFrameAnalyzer {
   IFrameAnalyzer(IFrameAnalyzer&&) = delete;
   IFrameAnalyzer& operator=(IFrameAnalyzer&&) = delete;
 
-  // Processes one decoded BGR frame of `camera_id`. Not thread-safe.
-  [[nodiscard]] virtual FrameResult process(const std::string& camera_id, const cv::Mat& frame) = 0;
+  // Processes one decoded BGR frame of `camera_id`. `detail` is the same picture at a higher
+  // resolution (empty = none): the vehicles are found on `frame`, the plate is read from `detail`.
+  // Not thread-safe.
+  [[nodiscard]] virtual FrameResult process(const std::string& camera_id, const cv::Mat& frame,
+                                            const cv::Mat& detail) = 0;
+
+  // A frame without a detail picture.
+  [[nodiscard]] FrameResult process(const std::string& camera_id, const cv::Mat& frame) {
+    return process(camera_id, frame, cv::Mat());
+  }
 };
 
 }  // namespace sentinel::pipeline

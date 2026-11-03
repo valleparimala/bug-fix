@@ -163,7 +163,12 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `EDGE_MOTION_GATE` | on | Skip frames where nothing moves |
 | `EDGE_HWACCEL` | empty (software) | `auto`, `cuda`, `vaapi`, `qsv` for GPU decoding. Do not write `false` |
 | `CPU_THREADS` | `4` | CPU threads used by the models |
-| `FRAME_WIDTH` / `FRAME_HEIGHT` | `1280` / `720` | Size of the frames the AI analyses |
+| `FRAME_WIDTH` / `FRAME_HEIGHT` | `1280` / `720` | Size of the frames the vehicle detector analyses |
+| `EDGE_DETAIL_MAX_WIDTH` | `2560` | The plate is cropped for the OCR from the camera's own picture, up to this wide (0 = from the 1280x720 frame) |
+| `PLATE_MIN_AGREEING_READS` | `2` | A plate locks only after the same text was read this many times (and reached `PLATE_LOCK_SCORE`) |
+| `PLATE_VALIDATE_STATE_CODE` / `PLATE_ALLOW_BH` | `true` / `true` | Reads with an impossible state code are dropped; Bharat series plates (`22BH1234AA`) are accepted |
+| `OCR_AFTER_LOCK_EVERY_N` | `0` | After a plate is locked, read it again every N frames (0 = never; locks are permanent) |
+| `OCR_MIN_CROP_W` / `OCR_MIN_CROP_H` / `OCR_MIN_SHARPNESS` | `64` / `20` / `300` | A plate crop smaller or blurrier than this is not sent to the OCR (0 = off). Watch `skip(small=, blur=)` in the `[STATS]` line |
 | `SENTINEL_CAMERAS` | empty | Fixed camera list (JSON) instead of the API |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `text` | Log detail (`debug` for per-frame detail) and line format (`json` for log tools) |
 | `CONF_VEHICLE`, `CONF_PLATE`, `OCR_MIN_CONF`, `PLATE_LOCK_SCORE` | see `.env.example` | Detection and plate thresholds |

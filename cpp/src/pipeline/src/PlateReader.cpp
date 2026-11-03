@@ -14,10 +14,36 @@ namespace sentinel::pipeline {
 constexpr core::Logger kLog{"PlateReader"};
 namespace {
 
-// Variance of the Laplacian of the grey crop: the sharpness score of the OCR gate.
-double laplacian_variance(const cv::Mat& bgr) {
+// The OCR resizes every plate to this height (infer/OcrEngine.cpp).
+constexpr int kOcrHeight = 48;
+
+// The region `r` of `frame`, taken from `detail` (the same picture, larger) when there is one.
+cv::Mat crop_region(const cv::Mat& frame, const cv::Mat& detail, const cv::Rect& r) {
+  if (detail.empty() || detail.cols <= frame.cols || detail.rows <= frame.rows) {
+    return frame(r);
+  }
+  const double sx = static_cast<double>(detail.cols) / frame.cols;
+  const double sy = static_cast<double>(detail.rows) / frame.rows;
+  const int x1 = static_cast<int>(std::floor(r.x * sx));
+  const int y1 = static_cast<int>(std::floor(r.y * sy));
+  const int x2 = static_cast<int>(std::ceil((r.x + r.width) * sx));
+  const int y2 = static_cast<int>(std::ceil((r.y + r.height) * sy));
+  const cv::Rect scaled =
+      cv::Rect(x1, y1, x2 - x1, y2 - y1) & cv::Rect(0, 0, detail.cols, detail.rows);
+  return scaled.area() > 0 ? detail(scaled) : frame(r);
+}
+
+}  // namespace
+
+double plate_sharpness(const cv::Mat& bgr) {
   cv::Mat grey;
   cv::cvtColor(bgr, grey, cv::COLOR_BGR2GRAY);
+  if (grey.rows != kOcrHeight) {
+    const int width = std::max(
+        1, static_cast<int>(std::lround(static_cast<double>(grey.cols) * kOcrHeight / grey.rows)));
+    cv::resize(grey, grey, cv::Size(width, kOcrHeight), 0, 0,
+               grey.rows > kOcrHeight ? cv::INTER_AREA : cv::INTER_LINEAR);
+  }
   cv::Mat lap;
   cv::Laplacian(grey, lap, CV_64F);
   cv::Scalar mean;
@@ -25,8 +51,6 @@ double laplacian_variance(const cv::Mat& bgr) {
   cv::meanStdDev(lap, mean, stddev);
   return stddev[0] * stddev[0];
 }
-
-}  // namespace
 
 PlateReader::PlateReader(const core::AppConfig& config,
                          std::unique_ptr<infer::IObjectDetector> plate_detector,
@@ -42,7 +66,8 @@ PlateReader::PlateReader(const core::AppConfig& config,
   }
 }
 
-std::optional<cv::Mat> PlateReader::locate_plate(const cv::Mat& frame, const alpr::IntBox& vehicle,
+std::optional<cv::Mat> PlateReader::locate_plate(const cv::Mat& frame, const cv::Mat& detail,
+                                                 const alpr::IntBox& vehicle,
                                                  const alpr::VehicleState& state) {
   const int w = frame.cols;
   const int h = frame.rows;
@@ -94,7 +119,9 @@ std::optional<cv::Mat> PlateReader::locate_plate(const cv::Mat& frame, const alp
   if (cx2 <= cx1 || cy2 <= cy1) {
     return std::nullopt;
   }
-  return vehicle_crop(cv::Rect(cx1, cy1, cx2 - cx1, cy2 - cy1));
+  // The plate is located on the AI frame (cheap, and what the detector was tuned on); the OCR gets
+  // the same region of the larger picture.
+  return crop_region(frame, detail, cv::Rect(vx1 + cx1, vy1 + cy1, cx2 - cx1, cy2 - cy1));
 }
 
 // OCR budget gates. A rejected crop does not use up the vehicle's OCR stride slot.
@@ -105,7 +132,7 @@ bool PlateReader::passes_ocr_gates(const cv::Mat& plate_crop, double& sharpness)
     return false;
   }
   if (config_.ocr_min_sharpness > 0.0) {
-    sharpness = laplacian_variance(plate_crop);
+    sharpness = plate_sharpness(plate_crop);
     if (sharpness < config_.ocr_min_sharpness) {
       stats_->count("skip_blur");
       return false;
@@ -156,6 +183,8 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
           core::LogFields f = who;
           f.emplace_back("text", clean);
           f.emplace_back("conf", std::to_string(text_read.conf));
+          f.emplace_back("crop",
+                         std::to_string(plate_crop.cols) + "x" + std::to_string(plate_crop.rows));
           kLog.debug("OCR read rejected (not a plate)", f);
         }
         submit(state, who, std::nullopt, 0.0);
@@ -168,6 +197,8 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
         f.emplace_back("conf", std::to_string(text_read.conf));
         f.emplace_back("edits", std::to_string(resolved->edits));
         f.emplace_back("sharpness", std::to_string(sharpness));
+        f.emplace_back("crop",
+                       std::to_string(plate_crop.cols) + "x" + std::to_string(plate_crop.rows));
         kLog.debug("OCR read", f);
       }
       submit(state, who, resolved->plate,
@@ -183,9 +214,9 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
   submit(state, who, std::nullopt, 0.0);
 }
 
-void PlateReader::read(const cv::Mat& frame, const alpr::IntBox& vehicle,
-                       alpr::VehicleState& state) {
-  const std::optional<cv::Mat> plate_crop = locate_plate(frame, vehicle, state);
+void PlateReader::read(const cv::Mat& frame, const alpr::IntBox& vehicle, alpr::VehicleState& state,
+                       const cv::Mat& detail) {
+  const std::optional<cv::Mat> plate_crop = locate_plate(frame, detail, vehicle, state);
   if (!plate_crop) {
     return;
   }

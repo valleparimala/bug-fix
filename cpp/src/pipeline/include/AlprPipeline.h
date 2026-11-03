@@ -49,8 +49,10 @@ class AlprPipeline final : public IFrameAnalyzer {
   AlprPipeline& operator=(AlprPipeline&&) = delete;
   ~AlprPipeline() override = default;
 
-  // Processes one decoded BGR frame of `camera_id`.
-  [[nodiscard]] FrameResult process(const std::string& camera_id, const cv::Mat& frame) override;
+  // Processes one decoded BGR frame of `camera_id`; the plate is cropped from `detail` when given.
+  using IFrameAnalyzer::process;  // the two-argument form: a frame without a detail picture
+  [[nodiscard]] FrameResult process(const std::string& camera_id, const cv::Mat& frame,
+                                    const cv::Mat& detail) override;
 
   // Read-only views for diagnostics and tests.
   [[nodiscard]] const std::list<alpr::VehicleState>& vehicles() const noexcept {
@@ -61,8 +63,9 @@ class AlprPipeline final : public IFrameAnalyzer {
   [[nodiscard]] const std::shared_ptr<PipelineStats>& stats() const noexcept { return stats_; }
 
  private:
-  [[nodiscard]] FrameResult process_frame(const std::string& camera_id, const cv::Mat& frame);
-  [[nodiscard]] alpr::VehicleState& update_vehicle(const cv::Mat& frame,
+  [[nodiscard]] FrameResult process_frame(const std::string& camera_id, const cv::Mat& frame,
+                                          const cv::Mat& detail);
+  [[nodiscard]] alpr::VehicleState& update_vehicle(const cv::Mat& frame, const cv::Mat& detail,
                                                    const std::string& camera_id,
                                                    const TrackedVehicle& tracked,
                                                    const std::vector<int>& live_track_ids,

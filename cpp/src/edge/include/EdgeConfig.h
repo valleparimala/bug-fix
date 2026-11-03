@@ -9,6 +9,8 @@
 //                             a camera entry may set "ai_rtsp_url" to choose it explicitly
 //   EDGE_TARGET_FPS           frames per second sent to the AI (default 5)
 //   FRAME_WIDTH, FRAME_HEIGHT AI frame size (default 1280 x 720; existing variable names)
+//   EDGE_DETAIL_MAX_WIDTH     plates are read from the camera's own picture, shrunk to this width when wider
+//                             (default 2560; 0 = off: plates are read from the 1280x720 AI frame)
 //   EDGE_MOTION_GATE          on/off (default on); EDGE_MOTION_MIN_CHANGED, EDGE_MOTION_HOLD_SECONDS
 //   EDGE_PREVIEW_FPS          dashboard live-view images per second per camera (default 10; 0 = off);
 //                             EDGE_PREVIEW_WIDTH (default 1280 = 720p, 0 = AI frame size), EDGE_PREVIEW_JPEG_QUALITY (default 80).

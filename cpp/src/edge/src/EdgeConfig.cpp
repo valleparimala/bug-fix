@@ -5,6 +5,9 @@
 namespace sentinel::edge {
 namespace {
 
+// The AI frame is 1280x720; plates are read from the camera's own picture, up to this wide.
+constexpr int kDefaultDetailWidth = 2560;
+
 void require(bool ok, const char* message) {
   if (!ok) {
     throw core::ConfigError(message);
@@ -28,6 +31,8 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
   r.read("frame_height", o.source.height);
   r.read("edge_target_fps", o.source.target_fps);
   r.read("edge_decode_threads", o.source.decode_threads);
+  o.source.detail_max_width = kDefaultDetailWidth;
+  r.read("edge_detail_max_width", o.source.detail_max_width);
   r.read("edge_hwaccel", o.source.hwaccel);
   r.read("edge_hwaccel_device", o.source.hwaccel_device);
   o.source.loop = true;  // video files stand in for live cameras (same as the Go ingestion)
@@ -62,6 +67,9 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
           "FRAME_WIDTH / FRAME_HEIGHT must be >= 64");
   require(o.source.target_fps >= 0.0, "EDGE_TARGET_FPS must be >= 0");
   require(o.source.decode_threads >= 1, "EDGE_DECODE_THREADS must be >= 1");
+  require(o.source.detail_max_width == 0 ||
+              (o.source.detail_max_width >= 64 && o.source.detail_max_width <= 7680),
+          "EDGE_DETAIL_MAX_WIDTH must be 0 or within [64, 7680]");
   require(o.motion.min_changed_fraction >= 0.0 && o.motion.min_changed_fraction <= 1.0,
           "EDGE_MOTION_MIN_CHANGED must be within [0, 1]");
   require(o.motion.hold_seconds >= 0.0, "EDGE_MOTION_HOLD_SECONDS must be >= 0");

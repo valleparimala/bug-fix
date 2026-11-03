@@ -44,7 +44,8 @@ struct EdgeService::Impl {
         continue;
       }
       try {
-        const pipeline::FrameResult result = analyzer.process(item->camera_id, item->bgr);
+        const pipeline::FrameResult result =
+            analyzer.process(item->camera_id, item->bgr, item->detail);
         ++counters.frames_inferred;
         if (result.publish) {
           if (publisher.publish(item->camera_id, item->bgr, result)) {

@@ -96,3 +96,22 @@ TEST(PlateVoter, NoReadStillRunsTheLockCheck) {
   EXPECT_FALSE(voter.submit(std::nullopt, 0.0, cfg).locked);
   EXPECT_FALSE(voter.locked());
 }
+
+// The settings of .env.example: a lock needs the same plate twice, not one confident read.
+TEST(PlateVoter, TwoAgreeingReadsAreNeededWhenConfigured) {
+  const auto cfg = golden_config({{"plate_lock_score", 0.8}, {"plate_min_agreeing_reads", 2}});
+  PlateVoter voter;
+  EXPECT_FALSE(voter.submit("AP33KF7999", 0.95, cfg).locked) << "one read is not enough";
+  EXPECT_FALSE(voter.submit("AP33KF7998", 0.95, cfg).locked) << "a different plate does not agree";
+  const auto out = voter.submit("AP33KF7999", 0.6, cfg);
+  ASSERT_TRUE(out.locked);
+  EXPECT_EQ(*out.locked, "AP33KF7999");
+}
+
+TEST(PlateVoter, TwoAgreeingWeakReadsStillNeedTheLockScore) {
+  const auto cfg = golden_config({{"plate_lock_score", 0.8}, {"plate_min_agreeing_reads", 2}});
+  PlateVoter voter;
+  EXPECT_FALSE(voter.submit("AP33KF7999", 0.3, cfg).locked);
+  EXPECT_FALSE(voter.submit("AP33KF7999", 0.3, cfg).locked) << "0.6 < 0.8";
+  EXPECT_TRUE(voter.submit("AP33KF7999", 0.3, cfg).locked);
+}

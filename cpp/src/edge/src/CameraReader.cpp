@@ -118,7 +118,7 @@ void CameraReader::forward(ingest::Frame frame, ingest::MotionGate& gate) {
     return;
   }
   ++counters_.frames_queued;
-  if (queue_.push({config_.id, std::move(frame.bgr)})) {
+  if (queue_.push({config_.id, std::move(frame.bgr), std::move(frame.detail)})) {
     ++counters_.frames_dropped;
   }
 }
