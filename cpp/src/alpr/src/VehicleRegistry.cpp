@@ -229,10 +229,15 @@ void VehicleRegistry::credit_idle(std::string_view camera_id, double seconds) {
   }
 }
 
-std::size_t VehicleRegistry::expire(double now) {
+std::size_t VehicleRegistry::expire(double now, const ExpiredCallback& on_expired) {
   const std::size_t before = states_.size();
-  states_.remove_if(
-      [&](const VehicleState& s) { return now - s.last_seen > cfg_.track_grace_sec; });
+  states_.remove_if([&](const VehicleState& s) {
+    const bool gone = now - s.last_seen > cfg_.track_grace_sec;
+    if (gone && on_expired) {
+      on_expired(s);
+    }
+    return gone;
+  });
   return before - states_.size();
 }
 

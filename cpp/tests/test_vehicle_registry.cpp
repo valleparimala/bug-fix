@@ -63,6 +63,23 @@ TEST(VehicleRegistry, ExpireRemovesStaleVehicles) {
   EXPECT_FALSE(registry.has_camera("cam"));
 }
 
+// The departure log sees each expired vehicle once, with its final state, before it is dropped.
+TEST(VehicleRegistry, ExpireReportsEachDroppedVehicleOnce) {
+  const auto cfg = default_config();
+  VehicleRegistry registry(cfg, counting_ids());
+  registry.observe({"cam", 1, {0, 0, 100, 100}, "car", 0.0, 1280, 720});
+  registry.observe({"cam", 2, {600, 300, 700, 400}, "bus", 8.0, 1280, 720});
+  std::vector<std::string> gone;
+  const auto record = [&](const VehicleState& s) {
+    gone.push_back(s.stable_id + " " + s.final_category);
+  };
+  EXPECT_EQ(registry.expire(10.5, record), 1U);
+  EXPECT_EQ(gone, (std::vector<std::string>{"cam_00000001 car"}));
+  EXPECT_EQ(registry.expire(10.5, record), 0U);
+  EXPECT_EQ(gone.size(), 1U) << "a vehicle is reported only once";
+  EXPECT_EQ(registry.size(), 1U);
+}
+
 TEST(VehicleRegistry, StitchesNewTrackIdToSameVehicle) {
   const auto cfg = default_config();
   VehicleRegistry registry(cfg, counting_ids());

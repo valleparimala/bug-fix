@@ -59,7 +59,9 @@ class VehicleRegistry {
   void credit_idle(std::string_view camera_id, double seconds);
 
   // Drops vehicles unseen for longer than `track_grace_sec`; returns how many were removed.
-  std::size_t expire(double now);
+  // `on_expired`, when given, sees each vehicle just before it is dropped (the departure log).
+  using ExpiredCallback = std::function<void(const VehicleState&)>;
+  std::size_t expire(double now, const ExpiredCallback& on_expired = {});
 
   [[nodiscard]] VehicleState* find(std::string_view stable_id);
   // Active vehicles in creation order (read-only; for diagnostics and tests).

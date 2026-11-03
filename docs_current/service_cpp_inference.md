@@ -28,8 +28,11 @@ and the JPEG-over-RabbitMQ frame path.
 * **Configuration:** environment variables (names unchanged from the Python worker, plus the
   `pi_optimization` settings: OCR budget, plate validation, relock, stitch gates, frame budget). The full
   effective configuration is logged at start-up.
-* **Logs:** JSON lines on stderr with `camera` / `vehicle` / `track` / `plate` fields. `LOG_LEVEL=debug`
-  adds per-frame detail, every OCR read and every drop. Camera URLs are logged with credentials removed.
+* **Logs:** lines on stderr (readable text, or JSON with `LOG_FORMAT=json`) with `camera` / `vehicle` /
+  `track` / `plate` / `plate_status` fields. At `info`, each vehicle's plate is visible when its vote starts
+  (`plate status`), when it locks (`plate locked`), in every delivered event (`event published`) and when the
+  vehicle is forgotten (`vehicle left`); see the README. `LOG_LEVEL=debug` adds per-frame detail, every OCR
+  read and every drop. Camera URLs are logged with credentials removed.
 * **Memory/CPU (laptop, CPU only, same 1080p clip, 4 threads):** Python worker 746 MiB at ~400% CPU
   and falling behind; C++ edge service ~350 MiB at ~190% CPU and real time. Re-measure on the target.
 

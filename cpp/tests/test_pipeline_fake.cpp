@@ -17,6 +17,7 @@
 #include "DetectorEngine.h"
 #include "EventJson.h"
 #include "FakeModel.h"
+#include "LogCapture.h"
 #include "OcrEngine.h"
 
 using namespace sentinel;
@@ -528,4 +529,67 @@ TEST(AlprPipelineFake, PublishedEventsCarryOnlyMatureVehicles) {
   ASSERT_EQ(out.detections.size(), 1U) << "the one-frame newcomer is not part of the event";
   EXPECT_EQ(out.detections[0].class_name, "car");
   EXPECT_EQ(out.situations, (std::vector<std::string>{"car"}));
+}
+
+// The plate and how far its vote has got are visible at INFO without per-frame noise: one line when
+// the vote starts, one at the lock, one summary when the vehicle is forgotten; every detection
+// carries the status for the event log line.
+TEST(AlprPipelineFake, LogsThePlateAndItsLockStatusAtEveryChange) {
+  sentinel::testing::LogCapture cap;
+  core::set_log_level(core::LogLevel::kInfo);
+  auto rig = make_rig();  // OCR reads KA01AB1234 at 0.9 per frame; a lock needs a score of 2.0
+
+  const auto first = step(*rig, "cam1", 0.0);
+  ASSERT_EQ(first.detections.size(), 1U);
+  EXPECT_EQ(first.detections[0].plate_status, "voting");
+  (void)step(*rig, "cam1", 0.5);  // same leader, still voting: no new line
+  const auto locked = step(*rig, "cam1", 1.0);
+  EXPECT_EQ(locked.detections[0].plate_status, "locked");
+
+  const auto status = cap.with_msg("plate status");
+  ASSERT_EQ(status.size(), 1U) << "only the start of the vote, not every read";
+  EXPECT_EQ(status[0]["vehicle"], "cam1_00000001");
+  EXPECT_EQ(status[0]["class"], "car");
+  EXPECT_EQ(status[0]["plate"], "KA01AB1234");
+  EXPECT_EQ(status[0]["plate_status"], "voting");
+  EXPECT_EQ(status[0]["score"], "0.90/2.00");
+  EXPECT_EQ(status[0]["votes"], "1/1");
+  EXPECT_EQ(status[0]["reads"], "1");
+
+  const auto lock = cap.with_msg("plate locked");
+  ASSERT_EQ(lock.size(), 1U);
+  EXPECT_EQ(lock[0]["plate"], "KA01AB1234");
+  EXPECT_EQ(lock[0]["plate_status"], "locked");
+  EXPECT_EQ(lock[0]["score"], "2.70/2.00");
+  EXPECT_EQ(lock[0]["reads"], "3");
+
+  (void)step(*rig, "cam1", 30.0);  // 29 s unseen: the car is forgotten (a new one takes its place)
+  const auto left = cap.with_msg("vehicle left");
+  ASSERT_EQ(left.size(), 1U);
+  EXPECT_EQ(left[0]["vehicle"], "cam1_00000001");
+  EXPECT_EQ(left[0]["plate"], "KA01AB1234");
+  EXPECT_EQ(left[0]["plate_status"], "locked");
+  EXPECT_EQ(left[0]["seconds"], "1.00");
+  EXPECT_EQ(left[0]["frames"], "3");
+  EXPECT_EQ(left[0]["published"], "yes");
+}
+
+// A vehicle whose plate is never read leaves with plate "-" and status none.
+TEST(AlprPipelineFake, AVehicleWithoutAPlateLeavesWithStatusNone) {
+  sentinel::testing::LogCapture cap;
+  core::set_log_level(core::LogLevel::kInfo);
+  double now = 0.0;
+  auto pipe = scripted_pipeline([] { return std::vector<ScriptedBox>{{{100, 100, 300, 250}}}; },
+                                [&] { return now; },
+                                std::filesystem::temp_directory_path() / "sentinel_left_dict.txt");
+  (void)pipe->process("cam1", cv::Mat(400, 640, CV_8UC3));
+  now = 20.0;
+  (void)pipe->process("cam1", cv::Mat(400, 640, CV_8UC3));
+  const auto left = cap.with_msg("vehicle left");
+  ASSERT_EQ(left.size(), 1U);
+  EXPECT_EQ(left[0]["plate"], "-");
+  EXPECT_EQ(left[0]["plate_status"], "none");
+  EXPECT_FALSE(left[0].contains("score")) << "no vote, no score";
+  EXPECT_EQ(left[0]["published"], "no");
+  EXPECT_TRUE(cap.with_msg("plate status").empty());
 }

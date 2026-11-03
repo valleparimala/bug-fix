@@ -136,7 +136,7 @@ docker stats sentinel-ai-edge --no-stream   # CPU and memory
 ```
 Every edge log line reads `time | LEVEL | SENTINELAI | Class | message | fields`, for example:
 ```
-2026-10-29T18:09:44.937Z | INFO  | SENTINELAI | PlateReader     | plate locked | camera=cam1 plate=AP29BX2586 reads=16
+2026-10-29T18:09:44.937Z | INFO  | SENTINELAI | PlateReader     | plate locked | camera=cam1 vehicle=cam1_3c9e0a7b track=12 class=car plate=AP29BX2586 plate_status=locked score=1.71/0.80 votes=2/2 reads=16
 ```
 Filter by class with `docker logs sentinel-ai-edge 2>&1 | grep "| PlateReader"` (Windows: `Select-String "PlateReader"`),
 or by level with `grep "| ERROR"`. Set `LOG_FORMAT=json` for one JSON object per line instead.
@@ -146,6 +146,18 @@ In the edge log:
 * `[STATS] in=… proc=…` every second: `proc` close to `in` means the AI keeps up;
 * `stats: … dropped=… stream_lag_ms=…` every 30 s: `dropped` near 0 and `stream_lag_ms` near 0 are healthy;
 * `preview: fps=…` every 30 s: the live view rate (10 by default).
+
+Plates: every line about a vehicle carries `plate=` and `plate_status=` (`none` no usable read yet, `voting` reads
+collected but not locked, `locked`, `reverify` re-checking after a track change), plus `score=` / `votes=` (the plate's
+vote against what a lock needs) and `reads=` (OCR attempts):
+* `plate status`: a vehicle's vote starts, or another plate takes the lead (never once per frame);
+* `plate locked` / `plate relocked`: the plate is reported from now on;
+* `event published`: once per delivered event, `vehicles="<vehicle> <class> <plate or -> <plate_status>; …"`;
+* `vehicle left`: once per vehicle when it is forgotten, with its final plate and status, `seconds=`, `frames=` and
+  `published=yes|no`.
+
+`docker logs sentinel-ai-edge 2>&1 | grep AP29BX2586` follows one plate from its first read to its departure, and
+`grep cam1_3c9e0a7b` one vehicle (including the lines before its plate was read).
 
 Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 

@@ -7,7 +7,9 @@
 #include <vector>
 
 #include "PlateSelector.h"
+#include "PlateStatus.h"
 #include "VehicleClasses.h"
+#include "VehicleLog.h"
 
 namespace sentinel::pipeline {
 
@@ -141,25 +143,35 @@ bool PlateReader::passes_ocr_gates(const cv::Mat& plate_crop, double& sharpness)
   return true;
 }
 
-void PlateReader::submit(alpr::VehicleState& state, const core::LogFields& who,
-                         const std::optional<std::string>& plate, double weight) const {
+// Feeds one read into the vehicle's vote and logs every change a reader of the log needs: the vote
+// starting or changing its leader ("plate status"), the lock, a relock, a re-confirmed stitch.
+// Frames that change nothing write nothing.
+void PlateReader::submit(alpr::VehicleState& state, const std::optional<std::string>& plate,
+                         double weight) const {
   const bool was_locked = state.plates.locked().has_value();
   const bool was_reverifying = state.plates.needs_reverify();
   const std::string before = state.plates.locked().value_or("");
+  const alpr::PlateStatus status_before = alpr::plate_status(state.plates);
+  const alpr::PlateVote* lead = alpr::leading_vote(state.plates);
+  const std::string leader_before = lead != nullptr ? lead->plate : std::string();
+
   const auto outcome = state.plates.submit(plate, weight, config_);
-  core::LogFields fields = who;
-  if (outcome.locked) {
-    fields.emplace_back("plate", *outcome.locked);
-  }
-  fields.emplace_back("reads", std::to_string(state.ocr_reads));
+
   if (outcome.relocked) {
     state.has_plate = false;  // re-publish with the corrected plate
+    core::LogFields fields = vehicle_log_fields(state, config_);
     fields.emplace_back("previous_plate", before);
     kLog.info("plate relocked", fields);
   } else if (!was_locked && outcome.locked) {
-    kLog.info("plate locked", fields);
+    kLog.info("plate locked", vehicle_log_fields(state, config_));
   } else if (was_reverifying && !state.plates.needs_reverify() && !state.plates.split_pending()) {
-    kLog.info("plate re-confirmed after track stitch", fields);
+    kLog.info("plate re-confirmed after track stitch", vehicle_log_fields(state, config_));
+  } else if (alpr::plate_status(state.plates) == alpr::PlateStatus::kVoting) {
+    lead = alpr::leading_vote(state.plates);
+    const bool leader_changed = lead != nullptr && lead->plate != leader_before;
+    if (status_before != alpr::PlateStatus::kVoting || leader_changed) {
+      kLog.info("plate status", vehicle_log_fields(state, config_));
+    }
   }
 }
 
@@ -187,7 +199,7 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
                          std::to_string(plate_crop.cols) + "x" + std::to_string(plate_crop.rows));
           kLog.debug("OCR read rejected (not a plate)", f);
         }
-        submit(state, who, std::nullopt, 0.0);
+        submit(state, std::nullopt, 0.0);
         return;
       }
       if (core::log_enabled(core::LogLevel::kDebug)) {
@@ -201,7 +213,7 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
                        std::to_string(plate_crop.cols) + "x" + std::to_string(plate_crop.rows));
         kLog.debug("OCR read", f);
       }
-      submit(state, who, resolved->plate,
+      submit(state, resolved->plate,
              text_read.conf * std::pow(config_.plate_edit_penalty, resolved->edits));
       return;
     }
@@ -211,7 +223,7 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
     f.emplace_back("failures", std::to_string(ocr_failures_));
     kLog.warn(std::string("OCR failed: ") + e.what(), f);
   }
-  submit(state, who, std::nullopt, 0.0);
+  submit(state, std::nullopt, 0.0);
 }
 
 void PlateReader::read(const cv::Mat& frame, const alpr::IntBox& vehicle, alpr::VehicleState& state,

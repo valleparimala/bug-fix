@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <string>
 #include <utility>
 #include <vector>
@@ -10,7 +11,9 @@
 #include "Geometry.h"
 #include "Log.h"
 #include "OcrBudget.h"
+#include "PlateStatus.h"
 #include "VehicleClasses.h"
+#include "VehicleLog.h"
 
 namespace sentinel::pipeline {
 
@@ -55,6 +58,23 @@ void log_identity(const alpr::ObserveResult& observed, const std::string& camera
                                {"vehicle", observed.state.stable_id},
                                {"track", std::to_string(track_id)},
                                {"class", category}});
+  }
+}
+
+// One summary line per vehicle when it is forgotten: what it was, which plate it ended with and how
+// sure the vote was, how long it was seen and whether it was ever reported.
+// A line that cannot be built (out of memory) is dropped, never thrown into the frame.
+void log_departure(const alpr::VehicleState& state, const core::AppConfig& config) noexcept {
+  if (!core::log_enabled(core::LogLevel::kInfo)) {
+    return;
+  }
+  try {
+    core::LogFields fields = vehicle_log_fields(state, config);
+    fields.emplace_back("seconds", two_decimals(state.last_seen - state.first_seen));
+    fields.emplace_back("frames", std::to_string(state.frames_seen));
+    fields.emplace_back("published", state.published_initial || state.has_plate ? "yes" : "no");
+    kLog.info("vehicle left", fields);
+  } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch): the line is dropped on purpose
   }
 }
 
@@ -116,7 +136,7 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
   const double now = clock_();
 
   note_frame_time(camera_id, now);
-  registry_.expire(now);
+  registry_.expire(now, [this](const alpr::VehicleState& gone) { log_departure(gone, config_); });
   tracker_.forget_inactive(
       [this](const std::string& camera) { return registry_.has_camera(camera); });
   if (raw.empty()) {
@@ -146,6 +166,7 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
     out.track_id = t.tracker_id;
     out.stable_vehicle_id = state.stable_id;
     out.license_plate = state.plates.locked();
+    out.plate_status = std::string(alpr::plate_status_name(alpr::plate_status(state.plates)));
     result.detections.push_back(std::move(out));
 
     if (std::find(result.situations.begin(), result.situations.end(), state.final_category) ==
