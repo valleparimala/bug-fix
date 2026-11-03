@@ -4,6 +4,7 @@
 #include <iomanip>
 #include <sstream>
 
+#include "ParkedDetector.h"
 #include "PlateStatus.h"
 
 namespace sentinel::pipeline {
@@ -12,6 +13,15 @@ std::string two_decimals(double value) {
   std::ostringstream out;
   out << std::fixed << std::setprecision(2) << value;
   return out.str();
+}
+
+std::string_view vehicle_plate_status(const alpr::VehicleState& state,
+                                      const core::AppConfig& config) noexcept {
+  const bool settled = state.plates.locked().has_value() && !state.plates.needs_reverify();
+  if (alpr::ParkedDetector(config).gave_up(state.parking, settled)) {
+    return "gave_up";
+  }
+  return alpr::plate_status_name(alpr::plate_status(state.plates));
 }
 
 core::LogFields vehicle_log_fields(const alpr::VehicleState& state, const core::AppConfig& config) {
@@ -27,13 +37,12 @@ core::LogFields vehicle_log_fields(const alpr::VehicleState& state, const core::
   }
   const std::string plate = plates.locked().value_or(shown != nullptr ? shown->plate : "-");
 
-  core::LogFields fields = {
-      {"camera", state.camera_id},
-      {"vehicle", state.stable_id},
-      {"track", std::to_string(state.track_id)},
-      {"class", state.final_category},
-      {"plate", plate},
-      {"plate_status", std::string(alpr::plate_status_name(alpr::plate_status(plates)))}};
+  core::LogFields fields = {{"camera", state.camera_id},
+                            {"vehicle", state.stable_id},
+                            {"track", std::to_string(state.track_id)},
+                            {"class", state.final_category},
+                            {"plate", plate},
+                            {"plate_status", std::string(vehicle_plate_status(state, config))}};
   if (shown != nullptr) {
     fields.emplace_back("score",
                         two_decimals(shown->score) + "/" + two_decimals(config.plate_lock_score));

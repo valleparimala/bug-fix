@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "ParkedDetector.h"
 #include "PlateVoter.h"
 
 namespace sentinel::alpr {
@@ -45,6 +46,8 @@ struct VehicleState {
   bool published_initial{false};
   bool has_plate{false};
   double last_published{0.0};
+
+  ParkedState parking;  // parked or moving (ParkedDetector)
 };
 
 }  // namespace sentinel::alpr

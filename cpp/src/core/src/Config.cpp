@@ -57,6 +57,13 @@ void validate(const AppConfig& c) {
   require(c.track_grace_sec >= 0.0, "TRACK_GRACE_SEC must be >= 0");
   require(c.track_pause_credit_sec >= 0.0, "TRACK_PAUSE_CREDIT_SEC must be >= 0");
   require(unit(c.event_min_travel), "EVENT_MIN_TRAVEL must be within [0, 1]");
+  require(c.parked_after_sec >= 0.0, "PARKED_AFTER_SEC must be >= 0");
+  require(c.parked_max_move >= 0.0 && c.parked_max_move < c.parked_resume_move &&
+              c.parked_resume_move <= 1.0,
+          "PARKED_MAX_MOVE and PARKED_RESUME_MOVE must satisfy 0 <= max < resume <= 1");
+  require(c.parked_ocr_interval_sec >= 0.0, "PARKED_OCR_INTERVAL_SEC must be >= 0");
+  require(c.parked_ocr_max_attempts >= 0, "PARKED_OCR_MAX_ATTEMPTS must be >= 0");
+  require(c.parked_heartbeat_seconds >= 0.0, "PARKED_HEARTBEAT_SECONDS must be >= 0");
   require(c.plate_min_aspect > 0.0 && c.plate_min_aspect <= c.plate_max_aspect,
           "PLATE_MIN_ASPECT must be > 0 and <= PLATE_MAX_ASPECT");
 }
@@ -113,6 +120,12 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("publish_mature_only", c.publish_mature_only);
   r.read("event_heartbeat_seconds", c.event_heartbeat_seconds);
   r.read("event_min_travel", c.event_min_travel);
+  r.read("parked_after_sec", c.parked_after_sec);
+  r.read("parked_max_move", c.parked_max_move);
+  r.read("parked_resume_move", c.parked_resume_move);
+  r.read("parked_ocr_interval_sec", c.parked_ocr_interval_sec);
+  r.read("parked_ocr_max_attempts", c.parked_ocr_max_attempts);
+  r.read("parked_heartbeat_seconds", c.parked_heartbeat_seconds);
   r.read("stage1_target_size", c.stage1_target_size);
   r.read("stage2_target_size", c.stage2_target_size);
   r.read("ocr_every_n_frames", c.ocr_every_n_frames);
@@ -170,7 +183,10 @@ std::string AppConfig::describe() const {
     << "TRACK_GRACE_SEC=" << track_grace_sec << "\n"
     << "NEW_TRACK_MATURITY_SEC=" << new_track_maturity_sec << "\n"
     << "PUBLISH_MATURE_ONLY=" << (publish_mature_only ? "true" : "false") << "\n"
-    << "EVENT_HEARTBEAT_SECONDS=" << event_heartbeat_seconds << "\n";
+    << "EVENT_HEARTBEAT_SECONDS=" << event_heartbeat_seconds << "\n"
+    << "PARKED_AFTER_SEC=" << parked_after_sec << "\n"
+    << "PARKED_OCR_MAX_ATTEMPTS=" << parked_ocr_max_attempts << "\n"
+    << "PARKED_HEARTBEAT_SECONDS=" << parked_heartbeat_seconds << "\n";
   return o.str();
 }
 

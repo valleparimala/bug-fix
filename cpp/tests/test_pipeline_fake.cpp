@@ -12,6 +12,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <opencv2/core.hpp>
+#include <set>
 
 #include "AlprPipeline.h"
 #include "DetectorEngine.h"
@@ -592,4 +593,116 @@ TEST(AlprPipelineFake, AVehicleWithoutAPlateLeavesWithStatusNone) {
   EXPECT_FALSE(left[0].contains("score")) << "no vote, no score";
   EXPECT_EQ(left[0]["published"], "no");
   EXPECT_TRUE(cap.with_msg("plate status").empty());
+}
+
+namespace {
+
+// One car standing still in a 640 x 400 frame at 2 fps for `seconds`; from `drive_off_at` (if >= 0)
+// it drives away at 10 px per frame. The plate is visible (and reads KA01AB1234) or never found.
+struct ParkedRun {
+  int plate_calls_total{0};
+  int plate_calls_while_parked{0};  // plate-detector runs on frames where the car is parked
+  int events{0};
+  std::set<std::string> vehicle_ids;
+  std::string last_status;
+};
+
+ParkedRun run_parked_car(bool plate_visible, const char* parked_after, double seconds,
+                         double drive_off_at = -1.0) {
+  double now = 0.0;
+  auto plate_probe = std::make_shared<Probe>();
+  auto vehicles = fake_detector([&now, drive_off_at] {
+    const float dx = drive_off_at >= 0.0 && now >= drive_off_at
+                         ? 20.0F * static_cast<float>(now - drive_off_at)
+                         : 0.0F;
+    return Found{{100 + dx, 100, 300 + dx, 250}, 1, 0.9F};
+  });
+  auto plates = fake_detector(
+      [plate_visible] { return plate_visible ? Found{{60, 120, 130, 150}, 16, 0.9F} : Found{}; },
+      plate_probe);
+  const core::AppConfig cfg =
+      core::AppConfig::from_env([&](std::string_view name) -> std::optional<std::string> {
+        if (name == "RABBITMQ_URL") return std::string("amqp://x");
+        if (name == "PARKED_AFTER_SEC") return std::string(parked_after);
+        if (name == "EVENT_HEARTBEAT_SECONDS") return std::string("3");
+        if (name == "PARKED_HEARTBEAT_SECONDS") return std::string("25");
+        return std::nullopt;
+      });
+  int counter = 0;
+  pipeline::AlprPipeline pipe(
+      cfg, std::move(vehicles), std::move(plates),
+      fake_ocr("KA01AB1234", 0.9F, std::filesystem::temp_directory_path() / "sentinel_parked.txt"),
+      [counter]() mutable { return std::to_string(++counter); }, [&now] { return now; });
+  ParkedRun run;
+  const cv::Mat frame(400, 640, CV_8UC3, cv::Scalar(30, 30, 30));
+  const int frames = static_cast<int>(seconds * 2.0);
+  for (int i = 0; i <= frames; ++i) {
+    now = 0.5 * i;
+    const int calls_before = plate_probe->calls;
+    const auto out = pipe.process("gate", frame);
+    const bool parked = !pipe.vehicles().empty() && pipe.vehicles().front().parking.parked;
+    if (parked) run.plate_calls_while_parked += plate_probe->calls - calls_before;
+    if (out.publish) ++run.events;
+    for (const auto& d : out.detections) {
+      run.vehicle_ids.insert(d.stable_vehicle_id);
+      run.last_status = d.plate_status;
+    }
+  }
+  run.plate_calls_total = plate_probe->calls;
+  return run;
+}
+
+}  // namespace
+
+// Bucket item: a parked car kept having its plate read on every frame and sent an event every 3 s,
+// for as long as it stood there. Parked, a locked plate is not read again and the keep-alive comes
+// every 25 s. 150 s are simulated (2 fps): long enough for parking, every attempt and five
+// keep-alives, and short enough for the sanitizer builds.
+TEST(AlprPipelineFake, AParkedCarWithALockedPlateIsNotReadAgainAndSendsOnlyKeepAlives) {
+  sentinel::testing::LogCapture cap;
+  core::set_log_level(core::LogLevel::kInfo);
+  const ParkedRun before = run_parked_car(true, "0", 150.0);  // feature off: the old behaviour
+  const ParkedRun after = run_parked_car(true, "20", 150.0);
+
+  EXPECT_GE(before.plate_calls_total, 300) << "every frame read the plate again";
+  EXPECT_GE(before.events, 40) << "an event every 3.5 s (the first frame after 3 s at 2 fps)";
+
+  EXPECT_EQ(after.plate_calls_while_parked, 0);
+  EXPECT_LE(after.plate_calls_total, 42) << "only the 20 s before it counted as parked";
+  EXPECT_LE(after.events, 13) << "7 before parking, then one per 25 s";
+  EXPECT_GE(after.events, 11) << "the keep-alive still holds the incident open";
+  EXPECT_EQ(after.vehicle_ids.size(), 1U) << "one vehicle, one incident";
+  EXPECT_EQ(after.last_status, "locked");
+  const auto parked = cap.with_msg("vehicle parked");
+  ASSERT_EQ(parked.size(), 1U);
+  EXPECT_EQ(parked[0]["plate"], "KA01AB1234");
+  EXPECT_EQ(parked[0]["plate_status"], "locked");
+}
+
+// A parked car whose plate is never found gets 6 tries 10 s apart, then stops (status gave_up).
+TEST(AlprPipelineFake, AParkedCarWithoutAPlateGetsSixTriesThenGivesUp) {
+  sentinel::testing::LogCapture cap;
+  core::set_log_level(core::LogLevel::kInfo);
+  const ParkedRun before = run_parked_car(false, "0", 150.0);
+  const ParkedRun after = run_parked_car(false, "20", 150.0);
+
+  EXPECT_GE(before.plate_calls_total, 300);
+  EXPECT_EQ(after.plate_calls_while_parked, 6);
+  EXPECT_EQ(after.last_status, "gave_up");
+  EXPECT_EQ(cap.with_msg("plate reading stopped while parked").size(), 1U);
+  ASSERT_EQ(cap.with_msg("vehicle parked").size(), 1U);
+}
+
+// When the parked car drives off, it is the same vehicle and its plate is tried normally again.
+TEST(AlprPipelineFake, AParkedCarThatDrivesOffIsReadAgainAsTheSameVehicle) {
+  sentinel::testing::LogCapture cap;
+  core::set_log_level(core::LogLevel::kInfo);
+  // Parked at 20 s, gave up at 70 s, drives off at 100 s.
+  const ParkedRun run = run_parked_car(false, "20", 110.0, /*drive_off_at=*/100.0);
+  EXPECT_EQ(run.vehicle_ids.size(), 1U);
+  EXPECT_NE(run.last_status, "gave_up") << "moving again: a fresh attempt budget";
+  EXPECT_GT(run.plate_calls_total, 6 + 40) << "every frame tries the plate again after it moves";
+  const auto moving = cap.with_msg("vehicle moving again");
+  ASSERT_EQ(moving.size(), 1U);
+  EXPECT_EQ(moving[0]["vehicle"], "gate_1");
 }

@@ -21,8 +21,9 @@ struct VehicleDetection {
   // False while the vehicle is still a young track that has neither passed the maturity wait nor
   // found a plate; such detections are kept out of published events (they are mostly flicker).
   bool mature{true};
-  // How far the plate vote has got ("none", "voting", "locked", "reverify"; see PlateStatus.h). For
-  // the logs only: not part of the message, so the archiver / API schema is unchanged.
+  // How far the plate vote has got ("none", "voting", "locked", "reverify"; see PlateStatus.h), or
+  // "gave_up" (parked, every parked plate attempt used). For the logs only: not part of the
+  // message, so the archiver / API schema is unchanged.
   std::string plate_status{"none"};
 };
 

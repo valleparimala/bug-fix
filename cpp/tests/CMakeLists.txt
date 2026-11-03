@@ -19,7 +19,8 @@ add_executable(sentinel_tests
   test_event_gate.cpp
   test_frame_budget.cpp
   test_log.cpp
-  test_bounded_queue.cpp)
+  test_bounded_queue.cpp
+  test_parked_detector.cpp)
 target_link_libraries(sentinel_tests PRIVATE sentinel_core GTest::gtest_main
                       nlohmann_json::nlohmann_json)
 target_compile_definitions(sentinel_tests PRIVATE

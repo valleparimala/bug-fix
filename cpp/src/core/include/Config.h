@@ -92,6 +92,18 @@ struct AppConfig {
   // off.
   double event_min_travel{0.0};
 
+  // Parked vehicles. A vehicle whose (smoothed) box centre stays within PARKED_MAX_MOVE of the
+  // frame diagonal for PARKED_AFTER_SEC is parked: its plate is not read again once locked, an
+  // unlocked one gets at most PARKED_OCR_MAX_ATTEMPTS plate attempts PARKED_OCR_INTERVAL_SEC apart,
+  // and its repeat event comes every PARKED_HEARTBEAT_SECONDS. It is moving again once it leaves
+  // PARKED_RESUME_MOVE. PARKED_AFTER_SEC = 0 switches the whole feature off.
+  double parked_after_sec{0.0};
+  double parked_max_move{0.01};
+  double parked_resume_move{0.03};
+  double parked_ocr_interval_sec{10.0};
+  int parked_ocr_max_attempts{6};
+  double parked_heartbeat_seconds{0.0};  // 0 = the normal EVENT_HEARTBEAT_SECONDS
+
   // OCR budget (defaults = OCR on every frame, no crop gates)
   int ocr_every_n_frames{1};
   int ocr_after_lock_every_n{1};   // 0 = stop OCR once a plate is locked

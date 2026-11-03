@@ -10,6 +10,7 @@
 // every OCR attempt on the vehicle. Built only when a line is written, never per frame.
 
 #include <string>
+#include <string_view>
 
 #include "Config.h"
 #include "Log.h"
@@ -19,6 +20,11 @@ namespace sentinel::pipeline {
 
 [[nodiscard]] core::LogFields vehicle_log_fields(const alpr::VehicleState& state,
                                                  const core::AppConfig& config);
+
+// The vote's status (PlateStatus.h), or "gave_up" for a parked vehicle that used every parked plate
+// attempt without a lock.
+[[nodiscard]] std::string_view vehicle_plate_status(const alpr::VehicleState& state,
+                                                    const core::AppConfig& config) noexcept;
 
 // `value` with two decimals ("0.45"): scores and confidences in log lines.
 [[nodiscard]] std::string two_decimals(double value);
