@@ -15,6 +15,12 @@ and the JPEG-over-RabbitMQ frame path.
 
 * **Cameras:** from the API (`GET /api/cameras/`, polled; dashboard / ONVIF) or `SENTINEL_CAMERAS` (JSON).
   The AI reads the camera's main stream (`rtsp_url`). `EDGE_AI_SUBSTREAM` is off in the compose file; `ai_rtsp_url` is cleared by the API at start-up and ignored on create/update.
+* **Plate pixels:** vehicles are found on a 1280x720 picture, but the plate is located there and then cropped for the OCR
+  from the camera's own picture (`EDGE_DETAIL_MAX_WIDTH`, default 2560), so a 1440p main stream keeps twice the pixels on
+  the characters. The decoder converts that larger picture only for the frames the AI takes (about 5 per second).
+* **OCR budget:** locks are permanent, so after a lock the vehicle is neither re-detected nor re-read
+  (`OCR_AFTER_LOCK_EVERY_N=0`). A plate crop below `OCR_MIN_CROP_W` x `OCR_MIN_CROP_H` camera pixels or `OCR_MIN_SHARPNESS`
+  (Laplacian variance at the OCR's 48 px height) is not read; `skip(lock= small= blur=)` in the `[STATS]` line counts them.
 * **Backends:** OpenVINO (Intel CPU/iGPU, ONNX models) or RKNN (Rockchip NPU, `.rknn` models), chosen with
   `INFERENCE_BACKEND=auto|openvino|rknn`.
 * **Events:** identical to the former worker (`events.detection`, same JSON), so the archiver, API and
