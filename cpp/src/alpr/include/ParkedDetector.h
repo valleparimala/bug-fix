@@ -4,10 +4,12 @@
 //
 // The box centre is averaged over the last kParkedSmoothing observations (about 1 s at 5 fps) so
 // detector jitter does not count as movement. A vehicle is parked once the smoothed centre has
-// stayed within PARKED_MAX_MOVE (fraction of the frame diagonal) of where it settled for
-// PARKED_AFTER_SEC; it is moving again once it is more than PARKED_RESUME_MOVE away from there. The
-// gap between the two thresholds stops the state from flickering. PARKED_AFTER_SEC = 0: never
-// parked (feature off).
+// stayed for PARKED_AFTER_SEC within a tolerance of where it settled: PARKED_MAX_MOVE of the frame
+// diagonal or PARKED_MAX_MOVE_BOX of the vehicle's own box diagonal, whichever is larger. It is
+// moving again once it is further than PARKED_RESUME_MOVE of the frame / PARKED_RESUME_MOVE_BOX of
+// its box from there. The box share matters for big vehicles close to the camera: people and cars
+// passing in front shift their box by many pixels although they stand still. The gap between the
+// two thresholds stops the state from flickering. PARKED_AFTER_SEC = 0: never parked (feature off).
 
 #include <array>
 #include <cstddef>
@@ -29,6 +31,7 @@ struct ParkedState {
   std::size_t next{0};     // ring position of the next sample
   double anchor_x{0.0};    // smoothed centre where the vehicle settled
   double anchor_y{0.0};
+  double anchor_size{0.0};   // box diagonal (px) when it settled: the box-relative tolerances
   double still_since{-1.0};  // when it settled at the anchor; < 0 = no anchor yet
   bool parked{false};
   double parked_since{0.0};

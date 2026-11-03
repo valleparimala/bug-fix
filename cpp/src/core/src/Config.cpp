@@ -61,6 +61,9 @@ void validate(const AppConfig& c) {
   require(c.parked_max_move >= 0.0 && c.parked_max_move < c.parked_resume_move &&
               c.parked_resume_move <= 1.0,
           "PARKED_MAX_MOVE and PARKED_RESUME_MOVE must satisfy 0 <= max < resume <= 1");
+  require(c.parked_max_move_box >= 0.0 && c.parked_max_move_box < c.parked_resume_move_box &&
+              c.parked_resume_move_box <= 1.0,
+          "PARKED_MAX_MOVE_BOX and PARKED_RESUME_MOVE_BOX must satisfy 0 <= max < resume <= 1");
   require(c.parked_ocr_interval_sec >= 0.0, "PARKED_OCR_INTERVAL_SEC must be >= 0");
   require(c.parked_ocr_max_attempts >= 0, "PARKED_OCR_MAX_ATTEMPTS must be >= 0");
   require(c.parked_heartbeat_seconds >= 0.0, "PARKED_HEARTBEAT_SECONDS must be >= 0");
@@ -123,6 +126,8 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("parked_after_sec", c.parked_after_sec);
   r.read("parked_max_move", c.parked_max_move);
   r.read("parked_resume_move", c.parked_resume_move);
+  r.read("parked_max_move_box", c.parked_max_move_box);
+  r.read("parked_resume_move_box", c.parked_resume_move_box);
   r.read("parked_ocr_interval_sec", c.parked_ocr_interval_sec);
   r.read("parked_ocr_max_attempts", c.parked_ocr_max_attempts);
   r.read("parked_heartbeat_seconds", c.parked_heartbeat_seconds);

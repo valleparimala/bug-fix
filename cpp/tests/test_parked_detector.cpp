@@ -111,8 +111,8 @@ TEST(ParkedDetector, SmallShiftsWhileParkedKeepItParkedALargeOneEndsIt) {
   EXPECT_EQ(feed(d, s, 20.2, 40.0, [](double) { return 425; }), ParkedDetector::Change::kNone);
   EXPECT_TRUE(s.parked);
   s.plate_attempts = 4;
-  // 60 px (~4%): it drives off.
-  EXPECT_EQ(feed(d, s, 40.2, 42.0, [](double) { return 460; }), ParkedDetector::Change::kMoving);
+  // 100 px: beyond 3% of the frame (44 px) and 30% of its 250 px box (75 px): it drives off.
+  EXPECT_EQ(feed(d, s, 40.2, 42.0, [](double) { return 500; }), ParkedDetector::Change::kMoving);
   EXPECT_FALSE(s.parked);
   EXPECT_EQ(s.plate_attempts, 0) << "a new parking starts a new attempt budget";
 }
@@ -172,4 +172,60 @@ TEST(ParkedDetector, InvalidSettingsAreRejectedAtStartUp) {
   EXPECT_THROW((void)config({{"PARKED_OCR_INTERVAL_SEC", "-2"}}), core::ConfigError);
   EXPECT_THROW((void)config({{"PARKED_HEARTBEAT_SECONDS", "-5"}}), core::ConfigError);
   EXPECT_NO_THROW((void)config({{"PARKED_AFTER_SEC", "0"}, {"PARKED_OCR_MAX_ATTEMPTS", "0"}}));
+}
+
+// Real footage: a van parked close to the camera (box ~600 x 400 px) flipped to "moving again"
+// 0.65 s after parking, because people and cars passing in front shifted its box by more than 3%
+// of the frame. The tolerance is now also a share of the vehicle's own size.
+TEST(ParkedDetector, ABigVehicleCloseToTheCameraStaysParkedWhenItsBoxWobbles) {
+  const auto cfg = parked_config();
+  const ParkedDetector d(cfg);
+  alpr::ParkedState s;
+  const auto van = [](int dx) { return alpr::IntBox{300 + dx, 200, 900 + dx, 600}; };  // diag 721
+  for (int i = 0; i <= 100; ++i) {
+    (void)d.update(s, van(0), kW, kH, 0.2 * i);
+  }
+  ASSERT_TRUE(s.parked);
+  // 2 s with the box 70 px off (a passer-by merges with it): > 3% of the frame, < 30% of the van.
+  for (int i = 1; i <= 10; ++i) {
+    EXPECT_EQ(d.update(s, van(70), kW, kH, 20.0 + 0.2 * i), ParkedDetector::Change::kNone);
+  }
+  EXPECT_TRUE(s.parked);
+  // It really drives off: 300 px.
+  ParkedDetector::Change last = ParkedDetector::Change::kNone;
+  for (int i = 1; i <= 10; ++i) {
+    const auto c = d.update(s, van(300), kW, kH, 22.0 + 0.2 * i);
+    if (c != ParkedDetector::Change::kNone) last = c;
+  }
+  EXPECT_EQ(last, ParkedDetector::Change::kMoving);
+}
+
+// A small vehicle far away: its own size gives tighter tolerances than the frame, so the frame's
+// 1% / 3% apply and a 50 px move (3.4%) is "moving again".
+TEST(ParkedDetector, ASmallFarVehicleUsesTheFrameTolerances) {
+  const auto cfg = parked_config();
+  const ParkedDetector d(cfg);
+  alpr::ParkedState s;
+  const auto car = [](int dx) { return alpr::IntBox{600 + dx, 100, 660 + dx, 140}; };  // diag 72
+  for (int i = 0; i <= 100; ++i) {
+    (void)d.update(s, car(0), kW, kH, 0.2 * i);
+  }
+  ASSERT_TRUE(s.parked);
+  ParkedDetector::Change last = ParkedDetector::Change::kNone;
+  for (int i = 1; i <= 10; ++i) {
+    const auto c = d.update(s, car(50), kW, kH, 20.0 + 0.2 * i);
+    if (c != ParkedDetector::Change::kNone) last = c;
+  }
+  EXPECT_EQ(last, ParkedDetector::Change::kMoving);
+}
+
+TEST(ParkedDetector, BoxTolerancesAreValidatedLikeTheFrameOnes) {
+  EXPECT_THROW((void)config({{"PARKED_MAX_MOVE_BOX", "0.4"}, {"PARKED_RESUME_MOVE_BOX", "0.3"}}),
+               core::ConfigError);
+  EXPECT_THROW((void)config({{"PARKED_RESUME_MOVE_BOX", "1.2"}}), core::ConfigError);
+  EXPECT_THROW((void)config({{"PARKED_MAX_MOVE_BOX", "0"}, {"PARKED_RESUME_MOVE_BOX", "0"}}),
+               core::ConfigError)
+      << "max must be below resume";
+  EXPECT_NO_THROW((void)config({{"PARKED_MAX_MOVE_BOX", "0"}, {"PARKED_RESUME_MOVE_BOX", "0.2"}}))
+      << "0 = the frame tolerance alone for staying put";
 }

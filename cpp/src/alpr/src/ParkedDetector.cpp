@@ -1,5 +1,6 @@
 #include "ParkedDetector.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "VehicleState.h"
@@ -17,9 +18,10 @@ double mean(const std::array<double, kParkedSmoothing>& values, std::size_t samp
   return sum / static_cast<double>(samples);
 }
 
-void settle(ParkedState& s, double x, double y, double now) {
+void settle(ParkedState& s, double x, double y, double box_diag, double now) {
   s.anchor_x = x;
   s.anchor_y = y;
+  s.anchor_size = box_diag;
   s.still_since = now;
 }
 
@@ -38,27 +40,35 @@ ParkedDetector::Change ParkedDetector::update(ParkedState& s, const IntBox& box,
   }
   const double x = mean(s.cx, s.samples);
   const double y = mean(s.cy, s.samples);
+  const double box_diag = std::hypot(static_cast<double>(box.x2) - static_cast<double>(box.x1),
+                                     static_cast<double>(box.y2) - static_cast<double>(box.y1));
   if (s.still_since < 0.0) {
-    settle(s, x, y, now);
+    settle(s, x, y, box_diag, now);
     return Change::kNone;
   }
 
   const auto fw = static_cast<double>(frame_w);
   const auto fh = static_cast<double>(frame_h);
-  const double diag = std::sqrt(fw * fw + fh * fh);
-  const double moved = diag > 0.0 ? std::hypot(x - s.anchor_x, y - s.anchor_y) / diag : 0.0;
+  const double frame_diag = std::sqrt(fw * fw + fh * fh);
+  const double moved_px = std::hypot(x - s.anchor_x, y - s.anchor_y);
+  // Tolerances in pixels: a share of the frame or of the vehicle's own size, whichever is larger.
+  // A big vehicle close to the camera wobbles by more pixels when something passes in front of it.
+  const double still_px =
+      std::max(cfg_.parked_max_move * frame_diag, cfg_.parked_max_move_box * s.anchor_size);
+  const double resume_px =
+      std::max(cfg_.parked_resume_move * frame_diag, cfg_.parked_resume_move_box * s.anchor_size);
 
   if (s.parked) {
-    if (moved <= cfg_.parked_resume_move) {
+    if (moved_px <= resume_px) {
       return Change::kNone;
     }
     s.parked = false;
     s.plate_attempts = 0;
-    settle(s, x, y, now);
+    settle(s, x, y, box_diag, now);
     return Change::kMoving;
   }
-  if (moved > cfg_.parked_max_move) {
-    settle(s, x, y, now);  // still moving: settle again from here
+  if (moved_px > still_px) {
+    settle(s, x, y, box_diag, now);  // still moving: settle again from here
     return Change::kNone;
   }
   if (now - s.still_since < cfg_.parked_after_sec) {
