@@ -34,6 +34,8 @@ TEST(EdgeConfig, DefaultsMatchTheDocumentedBehaviour) {
   EXPECT_DOUBLE_EQ(c.options.preview_fps, 10.0);
   EXPECT_EQ(c.options.preview_width, 1280);
   EXPECT_EQ(c.options.preview_quality, 80);
+  EXPECT_EQ(c.options.source.detail_max_width, 2560)
+      << "plates are read from the camera's own picture";
   EXPECT_TRUE(c.options.motion_gate);
   EXPECT_EQ(c.options.queue_capacity, 8U);
   EXPECT_EQ(c.options.stats_interval, std::chrono::seconds(30));
@@ -81,8 +83,19 @@ TEST(EdgeConfig, InvalidValuesAreRejected) {
                ConfigError);
   EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(bad("EDGE_DECODE_THREADS", "0"))),
                ConfigError);
+  EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(bad("EDGE_DETAIL_MAX_WIDTH", "10"))),
+               ConfigError);
   EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(bad("EDGE_STATS_INTERVAL_SECONDS", "0"))),
                ConfigError);
+}
+
+TEST(EdgeConfig, TheDetailPictureCanBeCappedOrSwitchedOff) {
+  EXPECT_EQ(EdgeConfig::from_env(from_map({{"EDGE_DETAIL_MAX_WIDTH", "1920"}}))
+                .options.source.detail_max_width,
+            1920);
+  EXPECT_EQ(EdgeConfig::from_env(from_map({{"EDGE_DETAIL_MAX_WIDTH", "0"}}))
+                .options.source.detail_max_width,
+            0);
 }
 
 TEST(EdgeConfig, AiSubstreamIsOnByDefaultAndCanBeDisabled) {

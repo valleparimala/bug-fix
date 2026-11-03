@@ -23,6 +23,7 @@ namespace sentinel::edge {
 struct QueuedFrame {
   std::string camera_id;
   cv::Mat bgr;
+  cv::Mat detail;  // the same picture in more detail for reading plates; empty = none
 };
 using FrameQueue = core::BoundedQueue<QueuedFrame>;
 

@@ -20,6 +20,11 @@
 
 namespace sentinel::pipeline {
 
+// How sharp a plate crop is: the variance of its Laplacian, measured after the crop is brought to
+// the OCR's own input height (48 px), so the score does not depend on how many pixels the plate
+// happens to have (a detail-picture crop and an AI-frame crop of the same plate score alike).
+[[nodiscard]] double plate_sharpness(const cv::Mat& bgr);
+
 class PlateReader {
  public:
   // `config` must outlive the reader.
@@ -28,13 +33,16 @@ class PlateReader {
               std::shared_ptr<PipelineStats> stats);
 
   // Updates `state` (OCR counters and plate votes) from this frame. A failed model call is logged
-  // and counted, never thrown: one bad crop must not take the stream down.
-  void read(const cv::Mat& frame, const alpr::IntBox& vehicle, alpr::VehicleState& state);
+  // and counted, never thrown: one bad crop must not take the stream down. `vehicle` is in `frame`
+  // pixels. The plate is found on `frame`; when `detail` (the same picture, larger) is given, the
+  // image handed to the OCR is cropped from it, so the characters keep their pixels.
+  void read(const cv::Mat& frame, const alpr::IntBox& vehicle, alpr::VehicleState& state,
+            const cv::Mat& detail = cv::Mat());
 
   [[nodiscard]] std::size_t ocr_failures() const noexcept { return ocr_failures_; }
 
  private:
-  [[nodiscard]] std::optional<cv::Mat> locate_plate(const cv::Mat& frame,
+  [[nodiscard]] std::optional<cv::Mat> locate_plate(const cv::Mat& frame, const cv::Mat& detail,
                                                     const alpr::IntBox& vehicle,
                                                     const alpr::VehicleState& state);
   [[nodiscard]] bool passes_ocr_gates(const cv::Mat& plate_crop, double& sharpness);

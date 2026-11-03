@@ -15,6 +15,7 @@ extern "C" {
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -351,7 +352,10 @@ class FfmpegSource::Impl {
         source = sw_frame_.get();
       }
       Frame out;
-      out.bgr = convert(*source);
+      out.bgr = convert(sws_, *source, options_.width, options_.height);
+      if (analysis_due) {
+        out.detail = detail_picture(*source);
+      }
       out.pts_seconds = pts;
       out.analyze = analysis_due;
       av_frame_unref(frame_.get());
@@ -359,19 +363,37 @@ class FfmpegSource::Impl {
     }
   }
 
-  cv::Mat convert(const AVFrame& src) {
-    sws_.reset(sws_getCachedContext(sws_.release(), src.width, src.height,
-                                    static_cast<AVPixelFormat>(src.format), options_.width,
-                                    options_.height, AV_PIX_FMT_BGR24, SWS_BILINEAR, nullptr,
-                                    nullptr, nullptr));
-    if (!sws_) {
+  // The picture at `width` x `height` (BGR). Each caller keeps its own converter, so alternating
+  // between two output sizes does not rebuild it every frame.
+  static cv::Mat convert(SwsPtr& converter, const AVFrame& src, int width, int height) {
+    converter.reset(sws_getCachedContext(
+        converter.release(), src.width, src.height, static_cast<AVPixelFormat>(src.format), width,
+        height, AV_PIX_FMT_BGR24, SWS_BILINEAR, nullptr, nullptr, nullptr));
+    if (!converter) {
       throw SourceError("cannot create the pixel format converter");
     }
-    cv::Mat bgr(options_.height, options_.width, CV_8UC3);
+    cv::Mat bgr(height, width, CV_8UC3);
     const std::array<std::uint8_t*, 1> dst = {bgr.data};
     const std::array<int, 1> dst_stride = {static_cast<int>(bgr.step)};
-    sws_scale(sws_.get(), src.data, src.linesize, 0, src.height, dst.data(), dst_stride.data());
+    sws_scale(converter.get(), src.data, src.linesize, 0, src.height, dst.data(),
+              dst_stride.data());
     return bgr;
+  }
+
+  // The camera's picture for plate reading: its own size, shrunk to detail_max_width when wider.
+  // Empty when that would not be larger than the AI frame (nothing to gain).
+  cv::Mat detail_picture(const AVFrame& src) {
+    if (options_.detail_max_width <= 0 || src.width <= 0 || src.height <= 0) {
+      return {};
+    }
+    const int width = std::min(src.width, options_.detail_max_width);
+    if (width <= options_.width) {
+      return {};
+    }
+    const int height = std::max(
+        2, static_cast<int>(std::lround(static_cast<double>(src.height) * width / src.width)) &
+               ~1);  // even: the chroma planes need it
+    return convert(sws_detail_, src, width, height);
   }
 
   // File playback at real speed (a stand-in for a live camera); interruptible.
@@ -399,6 +421,7 @@ class FfmpegSource::Impl {
   FramePtr sw_frame_;
   PacketPtr packet_;
   SwsPtr sws_;
+  SwsPtr sws_detail_;
   BufferPtr hw_device_;
   AVPixelFormat hw_pix_fmt_{AV_PIX_FMT_NONE};
   int stream_index_{-1};

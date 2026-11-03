@@ -226,3 +226,64 @@ TEST(FrameSource, WithoutPreviewEveryDeliveredFrameIsForTheAi) {
     EXPECT_TRUE(f->analyze);
   }
 }
+
+// The AI frame is smaller than the camera's picture: plates are read from `detail`.
+TEST(FrameSource, AiFramesCarryTheCameraPictureInDetailWhenItIsLargerThanTheAiFrame) {
+  const std::string path = make_video("sentinel_src_detail.avi");  // 320x180 camera
+  SourceOptions o = base_options();
+  o.width = 160;
+  o.height = 90;
+  o.target_fps = 0.0;
+  o.detail_max_width = 2560;
+  auto source = open_ffmpeg_source(path, o);
+  const auto first = source->next();
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(first->bgr.size(), cv::Size(160, 90));
+  ASSERT_FALSE(first->detail.empty());
+  EXPECT_EQ(first->detail.size(), cv::Size(320, 180)) << "never upscaled past the camera";
+  EXPECT_EQ(first->detail.type(), CV_8UC3);
+  // The square of the first frame: x = 5..45, y = 60..100 of the 320x180 picture.
+  EXPECT_GT(first->detail.at<cv::Vec3b>(80, 25)[0], 180);
+  EXPECT_LT(first->detail.at<cv::Vec3b>(150, 300)[0], 100);
+}
+
+TEST(FrameSource, DetailIsShrunkToItsMaxWidthKeepingTheAspect) {
+  const std::string path = make_video("sentinel_src_detail2.avi");
+  SourceOptions o = base_options();
+  o.width = 160;
+  o.height = 90;
+  o.detail_max_width = 240;
+  auto source = open_ffmpeg_source(path, o);
+  const auto first = source->next();
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(first->detail.size(), cv::Size(240, 134)) << "180 * 240 / 320 = 135, made even";
+}
+
+TEST(FrameSource, NoDetailWhenOffOrWhenItWouldNotBeLargerThanTheAiFrame) {
+  const std::string path = make_video("sentinel_src_detail3.avi");
+  SourceOptions off = base_options();  // AI frame 640x360 is already larger than the 320x180 camera
+  off.detail_max_width = 2560;
+  EXPECT_TRUE(open_ffmpeg_source(path, off)->next()->detail.empty());
+
+  SourceOptions disabled = base_options();
+  disabled.width = 160;
+  disabled.height = 90;
+  disabled.detail_max_width = 0;
+  EXPECT_TRUE(open_ffmpeg_source(path, disabled)->next()->detail.empty());
+}
+
+TEST(FrameSource, LiveViewOnlyFramesCarryNoDetail) {
+  const std::string path = make_video("sentinel_src_detail4.avi");
+  SourceOptions o = base_options();
+  o.width = 160;
+  o.height = 90;
+  o.preview_fps = 25.0;
+  o.detail_max_width = 2560;
+  auto source = open_ffmpeg_source(path, o);
+  int preview_only = 0;
+  while (auto f = source->next()) {
+    EXPECT_EQ(f->detail.empty(), !f->analyze);
+    preview_only += f->analyze ? 0 : 1;
+  }
+  EXPECT_GT(preview_only, 0);
+}

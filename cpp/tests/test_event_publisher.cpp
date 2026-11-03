@@ -102,7 +102,7 @@ namespace {
 class CountingAnalyzer final : public pipeline::IFrameAnalyzer {
  public:
   std::atomic<int> frames{0};
-  pipeline::FrameResult process(const std::string&, const cv::Mat&) override {
+  pipeline::FrameResult process(const std::string&, const cv::Mat&, const cv::Mat&) override {
     ++frames;
     return one_car();
   }

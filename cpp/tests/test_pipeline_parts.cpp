@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include "BackendRegistry.h"
 #include "GoldenConfig.h"
@@ -31,8 +32,12 @@ class FakeRecognizer final : public infer::ITextRecognizer {
   infer::OcrResult result{"KA01AB1234", 0.9};
   bool fail{false};
   int calls{0};
-  infer::OcrResult recognize(const cv::Mat&) override {
+  cv::Size last_size;    // of the crop the OCR was last given
+  cv::Vec3b last_pixel;  // its first pixel
+  infer::OcrResult recognize(const cv::Mat& crop) override {
     ++calls;
+    last_size = crop.size();
+    last_pixel = crop.at<cv::Vec3b>(0, 0);
     if (fail) throw infer::InferenceError("NPU timeout");
     return result;
   }
@@ -79,6 +84,53 @@ TEST(PlateReader, ReadsAndLocksAPlateAndCountsTheOcrRead) {
   EXPECT_EQ(*rig.state.plates.locked(), "KA01AB1234");
 }
 
+// The plate is located on the AI frame; the OCR gets the same region of the larger picture.
+TEST(PlateReader, TheOcrCropComesFromTheDetailPictureWhenThereIsOne) {
+  Rig rig;
+  rig.reader->read(rig.frame, rig.vehicle, rig.state);
+  const cv::Size from_frame = rig.ocr->last_size;
+  EXPECT_EQ(rig.ocr->last_pixel, cv::Vec3b(90, 90, 90));
+  ASSERT_GT(from_frame.width, 0);
+
+  const cv::Mat detail(rig.frame.rows * 2, rig.frame.cols * 2, CV_8UC3, cv::Scalar(200, 200, 200));
+  rig.state.last_ocr_frame = 0;
+  rig.reader->read(rig.frame, rig.vehicle, rig.state, detail);
+  EXPECT_EQ(rig.ocr->last_pixel, cv::Vec3b(200, 200, 200));
+  EXPECT_NEAR(rig.ocr->last_size.width, from_frame.width * 2, 2);
+  EXPECT_NEAR(rig.ocr->last_size.height, from_frame.height * 2, 2);
+  EXPECT_EQ(rig.plates->calls, 2) << "the plate is found once per read, on the AI frame";
+}
+
+TEST(PlateReader, TheDetailCropFollowsThePlateNotJustTheSize) {
+  Rig rig;
+  cv::Mat detail(rig.frame.rows * 2, rig.frame.cols * 2, CV_8UC3, cv::Scalar(10, 10, 10));
+  // The vehicle crop starts at (70,70) (10% padding); the plate box (100,250)-(200,290) in it, plus
+  // 15% padding, spans (155,314)-(285,366) of the frame: paint exactly that, doubled, bright.
+  cv::rectangle(detail, cv::Rect(2 * 155, 2 * 314, 2 * 130, 2 * 52), cv::Scalar(240, 240, 240),
+                cv::FILLED);
+  rig.reader->read(rig.frame, rig.vehicle, rig.state, detail);
+  EXPECT_EQ(rig.ocr->last_pixel, cv::Vec3b(240, 240, 240))
+      << "the crop starts on the plate, not on the background";
+  EXPECT_EQ(rig.ocr->last_size, cv::Size(260, 104));
+}
+
+TEST(PlateReader, ADetailPictureNotLargerThanTheFrameIsIgnored) {
+  Rig rig;
+  const cv::Mat same(rig.frame.size(), CV_8UC3, cv::Scalar(200, 200, 200));
+  rig.reader->read(rig.frame, rig.vehicle, rig.state, same);
+  EXPECT_EQ(rig.ocr->last_pixel, cv::Vec3b(90, 90, 90));
+}
+
+TEST(PlateReader, TheSizeGateJudgesTheDetailCrop) {
+  // The plate is 130 x 52 px on the AI frame, 260 x 104 on the detail picture.
+  Rig rig({{"ocr_min_crop_w", 200}});
+  rig.reader->read(rig.frame, rig.vehicle, rig.state);
+  EXPECT_EQ(rig.ocr->calls, 0) << "too small on the AI frame";
+  const cv::Mat detail(rig.frame.rows * 2, rig.frame.cols * 2, CV_8UC3, cv::Scalar(200, 200, 200));
+  rig.reader->read(rig.frame, rig.vehicle, rig.state, detail);
+  EXPECT_EQ(rig.ocr->calls, 1) << "large enough on the detail picture";
+}
+
 TEST(PlateReader, CorrectsConfusableCharactersBeforeVoting) {
   Rig rig({{"plate_lock_score", 0.5}});
   rig.ocr->result = {"KAO1ABI234", 0.9};  // O for 0, I for 1
@@ -108,6 +160,31 @@ TEST(PlateReader, ABlurryCropIsSkipped) {
   rig.reader->read(rig.frame, rig.vehicle, rig.state);
   EXPECT_EQ(rig.ocr->calls, 0);
   EXPECT_EQ(rig.stats->counter("skip_blur"), 1);
+}
+
+TEST(PlateSharpness, DoesNotDependOnHowManyPixelsThePlateHas) {
+  cv::Mat plate(48, 150, CV_8UC3, cv::Scalar(230, 230, 230));
+  cv::putText(plate, "KA01AB1234", cv::Point(4, 34), cv::FONT_HERSHEY_SIMPLEX, 1.0,
+              cv::Scalar(20, 20, 20), 2);
+  cv::Mat twice;
+  cv::resize(plate, twice, cv::Size(), 2.0, 2.0, cv::INTER_NEAREST);
+  cv::Mat half;
+  cv::resize(plate, half, cv::Size(), 0.5, 0.5, cv::INTER_AREA);
+
+  const double base = pipeline::plate_sharpness(plate);
+  ASSERT_GT(base, 100.0);
+  EXPECT_NEAR(pipeline::plate_sharpness(twice), base, 0.15 * base)
+      << "same plate, twice the pixels";
+  EXPECT_LT(pipeline::plate_sharpness(half), base) << "half the pixels carry less detail";
+}
+
+TEST(PlateSharpness, ABlurredPlateScoresFarLower) {
+  cv::Mat plate(96, 300, CV_8UC3, cv::Scalar(230, 230, 230));
+  cv::putText(plate, "KA01AB1234", cv::Point(8, 68), cv::FONT_HERSHEY_SIMPLEX, 2.0,
+              cv::Scalar(20, 20, 20), 4);
+  cv::Mat blurred;
+  cv::GaussianBlur(plate, blurred, cv::Size(0, 0), 6.0);
+  EXPECT_LT(pipeline::plate_sharpness(blurred), 0.2 * pipeline::plate_sharpness(plate));
 }
 
 TEST(PlateReader, AFailingRecognizerIsCountedAndNeverThrown) {

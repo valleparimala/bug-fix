@@ -89,15 +89,17 @@ AlprPipeline::AlprPipeline(core::AppConfig config,
   }
 }
 
-FrameResult AlprPipeline::process(const std::string& camera_id, const cv::Mat& frame) {
+FrameResult AlprPipeline::process(const std::string& camera_id, const cv::Mat& frame,
+                                  const cv::Mat& detail) {
   stats_->count("frames_in");
   stats_->count("frames_proc");
   const StatsFlush flush(*stats_, registry_);
   const auto frame_timer = stats_->timer("frame");
-  return process_frame(camera_id, frame);
+  return process_frame(camera_id, frame, detail);
 }
 
-FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::Mat& frame) {
+FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::Mat& frame,
+                                        const cv::Mat& detail) {
   FrameResult result;
   if (frame.empty()) {
     return result;
@@ -135,7 +137,7 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
     const vision::PctBox pct =
         vision::to_percentage(frame.rows, frame.cols, box.x1, box.y1, box.x2, box.y2);
     const alpr::VehicleState& state =
-        update_vehicle(frame, camera_id, t, live_track_ids, now, box, pct);
+        update_vehicle(frame, detail, camera_id, t, live_track_ids, now, box, pct);
 
     events::VehicleDetection out;
     out.class_name = state.final_category;
@@ -165,7 +167,8 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
 
 // Resolves the tracked vehicle's identity, then reads its plate when the OCR budget allows. Returns
 // the vehicle's state (a new one when a stitched track turned out to carry a different plate).
-alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const std::string& camera_id,
+alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const cv::Mat& detail,
+                                                 const std::string& camera_id,
                                                  const TrackedVehicle& tracked,
                                                  const std::vector<int>& live_track_ids, double now,
                                                  const alpr::IntBox& box,
@@ -185,7 +188,7 @@ alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const std
     stats_->count(std::string("skip_") + *skip);
     return *state;
   }
-  reader_.read(frame, box, *state);
+  reader_.read(frame, box, *state, detail);
   if (state->plates.split_pending()) {
     state = &registry_.split_stitched(*state, now);
   }
