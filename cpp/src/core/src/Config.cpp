@@ -44,6 +44,7 @@ void validate(const AppConfig& c) {
   require(c.plate_consensus_min_reads == 0 || c.plate_consensus_min_reads >= 2,
           "PLATE_CONSENSUS_MIN_READS must be 0 (off) or >= 2");
   require(c.plate_consensus_margin >= 0.0, "PLATE_CONSENSUS_MARGIN must be >= 0");
+  require(c.plate_two_line_max_aspect >= 0.0, "PLATE_TWO_LINE_MAX_ASPECT must be >= 0");
   require(c.plate_attempts_budget >= 0, "PLATE_ATTEMPTS_BUDGET must be >= 0");
   require(c.plate_attempts_slow_every_n >= 1, "PLATE_ATTEMPTS_SLOW_EVERY_N must be >= 1");
   require(c.plate_attempts_reset_growth > 1.0, "PLATE_ATTEMPTS_RESET_GROWTH must be > 1");
@@ -150,6 +151,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("plate_positional_fix", c.plate_positional_fix);
   r.read("plate_allow_bh", c.plate_allow_bh);
   r.read("plate_one_digit_district", c.plate_one_digit_district);
+  r.read("plate_two_line_max_aspect", c.plate_two_line_max_aspect);
   r.read("plate_validate_state_code", c.plate_validate_state_code);
   r.read("plate_max_trim", c.plate_max_trim);
   r.read("plate_edit_penalty", c.plate_edit_penalty);

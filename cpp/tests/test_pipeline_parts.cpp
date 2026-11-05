@@ -3,8 +3,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
+#include <vector>
 
 #include "BackendRegistry.h"
 #include "GoldenConfig.h"
@@ -30,6 +33,7 @@ class FakeDetector final : public infer::IObjectDetector {
 class FakeRecognizer final : public infer::ITextRecognizer {
  public:
   infer::OcrResult result{"KA01AB1234", 0.9};
+  std::vector<infer::OcrResult> script;  // when set: returned in call order (then the last again)
   bool fail{false};
   int calls{0};
   cv::Size last_size;    // of the crop the OCR was last given
@@ -39,6 +43,9 @@ class FakeRecognizer final : public infer::ITextRecognizer {
     last_size = crop.size();
     last_pixel = crop.at<cv::Vec3b>(0, 0);
     if (fail) throw infer::InferenceError("NPU timeout");
+    if (!script.empty()) {
+      return script[std::min(static_cast<std::size_t>(calls - 1), script.size() - 1)];
+    }
     return result;
   }
 };
@@ -202,6 +209,42 @@ TEST(PlateReader, TextThatIsNotAPlateAddsNoVote) {
   rig.reader->read(rig.frame, rig.vehicle, rig.state);
   EXPECT_FALSE(rig.state.plates.locked());
   EXPECT_TRUE(rig.state.plates.candidates().empty());
+}
+
+// Reported: two-line plates (motorcycles, autos) were never read, the OCR model reads one line. A
+// near-square crop (here 80 x 50 px, aspect 1.6) is also read as its two halves joined.
+TEST(PlateReader, ATwoLinePlateIsReadAsItsTwoHalvesJoined) {
+  Rig rig({{"plate_lock_score", 0.5}, {"plate_two_line_max_aspect", 2.5}});
+  rig.plates->boxes = {{100, 250, 180, 300, 0.9, 16}};
+  rig.ocr->script = {{"A39HX36", 0.6}, {"AP39", 0.9}, {"HX3636", 0.85}};  // full, top, bottom
+  rig.reader->read(rig.frame, rig.vehicle, rig.state);
+  EXPECT_EQ(rig.ocr->calls, 3);
+  ASSERT_TRUE(rig.state.plates.locked());
+  EXPECT_EQ(*rig.state.plates.locked(), "AP39HX3636");
+}
+
+// The halves never replace a single-line reading that is already a valid plate (a single-line
+// plate seen at an angle can look near-square).
+TEST(PlateReader, AValidSingleLineReadingIsKeptOverInvalidHalves) {
+  Rig rig({{"plate_lock_score", 0.5}, {"plate_two_line_max_aspect", 2.5}});
+  rig.plates->boxes = {{100, 250, 180, 300, 0.9, 16}};
+  rig.ocr->script = {{"KA01AB1234", 0.8}, {"KA01", 0.95}, {"ZZ", 0.95}};
+  rig.reader->read(rig.frame, rig.vehicle, rig.state);
+  EXPECT_EQ(rig.ocr->calls, 3);
+  ASSERT_TRUE(rig.state.plates.locked());
+  EXPECT_EQ(*rig.state.plates.locked(), "KA01AB1234");
+}
+
+// Wide (single-line) crops, or the feature off: one OCR run as before.
+TEST(PlateReader, WideCropsAndTheFeatureOffReadOnce) {
+  Rig wide({{"plate_two_line_max_aspect", 2.5}});  // the rig's plate: 100 x 40, aspect 2.5
+  wide.reader->read(wide.frame, wide.vehicle, wide.state);
+  EXPECT_EQ(wide.ocr->calls, 1);
+
+  Rig off;
+  off.plates->boxes = {{100, 250, 180, 300, 0.9, 16}};
+  off.reader->read(off.frame, off.vehicle, off.state);
+  EXPECT_EQ(off.ocr->calls, 1);
 }
 
 TEST(PlateReader, RefusesMissingDependencies) {

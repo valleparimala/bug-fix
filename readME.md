@@ -183,6 +183,7 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `PLATE_ATTEMPTS_BUDGET` / `PLATE_ATTEMPTS_SLOW_EVERY_N` / `PLATE_ATTEMPTS_RESET_GROWTH` | `10` / `5` / `1.5` | A vehicle whose plate is not locked runs the plate detector 10 times at full rate, then once every 5 frames; an approaching vehicle (box 1.5x larger) gets a new budget. Watch `skip(budget=)` in `[STATS]`; `0` = off |
 | `PLATE_VALIDATE_STATE_CODE` / `PLATE_ALLOW_BH` | `true` / `true` | Reads with an impossible state code are dropped; Bharat series plates (`22BH1234AA`) are accepted |
 | `PLATE_ONE_DIGIT_DISTRICT` | `true` | Also read 1-digit districts (Delhi `DL1CAB1234`); a 2-digit district wins a tie |
+| `PLATE_TWO_LINE_MAX_ASPECT` | `2.5` | Plate crops narrower than this may be two-line plates (motorcycles, autos): also read as top + bottom halves; the reading that is a valid plate wins. `two_line=` in `[STATS]`; `0` = off |
 | `OCR_AFTER_LOCK_EVERY_N` | `0` | After a plate is locked, read it again every N frames (0 = never; locks are permanent) |
 | `OCR_MIN_CROP_W` / `OCR_MIN_CROP_H` / `OCR_MIN_SHARPNESS` | `64` / `20` / `300` | A plate crop smaller or blurrier than this is not sent to the OCR (0 = off). Watch `skip(small=, blur=)` in the `[STATS]` line |
 | `SENTINEL_CAMERAS` | empty | Fixed camera list (JSON) instead of the API |

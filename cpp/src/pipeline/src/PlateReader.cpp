@@ -175,6 +175,36 @@ void PlateReader::submit(alpr::VehicleState& state, const std::optional<std::str
   }
 }
 
+// Two-line plates (motorcycles, autos: "AP39" above "HX3636"): the OCR model reads one line, so a
+// crop narrower than PLATE_TWO_LINE_MAX_ASPECT is also read as its top and bottom halves (with a
+// small overlap) joined. The reading that is a valid plate wins, the more confident one when both
+// are, so a single-line plate seen at an angle is never made worse; the extra OCR runs are spent on
+// such near-square crops only.
+infer::OcrResult PlateReader::read_text(const cv::Mat& crop) {
+  infer::OcrResult single = recognizer_->recognize(crop);
+  const double limit = config_.plate_two_line_max_aspect;
+  if (limit <= 0.0 || crop.rows < kMinTwoLineHeight ||
+      static_cast<double>(crop.cols) >= limit * static_cast<double>(crop.rows)) {
+    return single;
+  }
+  const int half = crop.rows / 2;
+  const int overlap = std::max(1, crop.rows / 16);
+  const int bottom_start = half - overlap;
+  const infer::OcrResult upper =
+      recognizer_->recognize(crop(cv::Rect(0, 0, crop.cols, half + overlap)));
+  const infer::OcrResult lower =
+      recognizer_->recognize(crop(cv::Rect(0, bottom_start, crop.cols, crop.rows - bottom_start)));
+  infer::OcrResult joined{upper.text + lower.text, std::min(upper.conf, lower.conf)};
+
+  const bool single_valid = rules_.resolve(alpr::clean_plate_text(single.text)).has_value();
+  const bool joined_valid = rules_.resolve(alpr::clean_plate_text(joined.text)).has_value();
+  if (joined_valid && (!single_valid || joined.conf > single.conf)) {
+    stats_->count("two_line");
+    return joined;
+  }
+  return single;
+}
+
 void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness,
                                      alpr::VehicleState& state) {
   const core::LogFields who = {{"camera", state.camera_id},
@@ -184,7 +214,7 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
     infer::OcrResult text_read;
     {
       const auto timer = stats_->timer("ocr");
-      text_read = recognizer_->recognize(plate_crop);
+      text_read = read_text(plate_crop);
     }
     const std::string clean = alpr::clean_plate_text(text_read.text);
     if (static_cast<int>(clean.size()) >= config_.min_ocr_text_len &&

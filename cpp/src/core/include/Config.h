@@ -121,6 +121,9 @@ struct AppConfig {
   bool plate_positional_fix{true};
   bool plate_allow_bh{false};
   bool plate_one_digit_district{false};  // also read DL1CAB1234 (state, 1-digit district, ...)
+  // A plate crop narrower than this (width / height) may be a two-line plate: it is also read as
+  // its top and bottom halves joined, and the reading that is a valid plate wins. 0 = off.
+  double plate_two_line_max_aspect{0.0};
   bool plate_validate_state_code{false};
   int plate_max_trim{2};
   double plate_edit_penalty{1.0};  // vote weight multiplier per corrected / trimmed character

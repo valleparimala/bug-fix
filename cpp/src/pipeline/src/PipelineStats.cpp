@@ -43,7 +43,7 @@ std::optional<std::string> PipelineStats::maybe_flush(double now, std::size_t tr
        << " skip(lock=" << counter("skip_lock") << " stride=" << counter("skip_stride")
        << " small=" << counter("skip_small") << " blur=" << counter("skip_blur")
        << " cap=" << counter("skip_cap") << " parked=" << counter("skip_parked")
-       << " budget=" << counter("skip_budget") << ") ";
+       << " budget=" << counter("skip_budget") << ") two_line=" << counter("two_line") << " ";
   std::string line = head.str();
   line += "avg_ms decode=" + avg_ms("decode") + " det=" + avg_ms("det") +
           " trk=" + avg_ms("track") + " plate=" + avg_ms("plate") + " ocr=" + avg_ms("ocr") +

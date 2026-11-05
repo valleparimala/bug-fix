@@ -50,6 +50,10 @@ class PlateReader {
   void submit(alpr::VehicleState& state, const std::optional<std::string>& plate,
               double weight) const;
   void try_consensus(alpr::VehicleState& state) const;
+  [[nodiscard]] infer::OcrResult read_text(const cv::Mat& crop);
+
+  // A crop lower than this cannot hold two readable lines of characters.
+  static constexpr int kMinTwoLineHeight = 16;
 
   // A read supports the agreed plate when it is at most this many edits away from it.
   static constexpr int kConsensusMaxEdits = 2;
