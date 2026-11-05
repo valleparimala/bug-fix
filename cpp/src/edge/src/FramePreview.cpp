@@ -130,6 +130,9 @@ void FramePreview::note_sent(double offered_at) {
 // change is logged once each way; while unwatched, offer() lets through a test picture every
 // idle_probe_seconds only.
 void FramePreview::note_watched(const std::string& camera_id, bool watched) {
+  if (options_.idle_probe_seconds <= 0.0) {
+    return;  // pausing is off: every camera is sent, so there is nothing to pause or report
+  }
   bool changed = false;
   {
     const std::lock_guard<std::mutex> lock(mutex_);

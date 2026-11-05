@@ -238,3 +238,28 @@ TEST(FramePreview, PausesCamerasNobodyWatchesAndResumesWhenAViewerComes) {
   EXPECT_EQ(cap.with_msg("live view paused: nobody is watching").size(), 1U);
   EXPECT_EQ(cap.with_msg("live view resumed: a viewer is watching").size(), 1U);
 }
+
+// EDGE_PREVIEW_IDLE_PROBE_SECONDS=0: every picture is sent and no pause is reported (the log said
+// "paused" while pictures kept going out).
+TEST(FramePreview, WithPausingOffNothingIsPausedOrReported) {
+  sentinel::testing::LogCapture cap;
+  sentinel::core::set_log_level(sentinel::core::LogLevel::kInfo);
+  FakeBroker broker;
+  broker.viewer = false;
+  std::atomic<double> clock{1000.0};
+  PreviewOptions options;
+  options.fps = 10.0;
+  options.idle_probe_seconds = 0.0;
+  auto preview = make_preview(
+      [&broker] {
+        return std::unique_ptr<IMessagePublisher>(std::make_unique<FakePublisher>(broker));
+      },
+      options, [&clock] { return clock.load(); });
+  for (int i = 0; i < 20; ++i) {
+    clock = 1000.0 + 0.1 * i;
+    preview->offer("cam-1", kFrame);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  ASSERT_TRUE(wait_for(broker, 15)) << "all sent (the 8-picture queue may drop a few under load)";
+  EXPECT_TRUE(cap.with_msg("live view paused: nobody is watching").empty());
+}
