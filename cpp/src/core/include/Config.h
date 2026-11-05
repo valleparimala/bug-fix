@@ -126,6 +126,12 @@ struct AppConfig {
 
   // Plate locking
   int plate_min_agreeing_reads{1};
+  // When no read repeats exactly, lock the valid plate closest to all of the vehicle's reads
+  // (PlateConsensus) once at least this many reads are within 2 edits of it, their confidence
+  // reaches PLATE_LOCK_SCORE, and its cost is at least PLATE_CONSENSUS_MARGIN below the next
+  // candidate's. 0 = off (exact votes only).
+  int plate_consensus_min_reads{0};
+  double plate_consensus_margin{1.0};
   double plate_relock_ratio{0.0};  // 0 = locks are permanent
 
   // Stitch gates (defaults accept anything passing the IoU / distance gates)

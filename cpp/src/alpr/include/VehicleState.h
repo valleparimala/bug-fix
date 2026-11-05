@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "ParkedDetector.h"
+#include "PlateConsensus.h"
 #include "PlateVoter.h"
 
 namespace sentinel::alpr {
@@ -35,7 +36,8 @@ struct VehicleState {
   std::vector<std::string> category_buffer;
   std::string final_category{"unknown"};
 
-  PlateVoter plates;  // plate voting + lock
+  PlateVoter plates;         // plate voting + lock
+  PlateConsensus consensus;  // recent OCR reads, for a lock when no read repeats exactly
 
   // OCR budget
   int frames_seen{0};

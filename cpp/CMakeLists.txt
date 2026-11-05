@@ -59,6 +59,7 @@ add_library(sentinel_core STATIC
   src/alpr/src/OcrBudget.cpp
   src/alpr/src/PlateStatus.cpp
   src/alpr/src/ParkedDetector.cpp
+  src/alpr/src/PlateConsensus.cpp
   src/pipeline/src/PipelineStats.cpp
   src/pipeline/src/FrameBudget.cpp
   src/pipeline/src/VehicleLog.cpp

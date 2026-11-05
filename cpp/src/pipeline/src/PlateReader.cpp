@@ -189,6 +189,9 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
     const std::string clean = alpr::clean_plate_text(text_read.text);
     if (static_cast<int>(clean.size()) >= config_.min_ocr_text_len &&
         text_read.conf >= config_.ocr_min_conf) {
+      // Kept for the character-level agreement even when it is not a valid plate on its own: noisy
+      // reads still carry most of the right characters (try_consensus).
+      state.consensus.add(clean, text_read.conf);
       const std::optional<alpr::PlateRead> resolved = rules_.resolve(clean);
       if (!resolved) {
         if (core::log_enabled(core::LogLevel::kDebug)) {
@@ -239,6 +242,38 @@ void PlateReader::read(const cv::Mat& frame, const alpr::IntBox& vehicle, alpr::
   state.last_ocr_frame = state.frames_seen;
   ++state.ocr_reads;
   recognise_and_vote(*plate_crop, sharpness, state);
+  try_consensus(state);
+}
+
+// Exact votes need the same string read PLATE_MIN_AGREEING_READS times; OCR noise (one extra or
+// missing character, a look-alike) can keep that from ever happening although every character was
+// read correctly several times. Then the valid plate closest to all of the vehicle's reads
+// (PlateConsensus) may lock instead, when at least PLATE_CONSENSUS_MIN_READS reads are within
+// kConsensusMaxEdits of it, their confidence reaches PLATE_LOCK_SCORE, and it is clearly better
+// than the next candidate (PLATE_CONSENSUS_MARGIN): a lock is permanent, so an undecided pair waits
+// for more reads.
+void PlateReader::try_consensus(alpr::VehicleState& state) const {
+  const int min_reads = config_.plate_consensus_min_reads;
+  if (min_reads <= 0 || state.plates.locked() ||
+      state.consensus.size() < static_cast<std::size_t>(min_reads)) {
+    return;
+  }
+  const auto choice = state.consensus.choose(rules_, kConsensusMaxEdits);
+  if (!choice || choice->supporting < static_cast<std::size_t>(min_reads) ||
+      choice->supporting_weight < config_.plate_lock_score ||
+      (choice->has_runner_up &&
+       choice->runner_up_cost - choice->cost < config_.plate_consensus_margin)) {
+    return;
+  }
+  state.plates.lock_by_consensus(choice->plate, choice->supporting_weight,
+                                 static_cast<int>(choice->supporting));
+  core::LogFields fields = vehicle_log_fields(state, config_);
+  fields.emplace_back("supporting_reads", std::to_string(choice->supporting) + "/" +
+                                              std::to_string(state.consensus.size()));
+  fields.emplace_back("cost", two_decimals(choice->cost));
+  fields.emplace_back("next_best_cost", choice->has_runner_up ? two_decimals(choice->runner_up_cost)
+                                                              : std::string("-"));
+  kLog.info("plate locked by consensus", fields);
 }
 
 }  // namespace sentinel::pipeline

@@ -49,6 +49,10 @@ class PlateReader {
   void recognise_and_vote(const cv::Mat& plate_crop, double sharpness, alpr::VehicleState& state);
   void submit(alpr::VehicleState& state, const std::optional<std::string>& plate,
               double weight) const;
+  void try_consensus(alpr::VehicleState& state) const;
+
+  // A read supports the agreed plate when it is at most this many edits away from it.
+  static constexpr int kConsensusMaxEdits = 2;
 
   const core::AppConfig& config_;
   std::unique_ptr<infer::IObjectDetector> plate_detector_;

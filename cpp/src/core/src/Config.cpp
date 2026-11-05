@@ -41,6 +41,9 @@ void validate(const AppConfig& c) {
   require(c.ocr_every_n_frames >= 1, "OCR_EVERY_N_FRAMES must be >= 1");
   require(c.detect_every_n_frames >= 1, "DETECT_EVERY_N_FRAMES must be >= 1");
   require(c.plate_min_agreeing_reads >= 1, "PLATE_MIN_AGREEING_READS must be >= 1");
+  require(c.plate_consensus_min_reads == 0 || c.plate_consensus_min_reads >= 2,
+          "PLATE_CONSENSUS_MIN_READS must be 0 (off) or >= 2");
+  require(c.plate_consensus_margin >= 0.0, "PLATE_CONSENSUS_MARGIN must be >= 0");
   require(c.plate_relock_ratio >= 0.0, "PLATE_RELOCK_RATIO must be >= 0");
   require(c.target_fps >= 0.0 && c.max_frame_lag_sec >= 0.0,
           "TARGET_FPS and MAX_FRAME_LAG_SEC must be >= 0");
@@ -147,6 +150,8 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("plate_max_trim", c.plate_max_trim);
   r.read("plate_edit_penalty", c.plate_edit_penalty);
   r.read("plate_min_agreeing_reads", c.plate_min_agreeing_reads);
+  r.read("plate_consensus_min_reads", c.plate_consensus_min_reads);
+  r.read("plate_consensus_margin", c.plate_consensus_margin);
   r.read("plate_relock_ratio", c.plate_relock_ratio);
   r.read("stitch_min_score", c.stitch_min_score);
   r.read("stitch_exclude_live", c.stitch_exclude_live);

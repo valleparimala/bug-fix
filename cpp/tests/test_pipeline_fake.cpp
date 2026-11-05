@@ -12,7 +12,10 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <opencv2/core.hpp>
+#include <optional>
 #include <set>
+#include <utility>
+#include <vector>
 
 #include "AlprPipeline.h"
 #include "DetectorEngine.h"
@@ -705,4 +708,111 @@ TEST(AlprPipelineFake, AParkedCarThatDrivesOffIsReadAgainAsTheSameVehicle) {
   const auto moving = cap.with_msg("vehicle moving again");
   ASSERT_EQ(moving.size(), 1U);
   EXPECT_EQ(moving[0]["vehicle"], "gate_1");
+}
+
+namespace {
+
+// OCR fake that returns `reads` one after another (then the last one again), each decoded from a
+// dictionary of 0-9A-Z at its confidence.
+std::unique_ptr<infer::OcrEngine> sequence_ocr(std::vector<std::pair<std::string, float>> reads,
+                                               const std::filesystem::path& dict_path) {
+  {
+    std::ofstream out(dict_path);
+    for (char c = '0'; c <= '9'; ++c) out << c << "\n";
+    for (char c = 'A'; c <= 'Z'; ++c) out << c << "\n";
+  }
+  const std::size_t classes = 1 + 36 + 1;
+  std::vector<infer::Tensor> outputs;
+  for (const auto& [text, conf] : reads) {
+    std::vector<float> probs;
+    std::size_t steps = 0;
+    char previous = '\0';
+    for (const char c : text) {
+      if (c == previous) {  // CTC merges repeats: a real model emits a blank between "XX"
+        std::vector<float> blank(classes, 0.0F);
+        blank[0] = conf;
+        probs.insert(probs.end(), blank.begin(), blank.end());
+        ++steps;
+      }
+      std::vector<float> step(classes, 0.0F);
+      const std::size_t idx = (c >= 'A') ? static_cast<std::size_t>(c - 'A') + 11
+                                         : static_cast<std::size_t>(c - '0') + 1;
+      step[idx] = conf;
+      probs.insert(probs.end(), step.begin(), step.end());
+      ++steps;
+      previous = c;
+    }
+    outputs.push_back(make_tensor({1, steps, classes}, probs));
+  }
+  auto next = std::make_shared<std::size_t>(0);
+  return std::make_unique<infer::OcrEngine>(
+      std::make_unique<FakeModel>(std::make_shared<Probe>(),
+                                  [outputs, next] {
+                                    const infer::Tensor t =
+                                        outputs[std::min(*next, outputs.size() - 1)];
+                                    ++*next;
+                                    return std::vector<infer::Tensor>{t};
+                                  }),
+      dict_path.string());
+}
+
+// The reported car: 9 sharp reads of AP39HX3636, none repeated exactly. Settings of .env.example
+// (2 agreeing reads and a score of 0.8 to lock, state codes checked); `consensus` = minimum reads
+// for a consensus lock ("0" = off). Returns the plate the car ended with.
+std::optional<std::string> run_reported_car(const char* consensus) {
+  double now = 0.0;
+  int frame = 0;
+  auto vehicles = fake_detector([&frame] {
+    const auto dx = 4.0F * static_cast<float>(frame);
+    return Found{{100 + dx, 100, 300 + dx, 250}, 1, 0.9F};
+  });
+  auto plates = fake_detector([] { return Found{{60, 120, 130, 150}, 16, 0.9F}; });
+  const core::AppConfig cfg =
+      core::AppConfig::from_env([&](std::string_view name) -> std::optional<std::string> {
+        if (name == "RABBITMQ_URL") return std::string("amqp://x");
+        if (name == "PLATE_LOCK_SCORE") return std::string("0.8");
+        if (name == "PLATE_MIN_AGREEING_READS") return std::string("2");
+        if (name == "PLATE_VALIDATE_STATE_CODE") return std::string("true");
+        if (name == "PLATE_CONSENSUS_MIN_READS") return std::string(consensus);
+        return std::nullopt;
+      });
+  int counter = 0;
+  pipeline::AlprPipeline pipe(
+      cfg, std::move(vehicles), std::move(plates),
+      sequence_ocr({{"AP39X3636", 0.85F},
+                    {"AP39XX3636", 0.82F},
+                    {"CAP9HX3636", 0.70F},
+                    {"APA9HK3636", 0.72F},
+                    {"AP39HX3B36", 0.60F},
+                    {"4P39HX3636", 0.58F},
+                    {"AP3HX3636", 0.50F},
+                    {"AP39H3636", 0.52F},
+                    {"APS9HX363", 0.45F}},
+                   std::filesystem::temp_directory_path() / "sentinel_consensus_dict.txt"),
+      [counter]() mutable { return std::to_string(++counter); }, [&now] { return now; });
+  std::optional<std::string> plate;
+  for (; frame < 9; ++frame) {
+    now = 0.2 * frame;
+    const auto out = pipe.process("gate", cv::Mat(400, 640, CV_8UC3, cv::Scalar(30, 30, 30)));
+    if (!out.detections.empty()) plate = out.detections[0].license_plate;
+  }
+  return plate;
+}
+
+}  // namespace
+
+// Bug report: no read repeated exactly, so the exact vote never locked and the car left without a
+// plate. With the consensus on, the plate closest to all nine reads locks.
+TEST(AlprPipelineFake, AnUnrepeatedButConsistentPlateLocksByConsensus) {
+  sentinel::testing::LogCapture cap;
+  core::set_log_level(core::LogLevel::kInfo);
+  EXPECT_EQ(run_reported_car("0"), std::nullopt) << "the reported bug: exact votes only";
+  EXPECT_TRUE(cap.with_msg("plate locked by consensus").empty());
+
+  EXPECT_EQ(run_reported_car("3"), std::optional<std::string>("AP39HX3636"));
+  const auto lines = cap.with_msg("plate locked by consensus");
+  ASSERT_EQ(lines.size(), 1U);
+  EXPECT_EQ(lines[0]["plate"], "AP39HX3636");
+  EXPECT_EQ(lines[0]["plate_status"], "locked");
+  EXPECT_TRUE(cap.with_msg("plate locked").empty()) << "no exact lock happened";
 }
