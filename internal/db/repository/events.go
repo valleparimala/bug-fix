@@ -200,15 +200,18 @@ var sqlPlateCanon = fmt.Sprintf("translate(plate_number, '%s', '%s')", platefmt.
 // withCanon fills the {canon} placeholder of a query with sqlPlateCanon.
 func withCanon(query string) string { return strings.ReplaceAll(query, "{canon}", sqlPlateCanon) }
 
-// openVisit is the condition of a visit that has not ended: the vehicle is (still) inside.
-const openVisit = `session_status IN ('OPEN', 'PROLONGED')`
+// openVisit is an OPEN visit: the vehicle entered and is inside. One per plate (EnsureOneOpenVisit).
+// A PROLONGED visit (no exit after PROLONGED_AFTER_HOURS) is still waiting for its exit or for the
+// operator, but it does not block a new entry: a truck that left unseen on Monday and comes back on
+// Wednesday must get Wednesday's visit.
+const openVisit = `session_status = 'OPEN'`
 
-// EnsureOneOpenVisit makes the database refuse a second open visit for one plate (look-alike characters
+// EnsureOneOpenVisit makes the database refuse a second OPEN visit for one plate (look-alike characters
 // folded), so a vehicle that is inside can never be entered twice, whatever the code path or timing. Safe
 // to run on every start; the archiver runs it before it consumes events.
 //
 // Visits that already break the rule (left by builds without it) are cleaned up first, without inventing
-// an exit: per plate the earliest open visit stays (the real entry) and the later copies are marked
+// an exit: per plate the earliest OPEN visit stays (the real entry) and the later copies are marked
 // DUPLICATE, which the API leaves out. Returns how many copies were marked.
 func (r *EventRepo) EnsureOneOpenVisit(ctx context.Context) (int64, error) {
 	tx, err := r.db.Begin(ctx)
@@ -216,6 +219,10 @@ func (r *EventRepo) EnsureOneOpenVisit(ctx context.Context) (int64, error) {
 		return 0, fmt.Errorf("one open visit: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The first version of the rule also covered PROLONGED visits, which blocked re-entries.
+	if _, err := tx.Exec(ctx, `DROP INDEX IF EXISTS uq_vehicle_sessions_one_open_visit`); err != nil {
+		return 0, fmt.Errorf("one open visit: drop the old index: %w", err)
+	}
 	tag, err := tx.Exec(ctx, withCanon(`
 		UPDATE vehicle_sessions v
 		SET session_status = 'DUPLICATE', updated_at = NOW()
@@ -229,7 +236,7 @@ func (r *EventRepo) EnsureOneOpenVisit(ctx context.Context) (int64, error) {
 		return 0, fmt.Errorf("one open visit: mark duplicates: %w", err)
 	}
 	if _, err := tx.Exec(ctx, withCanon(`
-		CREATE UNIQUE INDEX IF NOT EXISTS uq_vehicle_sessions_one_open_visit
+		CREATE UNIQUE INDEX IF NOT EXISTS uq_vehicle_sessions_one_open_entry
 		ON vehicle_sessions (({canon})) WHERE `+openVisit)); err != nil {
 		return 0, fmt.Errorf("one open visit: unique index: %w", err)
 	}
@@ -239,8 +246,10 @@ func (r *EventRepo) EnsureOneOpenVisit(ctx context.Context) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
-// ProcessLicensePlate executes a thread-safe, optimized plate event pipeline
-func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time,imageURL *string,) (uuid.UUID, string, error) {
+// ProcessLicensePlate records a plate read at a gate camera in the vehicle sessions. presenceStart is when
+// the vehicle's current presence at this camera began (the incident's start): it tells a vehicle that has
+// been standing at an entry camera since before its visit became PROLONGED from one that came back.
+func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time, presenceStart time.Time, imageURL *string) (uuid.UUID, string, error) {
 	// 1. Repair OCR look-alikes by position and reject anything that is not an Indian plate
 	plate, ok := platefmt.Normalize(rawPlate)
 	if !ok {
@@ -330,16 +339,22 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 
 	//  ENTRY
 	case "entry":
-		// One open visit per plate: a vehicle already inside (OPEN or PROLONGED, the same or a
-		// look-alike plate, read by any entry camera, however long ago) is the same visit. The read
-		// refreshes it and never adds a row. The exit is never guessed: only an exit camera ends a visit.
+		// One open visit per plate: a vehicle already inside (OPEN, the same or a look-alike plate, read
+		// by any entry camera, however long ago) is the same visit; the read refreshes it and never adds a
+		// row. A PROLONGED visit is the same visit only if it was refreshed during this presence at the
+		// camera (a truck standing in front of it for 30 h). Otherwise the vehicle has come back: it gets a
+		// new visit and the prolonged one stays for the exit camera or the operator (Review). The exit is
+		// never guessed: only an exit camera ends a visit.
+		if presenceStart.IsZero() {
+			presenceStart = capturedAt
+		}
 		var existingPlate string
 		err = tx.QueryRow(ctx, withCanon(`
 			SELECT id, plate_number FROM vehicle_sessions
-			WHERE `+openVisit+`
+			WHERE (`+openVisit+` OR (session_status = 'PROLONGED' AND updated_at >= $3::timestamptz))
 			  AND (plate_number = $1::text OR {canon} = $2::text)
-			ORDER BY (plate_number = $1::text) DESC, entry_time ASC LIMIT 1
-			FOR UPDATE`), plate, plateCanon).Scan(&sessionID, &existingPlate)
+			ORDER BY (`+openVisit+`) DESC, (plate_number = $1::text) DESC, entry_time ASC LIMIT 1
+			FOR UPDATE`), plate, plateCanon, presenceStart).Scan(&sessionID, &existingPlate)
 
 		switch {
 		case err == nil:

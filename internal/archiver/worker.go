@@ -270,7 +270,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			var err error
 
 			// PASS state.SnapshotURL! It exists safely whether this is Frame 1 or Frame 50!
-			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp, state.SnapshotURL)
+			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp, unixToTime(state.StartedAt), state.SnapshotURL)
 
 			if err != nil {
 				slog.Error("DB Error processing plate", "plate", plateStr, "err", err)

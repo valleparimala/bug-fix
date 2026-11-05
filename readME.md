@@ -196,12 +196,14 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 
 All settings are listed in `.env.example` and `cpp/src/edge/include/EdgeConfig.h`.
 
-**Vehicle Entry / Exit:** a plate has at most one open visit ("Inside" or "Prolonged"). Any entry-camera read
-of a vehicle that is already inside, at any entry camera and however long after its entry, joins that visit;
-only an exit-camera read ends it. The database enforces this (unique index created by the archiver at
-start-up; open visits left twice by older builds keep the earliest and the later copies are marked
-`DUPLICATE` and hidden). A camera's gate role must be `general`, `entry` or `exit`; the API refuses
-anything else.
+**Vehicle Entry / Exit:** a plate has at most one "Inside" (OPEN) visit. Any entry-camera read of a vehicle
+that is already inside, at any entry camera and however long after its entry, joins that visit; only an
+exit-camera read ends it. The database enforces this (unique index created by the archiver at start-up;
+"Inside" visits left twice by older builds keep the earliest and the later copies are marked `DUPLICATE` and
+hidden). A "Prolonged" visit (no exit within `PROLONGED_AFTER_HOURS`) does not block a new entry: when the
+vehicle comes back, it gets a new visit and the prolonged one stays under Review (its exit is never guessed).
+Only a vehicle that has been standing at the entry camera all along stays on its prolonged visit. A camera's
+gate role must be `general`, `entry` or `exit`; the API refuses anything else.
 
 ---
 

@@ -64,7 +64,7 @@ func TestGatePlateSessions(t *testing.T) {
 	now := time.Now()
 	read := func(cam uuid.UUID, plate string, at time.Time) (uuid.UUID, string) {
 		t.Helper()
-		id, role, err := events.ProcessLicensePlate(ctx, plate, "truck", cam, at, nil)
+		id, role, err := events.ProcessLicensePlate(ctx, plate, "truck", cam, at, at, nil)
 		if err != nil {
 			t.Fatalf("ProcessLicensePlate(%q): %v", plate, err)
 		}
@@ -167,13 +167,18 @@ func TestOneOpenVisitPerPlate(t *testing.T) {
 		_, _ = pool.Exec(ctx, `DELETE FROM vehicle_sessions WHERE entry_camera_id IN ($1, $2) OR exit_camera_id = $3`, lane1, lane2, exit)
 		_, _ = pool.Exec(ctx, `DELETE FROM cameras WHERE id IN ($1, $2, $3)`, lane1, lane2, exit)
 	})
-	read := func(cam uuid.UUID, plate string, at time.Time) uuid.UUID {
+	// presence: when the vehicle's current presence at the camera began.
+	readDuring := func(cam uuid.UUID, plate string, at, presence time.Time) uuid.UUID {
 		t.Helper()
-		id, _, err := events.ProcessLicensePlate(ctx, plate, "car", cam, at, nil)
+		id, _, err := events.ProcessLicensePlate(ctx, plate, "car", cam, at, presence, nil)
 		if err != nil {
 			t.Fatalf("ProcessLicensePlate(%q): %v", plate, err)
 		}
 		return id
+	}
+	read := func(cam uuid.UUID, plate string, at time.Time) uuid.UUID {
+		t.Helper()
+		return readDuring(cam, plate, at, at)
 	}
 	openVisits := func(plate string) int {
 		t.Helper()
@@ -197,20 +202,39 @@ func TestOneOpenVisitPerPlate(t *testing.T) {
 		t.Fatalf("%d open visits for %s, want 1", n, plate)
 	}
 
-	// A prolonged visit is still open: an entry read joins it.
-	if _, err := pool.Exec(ctx, `UPDATE vehicle_sessions SET session_status = 'PROLONGED' WHERE id = $1`, first); err != nil {
+	// The visit becomes PROLONGED (no exit for a day). A truck that has been standing at the entry camera
+	// all along (its presence began before the visit was last refreshed) is still the same visit.
+	if _, err := pool.Exec(ctx, `UPDATE vehicle_sessions SET session_status = 'PROLONGED', updated_at = NOW() WHERE id = $1`, first); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(lane2, plate, start.Add(30*time.Hour)); got != first {
-		t.Errorf("an entry read of a prolonged vehicle opened another visit")
+	now := time.Now()
+	if got := readDuring(lane1, plate, now, now.Add(-30*time.Hour)); got != first {
+		t.Errorf("a vehicle standing at the entry camera since before its visit was refreshed got a new visit")
 	}
 
-	// The exit closes it; the next entry is a new visit.
-	if got := read(exit, plate, start.Add(31*time.Hour)); got != first {
-		t.Fatalf("exit closed %v, want %v", got, first)
+	// Bug report: Monday's truck never exited (PROLONGED), and comes back on Wednesday. Wednesday's trip
+	// must be recorded as a new visit; Monday's stays PROLONGED for the exit camera or the operator.
+	if _, err := pool.Exec(ctx, `UPDATE vehicle_sessions SET updated_at = NOW() - INTERVAL '30 hours' WHERE id = $1`, first); err != nil {
+		t.Fatal(err)
 	}
-	second := read(lane1, plate, start.Add(32*time.Hour))
-	if second == uuid.Nil || second == first {
+	wednesday := readDuring(lane2, plate, now, now)
+	if wednesday == uuid.Nil || wednesday == first {
+		t.Fatalf("the returning truck must open a new visit, got %v (Monday's is %v)", wednesday, first)
+	}
+	var mondayStatus string
+	if err := pool.QueryRow(ctx, `SELECT session_status FROM vehicle_sessions WHERE id = $1`, first).Scan(&mondayStatus); err != nil || mondayStatus != "PROLONGED" {
+		t.Errorf("Monday's visit is %q (%v), want it left PROLONGED (no exit invented)", mondayStatus, err)
+	}
+	if again := readDuring(lane1, plate, now.Add(time.Minute), now); again != wednesday {
+		t.Errorf("a second read on Wednesday opened a third visit: %v", again)
+	}
+
+	// The exit closes the newest visit (Wednesday's); Monday's stays for review.
+	if got := read(exit, plate, now.Add(time.Hour)); got != wednesday {
+		t.Fatalf("exit closed %v, want Wednesday's visit %v", got, wednesday)
+	}
+	second := read(lane1, plate, now.Add(2*time.Hour))
+	if second == uuid.Nil || second == first || second == wednesday {
 		t.Fatalf("an entry after the exit must open a new visit, got %v", second)
 	}
 
@@ -222,7 +246,7 @@ func TestOneOpenVisitPerPlate(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			id, _, err := events.ProcessLicensePlate(ctx, racer, "car", lane1, time.Now(), nil)
+			id, _, err := events.ProcessLicensePlate(ctx, racer, "car", lane1, time.Now(), time.Now(), nil)
 			if err != nil {
 				t.Errorf("concurrent read: %v", err)
 			}
@@ -253,7 +277,7 @@ func TestEnsureOneOpenVisitCleansUpExistingDuplicates(t *testing.T) {
 		_, _ = pool.Exec(ctx, `DELETE FROM vehicle_sessions WHERE entry_camera_id = $1`, entry)
 		_, _ = pool.Exec(ctx, `DELETE FROM cameras WHERE id = $1`, entry)
 	})
-	if _, err := pool.Exec(ctx, `DROP INDEX IF EXISTS uq_vehicle_sessions_one_open_visit`); err != nil {
+	if _, err := pool.Exec(ctx, `DROP INDEX IF EXISTS uq_vehicle_sessions_one_open_entry`); err != nil {
 		t.Fatal(err)
 	}
 	plate := "TN09ZX" + fmt.Sprintf("%04d", time.Now().Nanosecond()%9000+1000)
