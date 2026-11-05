@@ -180,6 +180,7 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `PLATE_MIN_AGREEING_READS` | `2` | A plate locks only after the same text was read this many times (and reached `PLATE_LOCK_SCORE`) |
 | `PLATE_CONSENSUS_MIN_READS` / `PLATE_CONSENSUS_MARGIN` | `3` / `1.0` | When no read repeats exactly (one extra or missing character, a look-alike), the valid plate closest to all the vehicle's reads locks once this many reads are within 2 edits of it and it is clearly better than the next candidate. Log: `plate locked by consensus`; `0` = off |
 | `PLATE_VALIDATE_STATE_CODE` / `PLATE_ALLOW_BH` | `true` / `true` | Reads with an impossible state code are dropped; Bharat series plates (`22BH1234AA`) are accepted |
+| `PLATE_ONE_DIGIT_DISTRICT` | `true` | Also read 1-digit districts (Delhi `DL1CAB1234`); a 2-digit district wins a tie |
 | `OCR_AFTER_LOCK_EVERY_N` | `0` | After a plate is locked, read it again every N frames (0 = never; locks are permanent) |
 | `OCR_MIN_CROP_W` / `OCR_MIN_CROP_H` / `OCR_MIN_SHARPNESS` | `64` / `20` / `300` | A plate crop smaller or blurrier than this is not sent to the OCR (0 = off). Watch `skip(small=, blur=)` in the `[STATS]` line |
 | `SENTINEL_CAMERAS` | empty | Fixed camera list (JSON) instead of the API |

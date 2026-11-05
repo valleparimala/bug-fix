@@ -146,6 +146,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("plate_regex", c.plate_regex);
   r.read("plate_positional_fix", c.plate_positional_fix);
   r.read("plate_allow_bh", c.plate_allow_bh);
+  r.read("plate_one_digit_district", c.plate_one_digit_district);
   r.read("plate_validate_state_code", c.plate_validate_state_code);
   r.read("plate_max_trim", c.plate_max_trim);
   r.read("plate_edit_penalty", c.plate_edit_penalty);

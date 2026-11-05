@@ -120,6 +120,7 @@ struct AppConfig {
   std::string plate_regex{R"(^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$)"};
   bool plate_positional_fix{true};
   bool plate_allow_bh{false};
+  bool plate_one_digit_district{false};  // also read DL1CAB1234 (state, 1-digit district, ...)
   bool plate_validate_state_code{false};
   int plate_max_trim{2};
   double plate_edit_penalty{1.0};  // vote weight multiplier per corrected / trimmed character

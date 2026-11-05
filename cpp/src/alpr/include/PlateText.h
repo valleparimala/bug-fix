@@ -46,6 +46,7 @@ class PlateRules {
   std::regex pattern_;
   bool positional_fix_;
   bool allow_bh_;
+  bool one_digit_district_;
   bool validate_state_;
   int max_trim_;
 };

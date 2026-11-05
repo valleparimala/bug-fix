@@ -98,6 +98,31 @@ TEST(PlateRules, StateCodeCheckRejectsImpossibleStatesAndBharatSeriesIsAccepted)
   EXPECT_EQ(fixed->edits, 1);
 }
 
+// Reported: only 2-digit districts were read, so Delhi plates such as DL1CAB1234 were mangled or
+// rejected (the archiver already accepted them).
+TEST(PlateRules, OneDigitDistrictsAreReadWhenEnabled) {
+  const auto off = sentinel::testing::golden_config({{"plate_validate_state_code", true}});
+  EXPECT_FALSE(sentinel::alpr::PlateRules(off).resolve("DL1CAB1234")) << "the old behaviour";
+
+  const auto cfg = sentinel::testing::golden_config(
+      {{"plate_validate_state_code", true}, {"plate_one_digit_district", true}});
+  const sentinel::alpr::PlateRules rules(cfg);
+  for (const char* plate : {"DL1CAB1234", "DL3CA1234", "DL8SAF1234", "HR1A1234"}) {
+    const auto read = rules.resolve(plate);
+    ASSERT_TRUE(read) << plate;
+    EXPECT_EQ(read->plate, plate);
+    EXPECT_EQ(read->edits, 0) << plate;
+  }
+  const auto fixed = rules.resolve("DLICAB1234");  // I read for the 1 of the district
+  ASSERT_TRUE(fixed);
+  EXPECT_EQ(fixed->plate, "DL1CAB1234");
+  EXPECT_EQ(fixed->edits, 1);
+  // A 2-digit district still wins whenever it reads at least as well.
+  for (const char* plate : {"MH12AB1234", "AP39HX3636", "KA05MN9876"}) {
+    EXPECT_EQ(rules.resolve(plate)->plate, plate);
+  }
+}
+
 TEST(PlateRules, WithoutTheStateCheckAnyTwoLettersPass) {
   const auto cfg = sentinel::testing::golden_config({{"plate_validate_state_code", false}});
   EXPECT_TRUE(sentinel::alpr::PlateRules(cfg).resolve("RP33F7999"));
