@@ -133,6 +133,10 @@ struct AppConfig {
   // candidate's. 0 = off (exact votes only).
   int plate_consensus_min_reads{0};
   double plate_consensus_margin{1.0};
+  // Plate-detector budget of an unlocked vehicle (OcrBudget.h: plate_attempt_due). 0 = off.
+  int plate_attempts_budget{0};
+  int plate_attempts_slow_every_n{5};
+  double plate_attempts_reset_growth{1.5};
   double plate_relock_ratio{0.0};  // 0 = locks are permanent
 
   // Stitch gates (defaults accept anything passing the IoU / distance gates)

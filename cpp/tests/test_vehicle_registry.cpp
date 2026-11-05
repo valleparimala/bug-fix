@@ -1,6 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include "Config.h"
 #include "GoldenConfig.h"
@@ -218,4 +223,64 @@ TEST(VehicleRegistry, SplitKeepsTheStitchTimeAsFirstSeenAndTheOldPlate) {
   EXPECT_EQ(state->plates.locked(), std::optional<std::string>("KA01AB1234"))
       << "old vehicle keeps its plate";
   EXPECT_EQ(state->track_id, -1);
+}
+
+namespace {
+sentinel::core::AppConfig budget_config(const char* budget) {
+  return sentinel::core::AppConfig::from_env(
+      [budget](std::string_view name) -> std::optional<std::string> {
+        if (name == "RABBITMQ_URL") return std::string("amqp://x");
+        if (name == "PLATE_ATTEMPTS_BUDGET") return std::string(budget);
+        return std::nullopt;
+      });
+}
+
+// Runs `frames` frames of one vehicle whose box area is `area(frame)`; returns the plate-detector
+// runs the budget allowed.
+int plate_runs(const sentinel::core::AppConfig& cfg, int frames,
+               const std::function<double(int)>& area) {
+  VehicleState state;
+  int runs = 0;
+  for (int f = 1; f <= frames; ++f) {
+    state.frames_seen = f;
+    if (plate_attempt_due(state, cfg, area(f))) {
+      record_plate_attempt(state);
+      ++runs;
+    }
+  }
+  return runs;
+}
+}  // namespace
+
+// Real footage: the plate detector, not the OCR, used ~72% of a core, because every unlocked
+// vehicle ran it on every frame. A budget slows it down after 10 runs; an approaching vehicle earns
+// more.
+TEST(PlateAttemptBudget, IsOffUnlessConfigured) {
+  EXPECT_EQ(plate_runs(budget_config("0"), 100, [](int) { return 30000.0; }), 100);
+}
+
+TEST(PlateAttemptBudget, FullRateForTheBudgetThenAboutOnceASecond) {
+  // 10 at full rate (frames 1-10), then every 5th frame: 15, 20, ..., 100 = 18 more.
+  EXPECT_EQ(plate_runs(budget_config("10"), 100, [](int) { return 30000.0; }), 28);
+}
+
+TEST(PlateAttemptBudget, AnApproachingVehicleEarnsAFreshBudget) {
+  // The box doubles in area every 40 frames: each 1.5x growth restarts the budget.
+  const auto growing = [](int f) { return 10000.0 * std::pow(2.0, f / 40.0); };
+  const int same_size = plate_runs(budget_config("10"), 120, [](int) { return 10000.0; });
+  EXPECT_GT(plate_runs(budget_config("10"), 120, growing), same_size + 15);
+}
+
+TEST(PlateAttemptBudget, SettingsAreValidated) {
+  const auto with = [](const char* name, const char* value) {
+    return sentinel::core::AppConfig::from_env(
+        [=](std::string_view n) -> std::optional<std::string> {
+          if (n == "RABBITMQ_URL") return std::string("amqp://x");
+          if (n == name) return std::string(value);
+          return std::nullopt;
+        });
+  };
+  EXPECT_THROW((void)with("PLATE_ATTEMPTS_BUDGET", "-1"), sentinel::core::ConfigError);
+  EXPECT_THROW((void)with("PLATE_ATTEMPTS_SLOW_EVERY_N", "0"), sentinel::core::ConfigError);
+  EXPECT_THROW((void)with("PLATE_ATTEMPTS_RESET_GROWTH", "1.0"), sentinel::core::ConfigError);
 }

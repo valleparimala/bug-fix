@@ -224,6 +224,15 @@ alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const cv:
   if (parked_attempt) {
     ++state->parking.plate_attempts;
     state->parking.last_plate_attempt = now;
+  } else {
+    // A moving vehicle: full rate for its budget, then about once a second (OcrBudget.h).
+    const double box_area =
+        static_cast<double>(box.x2 - box.x1) * static_cast<double>(box.y2 - box.y1);
+    if (!alpr::plate_attempt_due(*state, config_, box_area)) {
+      stats_->count("skip_budget");
+      return *state;
+    }
+    alpr::record_plate_attempt(*state);
   }
   reader_.read(frame, box, *state, detail);
   if (parked_attempt && parked_.gave_up(state->parking, plate_settled(*state))) {

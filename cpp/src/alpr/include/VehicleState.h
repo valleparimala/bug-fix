@@ -44,6 +44,12 @@ struct VehicleState {
   int last_ocr_frame{0};
   int ocr_reads{0};
 
+  // Plate-detector budget (PLATE_ATTEMPTS_*): runs since the budget started, the frame of the last
+  // one, and the box area (px) when the budget started; a much larger box starts a new one.
+  int plate_attempts{0};
+  int last_plate_attempt_frame{0};
+  double plate_budget_area{0.0};
+
   // Publish state (used by EventGate).
   bool published_initial{false};
   bool has_plate{false};

@@ -816,3 +816,45 @@ TEST(AlprPipelineFake, AnUnrepeatedButConsistentPlateLocksByConsensus) {
   EXPECT_EQ(lines[0]["plate_status"], "locked");
   EXPECT_TRUE(cap.with_msg("plate locked").empty()) << "no exact lock happened";
 }
+
+namespace {
+
+// A car crossing the frame at a constant size whose plate is never found, 100 frames at 5 fps.
+// Returns how often the plate detector ran.
+int plate_runs_for_crossing_car(const char* budget) {
+  double now = 0.0;
+  int frame = 0;
+  auto plate_probe = std::make_shared<Probe>();
+  auto vehicles = fake_detector([&frame] {
+    const auto dx = 3.0F * static_cast<float>(frame);
+    return Found{{20 + dx, 100, 220 + dx, 250}, 1, 0.9F};
+  });
+  auto plates = fake_detector([] { return Found{}; }, plate_probe);
+  const core::AppConfig cfg =
+      core::AppConfig::from_env([&](std::string_view name) -> std::optional<std::string> {
+        if (name == "RABBITMQ_URL") return std::string("amqp://x");
+        if (name == "PLATE_ATTEMPTS_BUDGET") return std::string(budget);
+        return std::nullopt;
+      });
+  int counter = 0;
+  pipeline::AlprPipeline pipe(
+      cfg, std::move(vehicles), std::move(plates),
+      fake_ocr("KA01AB1234", 0.9F, std::filesystem::temp_directory_path() / "sentinel_budget.txt"),
+      [counter]() mutable { return std::to_string(++counter); }, [&now] { return now; });
+  for (; frame < 100; ++frame) {
+    now = 0.2 * frame;
+    (void)pipe.process("gate", cv::Mat(400, 640, CV_8UC3, cv::Scalar(30, 30, 30)));
+  }
+  return plate_probe->calls;
+}
+
+}  // namespace
+
+// Real footage: the plate detector used ~72% of a core because every unlocked vehicle ran it on
+// every frame. With the budget a car whose plate is not found gets 10 runs, then one per second.
+TEST(AlprPipelineFake, ThePlateDetectorBudgetSlowsDownUnreadablePlates) {
+  EXPECT_EQ(plate_runs_for_crossing_car("0"), 100) << "the old behaviour: every frame";
+  const int budgeted = plate_runs_for_crossing_car("10");
+  EXPECT_GE(budgeted, 26);
+  EXPECT_LE(budgeted, 30) << "10 + one per 5 frames for the other 90";
+}
