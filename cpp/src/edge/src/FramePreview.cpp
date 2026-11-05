@@ -58,6 +58,14 @@ void FramePreview::offer(const std::string& camera_id, const cv::Mat& bgr) {
     if (now + kEarlyTolerance * interval_ < state.next_due) {
       return;  // not due: the common case, costs one map lookup
     }
+    // Nobody is watching this camera: no copy, no JPEG, no publish, except one test picture now
+    // and then, which resumes the full rate once a viewer is there.
+    if (!state.watched && options_.idle_probe_seconds > 0.0) {
+      if (now < state.next_probe) {
+        return;
+      }
+      state.next_probe = now + options_.idle_probe_seconds;
+    }
     state.next_due = std::max(state.next_due + interval_, now + 0.5 * interval_);
     seq = state.seq++;
   }
@@ -82,8 +90,11 @@ void FramePreview::run() {
       continue;
     }
     try {
-      send(*item);
-      note_sent(item->timestamp);
+      const bool watched = send(*item);
+      note_watched(item->camera_id, watched);
+      if (watched) {
+        note_sent(item->timestamp);
+      }
     } catch (const std::exception& e) {
       kLog.warn(std::string("preview frame not sent: ") + e.what(), {{"camera", item->camera_id}});
     }
@@ -115,7 +126,31 @@ void FramePreview::note_sent(double offered_at) {
   }
 }
 
-void FramePreview::send(const PreviewFrame& frame) {
+// A camera's pictures reach a viewer (the API's live stream binds a queue per viewer) or not. The
+// change is logged once each way; while unwatched, offer() lets through a test picture every
+// idle_probe_seconds only.
+void FramePreview::note_watched(const std::string& camera_id, bool watched) {
+  bool changed = false;
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    CameraState& state = cameras_[camera_id];
+    changed = state.watched != watched;
+    state.watched = watched;
+    if (!watched && changed) {
+      state.next_probe = now_() + options_.idle_probe_seconds;
+    }
+  }
+  if (!changed) {
+    return;
+  }
+  if (watched) {
+    kLog.info("live view resumed: a viewer is watching", {{"camera", camera_id}});
+  } else {
+    kLog.info("live view paused: nobody is watching", {{"camera", camera_id}});
+  }
+}
+
+bool FramePreview::send(const PreviewFrame& frame) {
   std::vector<unsigned char> jpeg;
   cv::imencode(".jpg", frame.bgr, jpeg, {cv::IMWRITE_JPEG_QUALITY, options_.jpeg_quality});
 
@@ -129,14 +164,14 @@ void FramePreview::send(const PreviewFrame& frame) {
   const std::string body = j.dump();
   const std::string key = "frames.full." + frame.camera_id;
 
-  // One reconnect per frame: a broker restart costs at most a few pictures, never a stall.
-  for (int attempt = 0; attempt < 2; ++attempt) {
+  // One reconnect per frame: a broker restart costs at most a few pictures, never a stall. The
+  // second failure is rethrown, so the loop always ends in a return or a throw.
+  for (int attempt = 0;; ++attempt) {
     try {
       if (!publisher_) {
         publisher_ = connect_();
       }
-      publisher_->publish(key, body);
-      return;
+      return publisher_->publish_if_routed(key, body);
     } catch (const worker::TransportError& e) {
       publisher_.reset();
       if (attempt == 1 || stopping_.load()) {  // no reconnect attempt while shutting down

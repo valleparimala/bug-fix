@@ -14,7 +14,8 @@
 //   EDGE_MOTION_GATE          on/off (default on); EDGE_MOTION_MIN_CHANGED, EDGE_MOTION_HOLD_SECONDS
 //   EDGE_PREVIEW_FPS          dashboard live-view images per second per camera (default 10; 0 = off);
 //                             EDGE_PREVIEW_WIDTH (default 1280 = 720p, 0 = AI frame size), EDGE_PREVIEW_JPEG_QUALITY (default 80).
-//                             Replaces the Go ingestion service
+//                             Replaces the Go ingestion service. EDGE_PREVIEW_IDLE_PROBE_SECONDS (default 2,
+//                             0 = off): a camera nobody watches is paused and sends one test picture this often
 //   EDGE_QUEUE_CAPACITY       frames buffered for inference (default 8, oldest dropped)
 //   EDGE_HWACCEL              "" (default) = software; auto, or vaapi, qsv, cuda, drm ...; EDGE_HWACCEL_DEVICE e.g. /dev/dri/renderD128
 //   EDGE_DECODE_THREADS       software decoder threads per camera (default 2)

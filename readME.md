@@ -145,7 +145,7 @@ In the edge log:
 * `camera connected` for each camera;
 * `[STATS] in=… proc=…` every second: `proc` close to `in` means the AI keeps up;
 * `stats: … dropped=… stream_lag_ms=…` every 30 s: `dropped` near 0 and `stream_lag_ms` near 0 are healthy;
-* `preview: fps=…` every 30 s: the live view rate (10 by default).
+* `preview: fps=…` every 30 s: the live view rate while someone watches (10 by default); `live view paused: nobody is watching` when no dashboard shows the camera.
 
 Plates: every line about a vehicle carries `plate=` and `plate_status=` (`none` no usable read yet, `voting` reads
 collected but not locked, `locked`, `reverify` re-checking after a track change), plus `score=` / `votes=` (the plate's
@@ -169,6 +169,7 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | :--- | :--- | :--- |
 | `EDGE_TARGET_FPS` | `5` | Frames per second per camera sent to the AI |
 | `EDGE_PREVIEW_FPS` | `10` | Live-view pictures per second per camera (0 = off) |
+| `EDGE_PREVIEW_IDLE_PROBE_SECONDS` | `2` | A camera nobody watches sends no live view (no JPEG work), only a test picture this often; opening it in the dashboard resumes the full rate within about this time. Log: `live view paused` / `resumed`; `0` = always send |
 | `EDGE_PREVIEW_WIDTH` | `1280` | Live-view picture width (1280 = 720p) |
 | `EDGE_PREVIEW_JPEG_QUALITY` | `80` | Live-view JPEG quality |
 | `EDGE_AI_SUBSTREAM` | on (the compose file sets `off`) | Derive the camera's low-resolution sub-stream from `rtsp_url` for the AI. Keep it off: the sub-stream is too small to read plates |

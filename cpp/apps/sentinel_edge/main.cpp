@@ -95,6 +95,7 @@ int main() {
     preview_options.fps = edge_config.options.preview_fps;
     preview_options.jpeg_quality = edge_config.options.preview_quality;
     preview_options.width = edge_config.options.preview_width;
+    preview_options.idle_probe_seconds = edge_config.options.preview_idle_probe_seconds;
     {
       // Scope of every thread owner: leaving it joins the camera and inference threads
       // (service.run) and then the live-view thread (preview's destructor), so the line below

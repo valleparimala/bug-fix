@@ -117,7 +117,8 @@ class AmqpTransport::Impl {
     expect_status(amqp_basic_ack(conn_, kChannel, tag, 0), "basic.ack");
   }
 
-  void publish(const std::string& routing_key, const std::string& body) {
+  // Returns false when the message was `mandatory` and the broker returned it (no queue bound).
+  bool publish(const std::string& routing_key, const std::string& body, bool mandatory) {
     amqp_basic_properties_t props;
     std::memset(&props, 0, sizeof props);
     props._flags = AMQP_BASIC_CONTENT_TYPE_FLAG | AMQP_BASIC_DELIVERY_MODE_FLAG;
@@ -132,9 +133,9 @@ class AmqpTransport::Impl {
     payload.len = payload_copy.size();
     payload.bytes = payload_copy.data();
     expect_status(amqp_basic_publish(conn_, kChannel, bytes_of(config_.exchange),
-                                     bytes_of(routing_key), 0, 0, &props, payload),
+                                     bytes_of(routing_key), mandatory ? 1 : 0, 0, &props, payload),
                   "basic.publish");
-    wait_for_confirm();
+    return wait_for_confirm();
   }
 
  private:
@@ -188,9 +189,11 @@ class AmqpTransport::Impl {
   }
 
   // With prefetch 1 the only unacknowledged delivery is the one being processed, so no new
-  // deliveries can arrive while we wait for the confirm of the event we just published.
-  void wait_for_confirm() {
+  // deliveries can arrive while we wait for the confirm of the event we just published. Returns
+  // false when the broker returned the (mandatory) message before confirming it: no queue took it.
+  bool wait_for_confirm() {
     const timeval tv = to_timeval(config_.confirm_timeout);
+    bool routed = true;
     for (;;) {
       amqp_frame_t frame;
       const int status = amqp_simple_wait_frame_noblock(conn_, &frame, &tv);
@@ -204,7 +207,12 @@ class AmqpTransport::Impl {
       // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access): amqp_frame_t is a C tagged union; the
       // frame type was checked just above, so the `method` member is the active one.
       if (frame.payload.method.id == AMQP_BASIC_ACK_METHOD) {
-        return;
+        return routed;
+      }
+      if (frame.payload.method.id == AMQP_BASIC_RETURN_METHOD) {
+        routed = false;
+        discard_returned_message();  // its header and body frames follow; the ack comes after
+        continue;
       }
       if (frame.payload.method.id == AMQP_BASIC_NACK_METHOD) {
         throw TransportError("broker rejected the event (nack)");
@@ -212,6 +220,22 @@ class AmqpTransport::Impl {
       check_for_close(frame);
       // NOLINTEND(cppcoreguidelines-pro-type-union-access)
     }
+  }
+
+  // Reads (and frees) the content of a message the broker returned, so the next frame read is the
+  // publisher confirm again.
+  void discard_returned_message() {
+    struct Message {
+      amqp_message_t value{};
+      Message() = default;
+      Message(const Message&) = delete;
+      Message& operator=(const Message&) = delete;
+      Message(Message&&) = delete;
+      Message& operator=(Message&&) = delete;
+      ~Message() { amqp_destroy_message(&value); }
+    };
+    Message returned;
+    expect_ok(amqp_read_message(conn_, kChannel, &returned.value, 0), "read returned message");
   }
 
   static void check_for_close(const amqp_frame_t& frame) {
@@ -253,7 +277,11 @@ std::optional<Delivery> AmqpTransport::next(std::chrono::milliseconds timeout) {
 void AmqpTransport::ack(std::uint64_t tag) { impl_->ack(tag); }
 
 void AmqpTransport::publish(const std::string& routing_key, const std::string& body) {
-  impl_->publish(routing_key, body);
+  static_cast<void>(impl_->publish(routing_key, body, /*mandatory=*/false));
+}
+
+bool AmqpTransport::publish_if_routed(const std::string& routing_key, const std::string& body) {
+  return impl_->publish(routing_key, body, /*mandatory=*/true);
 }
 
 std::string effective_vhost(const char* parsed_vhost) {

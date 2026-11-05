@@ -58,6 +58,11 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
   r.read("edge_preview_jpeg_quality", o.preview_quality);
   require(o.preview_quality >= 1 && o.preview_quality <= 100,
           "EDGE_PREVIEW_JPEG_QUALITY must be within [1, 100]");
+  r.read("edge_preview_idle_probe_seconds", o.preview_idle_probe_seconds);
+  require(
+      o.preview_idle_probe_seconds >= 0.0 && o.preview_idle_probe_seconds <= 4.0,
+      "EDGE_PREVIEW_IDLE_PROBE_SECONDS must be within [0, 4] (the API closes a stream after 5 s "
+      "without a picture)");
 
   r.read("edge_motion_gate", o.motion_gate);
   r.read("edge_motion_min_changed", o.motion.min_changed_fraction);

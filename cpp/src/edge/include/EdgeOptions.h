@@ -24,7 +24,8 @@ struct EdgeOptions {
   double preview_fps{10.0};  // dashboard live-view images per second per camera (0 = off)
   int preview_width{
       1280};  // live-view picture width in pixels (0 = the AI frame size; 1280 = 720p)
-  int preview_quality{80};  // JPEG quality of those images
+  int preview_quality{80};                 // JPEG quality of those images
+  double preview_idle_probe_seconds{2.0};  // nobody watching: one test picture this often (0 = off)
 };
 
 // Monotonic counters (a consistent-enough snapshot; each value is read atomically).
