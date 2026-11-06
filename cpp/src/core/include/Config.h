@@ -120,10 +120,14 @@ struct AppConfig {
   std::string plate_regex{R"(^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$)"};
   bool plate_positional_fix{true};
   bool plate_allow_bh{false};
-  bool plate_one_digit_district{false};  // also read DL1CAB1234 (state, 1-digit district, ...)
-  std::string plate_one_digit_district_states{"DL"};  // ... only for these state codes
-  // A plate crop narrower than this (width / height) may be a two-line plate: it is also read as
-  // its top and bottom halves joined, and the reading that is a valid plate wins. 0 = off.
+  // Also read plates with a 1-digit district (DL1CAB1234), but only for the state codes listed
+  // (comma-separated). Measured: offered to every state, the 1-digit layout turns a misread such as
+  // UP8OFI7571 (UP80FT7571) into UP-8-OFI-7571 with no corrections and wins; Delhi is the issuer.
+  bool plate_one_digit_district{false};
+  std::string plate_one_digit_district_states{"DL"};
+  // A plate crop narrower than this (width / height) may be a two-line plate: when its single-line
+  // reading is not a valid plate it is also read as its two lines (cut at the gap between them)
+  // joined, and the join is used when it is a valid plate. 0 = off.
   double plate_two_line_max_aspect{0.0};
   bool plate_validate_state_code{false};
   int plate_max_trim{2};

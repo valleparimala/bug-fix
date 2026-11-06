@@ -25,6 +25,12 @@ namespace sentinel::pipeline {
 // happens to have (a detail-picture crop and an AI-frame crop of the same plate score alike).
 [[nodiscard]] double plate_sharpness(const cv::Mat& bgr);
 
+// The row at which a two-line plate crop is cut into its lines: the middle of the gap between the
+// lines of characters, found within the middle band of the crop (30 % to 70 % of its height) as
+// the run of rows whose pixels change least from one column to the next, whatever the plate's
+// colours. A crop with no gap is cut in half. The crop must be at least 16 rows.
+[[nodiscard]] int two_line_split_row(const cv::Mat& bgr);
+
 class PlateReader {
  public:
   // `config` must outlive the reader.

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <opencv2/imgproc.hpp>
 #include <utility>
 #include <vector>
@@ -175,11 +177,61 @@ void PlateReader::submit(alpr::VehicleState& state, const std::optional<std::str
   }
 }
 
+int two_line_split_row(const cv::Mat& bgr) {
+  constexpr double kBandLow = 0.3;   // the gap is looked for between these fractions of the
+  constexpr double kBandHigh = 0.7;  // height; the plate's border lines lie outside the band
+  const int middle = bgr.rows / 2;
+  const int first = static_cast<int>(static_cast<double>(bgr.rows) * kBandLow);
+  const int last = static_cast<int>(static_cast<double>(bgr.rows) * kBandHigh);
+  if (bgr.cols < 2 || last <= first) {
+    return middle;
+  }
+  cv::Mat grey;
+  cv::cvtColor(bgr, grey, cv::COLOR_BGR2GRAY);
+  // How much each row changes from one column to the next: characters make a row busy, the gap
+  // between the two lines (and the plate's background) leaves it quiet, whatever the colours.
+  cv::Mat change;
+  cv::absdiff(grey(cv::Rect(0, 0, grey.cols - 1, grey.rows)),
+              grey(cv::Rect(1, 0, grey.cols - 1, grey.rows)), change);
+  cv::Mat per_row;
+  cv::reduce(change, per_row, 1, cv::REDUCE_SUM, CV_32S);
+  int best = middle;
+  std::int32_t quietest = per_row.at<std::int32_t>(middle);
+  std::int32_t busiest = quietest;
+  for (int row = first; row <= last; ++row) {
+    const std::int32_t busy = per_row.at<std::int32_t>(row);
+    const bool nearer = std::abs(row - middle) < std::abs(best - middle);
+    if (busy < quietest || (busy == quietest && nearer)) {
+      best = row;
+      quietest = busy;
+    }
+    busiest = std::max(busiest, busy);
+  }
+  // The gap is the run of rows about as quiet as the quietest one; the cut goes through its middle
+  // so both lines keep an equal margin (a line cut at its character tops reads worse).
+  constexpr std::int32_t kQuietFraction = 10;
+  const std::int32_t quiet = quietest + (busiest - quietest) / kQuietFraction;
+  int top = best;
+  while (top > first && per_row.at<std::int32_t>(top - 1) <= quiet) {
+    --top;
+  }
+  int bottom = best;
+  while (bottom < last && per_row.at<std::int32_t>(bottom + 1) <= quiet) {
+    ++bottom;
+  }
+  if (top == first && bottom == last) {
+    return middle;  // no gap anywhere in the band: cut in half
+  }
+  return (top + bottom) / 2;
+}
+
 // Two-line plates (motorcycles, autos: "AP39" above "HX3636"): the OCR model reads one line, so a
-// crop narrower than PLATE_TWO_LINE_MAX_ASPECT is also read as its top and bottom halves (with a
-// small overlap) joined. The reading that is a valid plate wins, the more confident one when both
-// are, so a single-line plate seen at an angle is never made worse; the extra OCR runs are spent on
-// such near-square crops only.
+// crop narrower than PLATE_TWO_LINE_MAX_ASPECT whose single-line reading is not a valid plate is
+// also read as its two lines joined, cut at the gap between them (two_line_split_row). A valid
+// single-line reading is always kept and costs no extra OCR run. Measured before this: the halves
+// overlapped, so the top half carried the tops of the lower line and the joins gained characters
+// (TG07AS5991, TG07AL5559 for TG07Y5599), and a more confident join replaced a right single-line
+// reading.
 infer::OcrResult PlateReader::read_text(const cv::Mat& crop) {
   infer::OcrResult single = recognizer_->recognize(crop);
   const double limit = config_.plate_two_line_max_aspect;

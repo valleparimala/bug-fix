@@ -36,11 +36,13 @@ class FakeRecognizer final : public infer::ITextRecognizer {
   std::vector<infer::OcrResult> script;  // when set: returned in call order (then the last again)
   bool fail{false};
   int calls{0};
-  cv::Size last_size;    // of the crop the OCR was last given
-  cv::Vec3b last_pixel;  // its first pixel
+  cv::Size last_size;           // of the crop the OCR was last given
+  std::vector<cv::Size> sizes;  // of every crop, in call order
+  cv::Vec3b last_pixel;         // its first pixel
   infer::OcrResult recognize(const cv::Mat& crop) override {
     ++calls;
     last_size = crop.size();
+    sizes.push_back(crop.size());
     last_pixel = crop.at<cv::Vec3b>(0, 0);
     if (fail) throw infer::InferenceError("NPU timeout");
     if (!script.empty()) {
@@ -212,27 +214,74 @@ TEST(PlateReader, TextThatIsNotAPlateAddsNoVote) {
 }
 
 // Reported: two-line plates (motorcycles, autos) were never read, the OCR model reads one line. A
-// near-square crop (here 80 x 50 px, aspect 1.6) is also read as its two halves joined.
-TEST(PlateReader, ATwoLinePlateIsReadAsItsTwoHalvesJoined) {
+// near-square crop (here 80 x 50 px, aspect 1.6) whose single-line reading is not a plate is also
+// read as its two lines joined. The lines share no rows: the overlap the halves had before made the
+// top line carry the tops of the lower one, and the joins gained characters (TG07AS5991 for
+// TG07Y5599 on the gate clips).
+TEST(PlateReader, ATwoLinePlateIsReadAsItsTwoLinesJoined) {
   Rig rig({{"plate_lock_score", 0.5}, {"plate_two_line_max_aspect", 2.5}});
   rig.plates->boxes = {{100, 250, 180, 300, 0.9, 16}};
   rig.ocr->script = {{"A39HX36", 0.6}, {"AP39", 0.9}, {"HX3636", 0.85}};  // full, top, bottom
   rig.reader->read(rig.frame, rig.vehicle, rig.state);
-  EXPECT_EQ(rig.ocr->calls, 3);
+  ASSERT_EQ(rig.ocr->calls, 3);
   ASSERT_TRUE(rig.state.plates.locked());
   EXPECT_EQ(*rig.state.plates.locked(), "AP39HX3636");
+  EXPECT_EQ(rig.ocr->sizes[1].width, rig.ocr->sizes[0].width);
+  EXPECT_EQ(rig.ocr->sizes[1].height + rig.ocr->sizes[2].height, rig.ocr->sizes[0].height)
+      << "the two lines share no rows";
+  EXPECT_EQ(rig.ocr->sizes[1].height, rig.ocr->sizes[0].height / 2)
+      << "a crop with no visible gap (plain grey) is cut in half";
 }
 
-// The halves never replace a single-line reading that is already a valid plate (a single-line
-// plate seen at an angle can look near-square).
-TEST(PlateReader, AValidSingleLineReadingIsKeptOverInvalidHalves) {
+// A single-line reading that is already a valid plate is kept, and the lines are not read at all
+// (a single-line plate seen at an angle can look near-square).
+TEST(PlateReader, AValidSingleLineReadingIsKeptWithoutReadingTheLines) {
   Rig rig({{"plate_lock_score", 0.5}, {"plate_two_line_max_aspect", 2.5}});
   rig.plates->boxes = {{100, 250, 180, 300, 0.9, 16}};
   rig.ocr->script = {{"KA01AB1234", 0.8}, {"KA01", 0.95}, {"ZZ", 0.95}};
   rig.reader->read(rig.frame, rig.vehicle, rig.state);
-  EXPECT_EQ(rig.ocr->calls, 3);
+  EXPECT_EQ(rig.ocr->calls, 1);
   ASSERT_TRUE(rig.state.plates.locked());
   EXPECT_EQ(*rig.state.plates.locked(), "KA01AB1234");
+}
+
+// Regression (measured on the gate clips): a join that is a valid plate and more confident than a
+// valid single-line reading used to replace it. The single-line reading always wins.
+TEST(PlateReader, AValidSingleLineReadingIsKeptOverAMoreConfidentValidJoin) {
+  Rig rig({{"plate_lock_score", 0.5}, {"plate_two_line_max_aspect", 2.5}});
+  rig.plates->boxes = {{100, 250, 180, 300, 0.9, 16}};
+  rig.ocr->script = {{"TG07Y5599", 0.55}, {"TG07", 0.95}, {"AS5991", 0.95}};
+  rig.reader->read(rig.frame, rig.vehicle, rig.state);
+  EXPECT_EQ(rig.ocr->calls, 1);
+  ASSERT_TRUE(rig.state.plates.locked());
+  EXPECT_EQ(*rig.state.plates.locked(), "TG07Y5599");
+}
+
+// The cut goes through the gap between the lines, found as the quietest row of the middle band,
+// whatever the plate's colours; a crop with no gap is cut in half.
+TEST(TwoLineSplitRow, CutsAtTheGapBetweenTheLines) {
+  // 80 x 50: "characters" (vertical stripes) in rows 8-29 and 36-45, a gap in rows 30-35. The
+  // middle row (25) is inside the upper line.
+  const auto plate = [](cv::Scalar paper, cv::Scalar ink) {
+    cv::Mat crop(50, 80, CV_8UC3, paper);
+    for (int row = 8; row < 46; ++row) {
+      if (row >= 30 && row < 36) continue;
+      for (int col = 4; col < 76; col += 6) {
+        crop(cv::Rect(col, row, 3, 1)).setTo(ink);
+      }
+    }
+    return crop;
+  };
+  const int dark_on_light = pipeline::two_line_split_row(plate({240, 240, 240}, {20, 20, 20}));
+  EXPECT_GE(dark_on_light, 31) << "through the middle of the gap, not at a line's edge";
+  EXPECT_LE(dark_on_light, 34);
+  const int light_on_dark = pipeline::two_line_split_row(plate({20, 20, 20}, {240, 240, 240}));
+  EXPECT_EQ(light_on_dark, dark_on_light);
+
+  const cv::Mat plain(50, 80, CV_8UC3, cv::Scalar(90, 90, 90));
+  EXPECT_EQ(pipeline::two_line_split_row(plain), 25);
+  const cv::Mat narrow(16, 1, CV_8UC3, cv::Scalar(90, 90, 90));
+  EXPECT_EQ(pipeline::two_line_split_row(narrow), 8);
 }
 
 // Wide (single-line) crops, or the feature off: one OCR run as before.
