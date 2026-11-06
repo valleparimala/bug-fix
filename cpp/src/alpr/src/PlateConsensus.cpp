@@ -91,7 +91,7 @@ void vote(std::string_view frame, std::string_view read, double weight,
 
 }  // namespace
 
-void PlateConsensus::add(std::string_view text, double weight) {
+void PlateConsensus::add(std::string_view text, double weight, bool valid_plate) {
   if (text.size() < kConsensusMinLength || text.size() > kConsensusMaxLength || weight <= 0.0) {
     return;
   }
@@ -100,8 +100,19 @@ void PlateConsensus::add(std::string_view text, double weight) {
   }
   texts_.at(next_).assign(text.begin(), text.end());
   weights_.at(next_) = weight;
+  valid_.at(next_) = valid_plate;
   next_ = (next_ + 1U) % kConsensusReads;
   count_ = std::min(count_ + 1U, kConsensusReads);
+}
+
+std::size_t PlateConsensus::valid_reads() const noexcept {
+  std::size_t n = 0;
+  for (std::size_t i = 0; i < count_; ++i) {
+    if (valid_.at(i)) {
+      ++n;
+    }
+  }
+  return n;
 }
 
 std::string PlateConsensus::aligned_to(std::size_t frame) const {
@@ -199,12 +210,36 @@ std::optional<PlateConsensus::Choice> PlateConsensus::choose(const PlateRules& r
     best.runner_up_cost = 0.0;
   }
   for (std::size_t i = 0; i < count_; ++i) {
-    if (distance(texts_.at(i), best.plate) <= max_edits) {
+    const int d = distance(texts_.at(i), best.plate);
+    if (d <= max_edits) {
       ++best.supporting;
       best.supporting_weight += weights_.at(i);
     }
+    if (d <= kConsensusNearEdits) {
+      ++best.near;
+      best.near_weight += weights_.at(i);
+    }
   }
   return best;
+}
+
+bool consensus_lockable(const PlateConsensus::Choice& choice, const PlateConsensus& reads,
+                        const core::AppConfig& cfg) noexcept {
+  if (cfg.plate_consensus_min_reads <= 0) {
+    return false;
+  }
+  const auto min_reads = static_cast<std::size_t>(cfg.plate_consensus_min_reads);
+  const auto min_near = static_cast<std::size_t>(std::max(1, cfg.plate_min_agreeing_reads));
+  if (reads.valid_reads() < min_reads || choice.supporting < min_reads) {
+    return false;
+  }
+  if (choice.near < min_near || choice.near_weight < cfg.plate_lock_score) {
+    return false;
+  }
+  if (choice.has_runner_up) {
+    return choice.runner_up_cost - choice.cost >= cfg.plate_consensus_margin;
+  }
+  return choice.supporting == reads.size();
 }
 
 }  // namespace sentinel::alpr

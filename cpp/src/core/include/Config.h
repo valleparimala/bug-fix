@@ -135,10 +135,11 @@ struct AppConfig {
 
   // Plate locking
   int plate_min_agreeing_reads{1};
-  // When no read repeats exactly, lock the valid plate closest to all of the vehicle's reads
-  // (PlateConsensus) once at least this many reads are within 2 edits of it, their confidence
-  // reaches PLATE_LOCK_SCORE, and its cost is at least PLATE_CONSENSUS_MARGIN below the next
-  // candidate's. 0 = off (exact votes only).
+  // When the exact vote has stalled (this many reads were valid plates and none repeated enough
+  // to lock), lock the valid plate closest to all of the vehicle's reads (PlateConsensus) under
+  // alpr::consensus_lockable: this many reads within 2 edits of it, PLATE_MIN_AGREEING_READS reads
+  // within 1 edit of it reaching PLATE_LOCK_SCORE, and its cost at least PLATE_CONSENSUS_MARGIN
+  // below the next candidate's (a lone candidate needs every read behind it). 0 = off.
   int plate_consensus_min_reads{0};
   double plate_consensus_margin{1.0};
   // Plate-detector budget of an unlocked vehicle (OcrBudget.h: plate_attempt_due). 0 = off.

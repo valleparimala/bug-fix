@@ -236,21 +236,16 @@ infer::OcrResult PlateReader::read_text(const cv::Mat& crop) {
   infer::OcrResult single = recognizer_->recognize(crop);
   const double limit = config_.plate_two_line_max_aspect;
   if (limit <= 0.0 || crop.rows < kMinTwoLineHeight ||
-      static_cast<double>(crop.cols) >= limit * static_cast<double>(crop.rows)) {
+      static_cast<double>(crop.cols) >= limit * static_cast<double>(crop.rows) ||
+      rules_.resolve(alpr::clean_plate_text(single.text)).has_value()) {
     return single;
   }
-  const int half = crop.rows / 2;
-  const int overlap = std::max(1, crop.rows / 16);
-  const int bottom_start = half - overlap;
-  const infer::OcrResult upper =
-      recognizer_->recognize(crop(cv::Rect(0, 0, crop.cols, half + overlap)));
+  const int split = two_line_split_row(crop);
+  const infer::OcrResult upper = recognizer_->recognize(crop(cv::Rect(0, 0, crop.cols, split)));
   const infer::OcrResult lower =
-      recognizer_->recognize(crop(cv::Rect(0, bottom_start, crop.cols, crop.rows - bottom_start)));
+      recognizer_->recognize(crop(cv::Rect(0, split, crop.cols, crop.rows - split)));
   infer::OcrResult joined{upper.text + lower.text, std::min(upper.conf, lower.conf)};
-
-  const bool single_valid = rules_.resolve(alpr::clean_plate_text(single.text)).has_value();
-  const bool joined_valid = rules_.resolve(alpr::clean_plate_text(joined.text)).has_value();
-  if (joined_valid && (!single_valid || joined.conf > single.conf)) {
+  if (rules_.resolve(alpr::clean_plate_text(joined.text)).has_value()) {
     stats_->count("two_line");
     return joined;
   }
@@ -271,10 +266,10 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
     const std::string clean = alpr::clean_plate_text(text_read.text);
     if (static_cast<int>(clean.size()) >= config_.min_ocr_text_len &&
         text_read.conf >= config_.ocr_min_conf) {
+      const std::optional<alpr::PlateRead> resolved = rules_.resolve(clean);
       // Kept for the character-level agreement even when it is not a valid plate on its own: noisy
       // reads still carry most of the right characters (try_consensus).
-      state.consensus.add(clean, text_read.conf);
-      const std::optional<alpr::PlateRead> resolved = rules_.resolve(clean);
+      state.consensus.add(clean, text_read.conf, resolved.has_value());
       if (!resolved) {
         if (core::log_enabled(core::LogLevel::kDebug)) {
           core::LogFields f = who;
@@ -329,22 +324,18 @@ void PlateReader::read(const cv::Mat& frame, const alpr::IntBox& vehicle, alpr::
 
 // Exact votes need the same string read PLATE_MIN_AGREEING_READS times; OCR noise (one extra or
 // missing character, a look-alike) can keep that from ever happening although every character was
-// read correctly several times. Then the valid plate closest to all of the vehicle's reads
-// (PlateConsensus) may lock instead, when at least PLATE_CONSENSUS_MIN_READS reads are within
-// kConsensusMaxEdits of it, their confidence reaches PLATE_LOCK_SCORE, and it is clearly better
-// than the next candidate (PLATE_CONSENSUS_MARGIN): a lock is permanent, so an undecided pair waits
-// for more reads.
+// read correctly several times. Once the exact vote has stalled (PLATE_CONSENSUS_MIN_READS valid
+// reads and still no lock), the valid plate closest to all of the vehicle's reads (PlateConsensus)
+// may lock instead, under alpr::consensus_lockable: a lock is permanent, so an undecided vehicle
+// waits for more reads.
 void PlateReader::try_consensus(alpr::VehicleState& state) const {
   const int min_reads = config_.plate_consensus_min_reads;
   if (min_reads <= 0 || state.plates.locked() ||
-      state.consensus.size() < static_cast<std::size_t>(min_reads)) {
+      state.consensus.valid_reads() < static_cast<std::size_t>(min_reads)) {
     return;
   }
   const auto choice = state.consensus.choose(rules_, kConsensusMaxEdits);
-  if (!choice || choice->supporting < static_cast<std::size_t>(min_reads) ||
-      choice->supporting_weight < config_.plate_lock_score ||
-      (choice->has_runner_up &&
-       choice->runner_up_cost - choice->cost < config_.plate_consensus_margin)) {
+  if (!choice || !alpr::consensus_lockable(*choice, state.consensus, config_)) {
     return;
   }
   // Every character must have most of the reads behind it: a typo that only some reads made never
@@ -353,9 +344,10 @@ void PlateReader::try_consensus(alpr::VehicleState& state) const {
   if (agreement <= kConsensusMinAgreement) {
     return;
   }
-  state.plates.lock_by_consensus(choice->plate, choice->supporting_weight,
-                                 static_cast<int>(choice->supporting));
+  state.plates.lock_by_consensus(choice->plate, choice->near_weight,
+                                 static_cast<int>(choice->near));
   core::LogFields fields = vehicle_log_fields(state, config_);
+  fields.emplace_back("near_reads", std::to_string(choice->near));
   fields.emplace_back("supporting_reads", std::to_string(choice->supporting) + "/" +
                                               std::to_string(state.consensus.size()));
   fields.emplace_back("cost", two_decimals(choice->cost));
