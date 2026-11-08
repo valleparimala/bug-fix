@@ -295,12 +295,19 @@ void PlateReader::try_consensus(alpr::VehicleState& state) const {
        choice->runner_up_cost - choice->cost < config_.plate_consensus_margin)) {
     return;
   }
+  // Every character must have most of the reads behind it: a typo that only some reads made never
+  // locks (on site, 2026-11-06, AP28B2586 and AP29B2588 locked among reads of AP29BX2586).
+  const double agreement = state.consensus.weakest_agreement(choice->plate);
+  if (agreement <= kConsensusMinAgreement) {
+    return;
+  }
   state.plates.lock_by_consensus(choice->plate, choice->supporting_weight,
                                  static_cast<int>(choice->supporting));
   core::LogFields fields = vehicle_log_fields(state, config_);
   fields.emplace_back("supporting_reads", std::to_string(choice->supporting) + "/" +
                                               std::to_string(state.consensus.size()));
   fields.emplace_back("cost", two_decimals(choice->cost));
+  fields.emplace_back("agreement", two_decimals(agreement));
   fields.emplace_back("next_best_cost", choice->has_runner_up ? two_decimals(choice->runner_up_cost)
                                                               : std::string("-"));
   kLog.info("plate locked by consensus", fields);

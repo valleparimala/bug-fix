@@ -127,3 +127,29 @@ TEST(PlateConsensus, TheSettingsAreValidated) {
   EXPECT_THROW((void)with("-1", "1.0"), core::ConfigError);
   EXPECT_THROW((void)with("3", "-0.5"), core::ConfigError);
 }
+
+// Regression seen on site and in the real-clip check (2026-11-06): the consensus locked typos such
+// as AP28B2586 among reads of AP29BX2586. A plate whose characters only some reads show has weak
+// agreement; PlateReader requires more than half at every position.
+TEST(PlateConsensus, ATypoOnlySomeReadsMadeHasWeakAgreement) {
+  PlateConsensus consensus;
+  for (const auto& [text, w] : std::vector<std::pair<std::string, double>>{{"AP29BX2586", 0.8},
+                                                                           {"AP29BX2586", 0.75},
+                                                                           {"AP28B2586", 0.9},
+                                                                           {"AP29BX2588", 0.8},
+                                                                           {"AP29BX2586", 0.7}}) {
+    consensus.add(text, w);
+  }
+  EXPECT_GT(consensus.weakest_agreement("AP29BX2586"), 0.5);
+  EXPECT_LT(consensus.weakest_agreement("AP28B2586"), 0.5);
+  EXPECT_LT(consensus.weakest_agreement("AP29BX2588"), 0.5);
+}
+
+TEST(PlateConsensus, TheReportedCarsTruePlateHasStrongAgreement) {
+  PlateConsensus consensus;
+  for (const auto& [text, w] : kReportedReads) {
+    consensus.add(text, w);
+  }
+  EXPECT_GT(consensus.weakest_agreement("AP39HX3636"), 0.5);
+  EXPECT_LT(consensus.weakest_agreement("AP39X3636"), 0.5) << "the H is on most reads";
+}

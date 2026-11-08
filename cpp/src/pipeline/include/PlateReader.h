@@ -55,8 +55,11 @@ class PlateReader {
   // A crop lower than this cannot hold two readable lines of characters.
   static constexpr int kMinTwoLineHeight = 16;
 
-  // A read supports the agreed plate when it is at most this many edits away from it.
-  static constexpr int kConsensusMaxEdits = 2;
+  // A read supports the agreed plate when it is at most this many edits away from it (2 let reads
+  // of the true plate support a typo of it: on site, 2026-11-06).
+  static constexpr int kConsensusMaxEdits = 1;
+  // Every character of a consensus plate must be backed by more than this share of the reads.
+  static constexpr double kConsensusMinAgreement = 0.5;
 
   const core::AppConfig& config_;
   std::unique_ptr<infer::IObjectDetector> plate_detector_;

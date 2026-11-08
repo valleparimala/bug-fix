@@ -58,12 +58,18 @@ int distance(std::string_view a, std::string_view b) noexcept {
 
 // Aligns `read` to `frame` and adds `weight` to what the read shows at each position of the frame:
 // its character, or the gap where it has none. Characters the read has in addition are skipped.
+// Where a read has characters the frame lacks: per gap between frame positions (gap g is before
+// frame position g; gap frame.size() is after the last one), the weight of the reads with extra
+// characters there. A read counts once per gap however many extra characters it has.
+using Extras = std::array<double, kConsensusMaxLength + 1>;
+
 void vote(std::string_view frame, std::string_view read, double weight,
-          std::array<Column, kConsensusMaxLength>& columns) noexcept {
+          std::array<Column, kConsensusMaxLength>& columns, Extras* extras = nullptr) noexcept {
   Table d{};
   fill(frame, read, d);
   std::size_t i = frame.size();
   std::size_t j = read.size();
+  std::size_t last_extra_gap = kConsensusMaxLength + 1;  // none yet
   while (i > 0U || j > 0U) {
     if (i > 0U && j > 0U &&
         d.at(i).at(j) == d.at(i - 1).at(j - 1) + (frame.at(i - 1) == read.at(j - 1) ? 0 : 1)) {
@@ -74,7 +80,11 @@ void vote(std::string_view frame, std::string_view read, double weight,
       columns.at(i - 1).at(kGap) += weight;
       --i;
     } else {
-      --j;
+      if (extras != nullptr && last_extra_gap != i) {
+        extras->at(i) += weight;
+        last_extra_gap = i;
+      }
+      --j;  // an extra character of the read
     }
   }
 }
@@ -114,6 +124,31 @@ std::string PlateConsensus::aligned_to(std::size_t frame) const {
     }
   }
   return agreed;
+}
+
+double PlateConsensus::weakest_agreement(std::string_view plate) const {
+  if (count_ == 0U || plate.empty() || plate.size() > kConsensusMaxLength) {
+    return 0.0;
+  }
+  std::array<Column, kConsensusMaxLength> columns{};
+  Extras extras{};
+  double total = 0.0;
+  for (std::size_t j = 0; j < count_; ++j) {
+    vote(plate, texts_.at(j), weights_.at(j), columns, &extras);
+    total += weights_.at(j);
+  }
+  double weakest = 1.0;
+  for (std::size_t p = 0; p < plate.size(); ++p) {
+    const std::size_t s = symbol(plate.at(p));
+    const double share = s == kNoSymbol ? 0.0 : columns.at(p).at(s) / total;
+    weakest = std::min(weakest, share);
+  }
+  // A character most reads have between two of the plate's characters is missing from the plate
+  // (AP39X3636 among reads of AP39HX3636).
+  for (std::size_t g = 0; g <= plate.size(); ++g) {
+    weakest = std::min(weakest, 1.0 - extras.at(g) / total);
+  }
+  return weakest;
 }
 
 double PlateConsensus::cost(std::string_view plate) const {

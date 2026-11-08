@@ -51,6 +51,14 @@ class PlateConsensus {
   // The valid plate closest to the stored reads, or nullopt when no candidate is a valid plate.
   [[nodiscard]] std::optional<Choice> choose(const PlateRules& rules, int max_edits) const;
 
+  // How strongly the reads back `plate` character by character: every read is aligned to it, and
+  // at each position the share of the reads' confidence that shows that very character is taken.
+  // Returns the weakest position's share (0..1). A typo that only some reads made (AP28B2586 among
+  // reads of AP29BX2586) has a position below one half. A character that most reads have but the
+  // plate lacks (AP39X3636 among reads of AP39HX3636) counts the same way: the share of the reads
+  // without an extra character at that place.
+  [[nodiscard]] double weakest_agreement(std::string_view plate) const;
+
   [[nodiscard]] std::size_t size() const noexcept { return count_; }
 
  private:
