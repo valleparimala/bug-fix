@@ -38,6 +38,7 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
   o.source.loop = true;  // video files stand in for live cameras (same as the Go ingestion)
   o.source.realtime = true;
   r.read("edge_loop_files", o.source.loop);
+  r.read("edge_files_once", o.files_once);
   r.read("edge_realtime_files", o.source.realtime);
 
   int queue = static_cast<int>(o.queue_capacity);

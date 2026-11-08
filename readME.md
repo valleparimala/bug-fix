@@ -182,7 +182,7 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `PLATE_CONSENSUS_MIN_READS` / `PLATE_CONSENSUS_MARGIN` | `0` (off) / `1.0` | When no read repeats exactly (one extra or missing character, a look-alike), the valid plate closest to all the vehicle's reads locks once this many reads are within 2 edits of it and it is clearly better than the next candidate. Log: `plate locked by consensus`; `0` = off |
 | `PLATE_ATTEMPTS_BUDGET` / `PLATE_ATTEMPTS_SLOW_EVERY_N` / `PLATE_ATTEMPTS_RESET_GROWTH` | `10` / `5` / `1.5` | A vehicle whose plate is not locked runs the plate detector 10 times at full rate, then once every 5 frames; an approaching vehicle (box 1.5x larger) gets a new budget. Watch `skip(budget=)` in `[STATS]`; `0` = off |
 | `PLATE_VALIDATE_STATE_CODE` / `PLATE_ALLOW_BH` | `true` / `true` | Reads with an impossible state code are dropped; Bharat series plates (`22BH1234AA`) are accepted |
-| `PLATE_ONE_DIGIT_DISTRICT` | `false` (off) | Also read 1-digit districts (Delhi `DL1CAB1234`); a 2-digit district wins a tie |
+| `PLATE_ONE_DIGIT_DISTRICT` / `PLATE_ONE_DIGIT_DISTRICT_STATES` | `true` / `DL` | Also read 1-digit districts (Delhi `DL1CAB1234`), only for the listed states, so a read of another state that dropped a district digit (`AP3HX3636`) stays rejected; a 2-digit district wins a tie |
 | `PLATE_TWO_LINE_MAX_ASPECT` | `0` (off) | Plate crops narrower than this may be two-line plates (motorcycles, autos): also read as top + bottom halves; the reading that is a valid plate wins. `two_line=` in `[STATS]`; `0` = off |
 | `OCR_AFTER_LOCK_EVERY_N` | `0` | After a plate is locked, read it again every N frames (0 = never; locks are permanent) |
 | `OCR_MIN_CROP_W` / `OCR_MIN_CROP_H` / `OCR_MIN_SHARPNESS` | `64` / `20` / `300` | A plate crop smaller or blurrier than this is not sent to the OCR (0 = off). Watch `skip(small=, blur=)` in the `[STATS]` line |
@@ -209,6 +209,26 @@ hidden). A "Prolonged" visit (no exit within `PROLONGED_AFTER_HOURS`) does not b
 vehicle comes back, it gets a new visit and the prolonged one stays under Review (its exit is never guessed).
 Only a vehicle that has been standing at the entry camera all along stays on its prolonged visit. A camera's
 gate role must be `general`, `entry` or `exit`; the API refuses anything else.
+
+---
+
+## Plate Regression Check (before enabling any plate-related change)
+
+Unit tests use simulated OCR reads; they cannot show that a change turns real misreads into locked wrong plates. Every
+change that can alter a plate, a vehicle identity or an event is therefore checked on real footage before it is switched
+on in `.env.example`:
+
+```bash
+# baseline vs. a change, on the repository's own clips (videos/), exact mode
+VARIANTS=$'baseline|\nmy-change|SOME_SETTING=value' tools/plate-regression/plate_regression.sh
+# other clips: CLIPS=$'id|/videos/<file>\n...'
+```
+
+Each clip plays once with no frame dropped and the run waits until every frame is analysed, so the same build gives the
+same plates every time (two baseline runs are identical). `summary.txt` lists every locked plate per variant and the
+differences from the baseline; a change is enabled only when every difference is explained (for example a real plate
+the baseline missed). Windows: keep the computer awake for the run (`tools/plate-regression/keep_awake.ps1`); a sleep
+freezes the containers and spoils the results.
 
 ---
 

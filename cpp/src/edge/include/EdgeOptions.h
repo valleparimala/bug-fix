@@ -15,6 +15,9 @@ namespace sentinel::edge {
 struct EdgeOptions {
   std::size_t queue_capacity{8};  // frames waiting for inference, across all cameras (drop-oldest)
   bool motion_gate{true};
+  // A video file that ends stops its camera instead of being opened again (EDGE_FILES_ONCE, with
+  // EDGE_LOOP_FILES off): offline runs such as the plate regression check.
+  bool files_once{false};
   ingest::MotionGateParams motion;
   ingest::SourceOptions source;
   std::chrono::milliseconds directory_poll{5000};
