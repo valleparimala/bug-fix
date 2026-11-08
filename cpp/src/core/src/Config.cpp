@@ -151,6 +151,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("plate_positional_fix", c.plate_positional_fix);
   r.read("plate_allow_bh", c.plate_allow_bh);
   r.read("plate_one_digit_district", c.plate_one_digit_district);
+  r.read("plate_one_digit_district_states", c.plate_one_digit_district_states);
   r.read("plate_two_line_max_aspect", c.plate_two_line_max_aspect);
   r.read("plate_validate_state_code", c.plate_validate_state_code);
   r.read("plate_max_trim", c.plate_max_trim);
