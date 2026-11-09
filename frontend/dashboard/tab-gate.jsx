@@ -9,6 +9,8 @@
   const PAGE_SIZE = 10;
   const STRIP_SIZE = 10;
   const PIN_SECONDS = 60;
+  const HISTORY_POLL_SECONDS = 10;
+  const API_URL = window.BACKEND_URL || "http://localhost:8000";
 
   const STATUS_META = {
     OPEN: { label: "Inside", color: "var(--ac)" },
@@ -117,15 +119,29 @@
     const [cameraFilter, setCameraFilter] = useState("all");
     const [scope, setScope] = useState("today");
     const [page, setPage] = useState(1);
-    const cameraNames = useMemo(() => Array.from(new Set(events.map(e => e.camera).filter(Boolean))).sort(), [events]);
+
+    // The shared poll only carries today's visits and the vehicles inside (app.jsx). "All dates"
+    // loads the full list (bounded by the API) while that scope is open, every HISTORY_POLL_SECONDS.
+    const [history, setHistory] = useState([]);
+    useEffect(() => {
+      if (scope !== "all") return;
+      const load = () => fetch(`${API_URL}/api/vehicle-sessions`).then(r => r.ok ? r.json() : [])
+        .then(d => setHistory(Array.isArray(d) ? d : (d.items || []))).catch(() => {});
+      load();
+      const i = setInterval(load, HISTORY_POLL_SECONDS * 1000);
+      return () => clearInterval(i);
+    }, [scope]);
+    const logSource = useMemo(() => scope === "all" ? toGateEvents(history) : events, [scope, history, events]);
+
+    const cameraNames = useMemo(() => Array.from(new Set(logSource.map(e => e.camera).filter(Boolean))).sort(), [logSource]);
     const logRows = useMemo(() => {
       const q = plateQuery.trim().toUpperCase().replace(/\s+/g, "");
-      return events.filter(e =>
+      return logSource.filter(e =>
         (scope === "all" || sameDay(e.at, now)) &&
         (eventFilter === "all" || e.type === eventFilter) &&
         (cameraFilter === "all" || e.camera === cameraFilter) &&
         (!q || (e.session.license_plate || "").toUpperCase().includes(q)));
-    }, [events, plateQuery, eventFilter, cameraFilter, scope, now.getDate()]);
+    }, [logSource, plateQuery, eventFilter, cameraFilter, scope, now.getDate()]);
     useEffect(() => { setPage(1); }, [plateQuery, eventFilter, cameraFilter, scope]);
     const totalPages = Math.max(1, Math.ceil(logRows.length / PAGE_SIZE));
     const currentPage = Math.min(page, totalPages);

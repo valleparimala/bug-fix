@@ -209,7 +209,17 @@ function App(){
   };
 // --- LOAD VEHICLE ENTRY / EXIT SESSIONS ---
   React.useEffect(() => {
-    const loadVehicleSessions = () => { fetch(`${API_URL}/api/vehicle-sessions`).then(res => { if (!res.ok) throw new Error(`Vehicle sessions API returned ${res.status}`); return res.json(); }).then(data => setVehicleSessions(Array.isArray(data) ? data : (data.items || []))).catch(err => console.error("Failed to load vehicle sessions:", err)); };
+    const fetchSessions = (query) => fetch(`${API_URL}/api/vehicle-sessions${query}`).then(res => { if (!res.ok) throw new Error(`Vehicle sessions API returned ${res.status}`); return res.json(); }).then(data => Array.isArray(data) ? data : (data.items || []));
+    // The gate wallboard shows today's visits and who is inside now; the control room keeps the full list.
+    const queries = DASHBOARD_MODE === 'gate'
+      ? [`?since=${encodeURIComponent(window.localMidnightISO())}`, '?status=OPEN', '?status=PROLONGED']
+      : [''];
+    const loadVehicleSessions = () => {
+      Promise.all(queries.map(fetchSessions)).then(lists => {
+        const seen = new Set();
+        setVehicleSessions(lists.flat().filter(s => !seen.has(s.id) && seen.add(s.id)));
+      }).catch(err => console.error("Failed to load vehicle sessions:", err));
+    };
     loadVehicleSessions();
     const interval = setInterval(loadVehicleSessions, 3000); // Poll every 3 seconds
 

@@ -190,6 +190,8 @@ const fmtTime = d => d.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digi
 const fmtTimeS = d => d.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
 const fmtDate = d => d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
 const fmtDateShort = d => d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+// Start of the local day as the API wants it (RFC3339, UTC): the gate wallboard's "today".
+const localMidnightISO = () => { const d = new Date(); d.setHours(0,0,0,0); return d.toISOString(); };
 
 function relTime(d){
   const s = Math.floor((NOW - d)/1000);
@@ -201,5 +203,5 @@ function relTime(d){
 
 Object.assign(window, {
   NOW, CAMERAS, SEVERITY, SEVERITY_STYLES,
-  detectionsFor, dailySeries, hourlySeries, typeTotals, camTotals, todayIncidents, dayKey, sameDay, fmtTime, fmtTimeS, fmtDate, fmtDateShort, relTime, CHANNELS,
+  detectionsFor, dailySeries, hourlySeries, typeTotals, camTotals, todayIncidents, dayKey, sameDay, fmtTime, fmtTimeS, fmtDate, fmtDateShort, localMidnightISO, relTime, CHANNELS,
 });
