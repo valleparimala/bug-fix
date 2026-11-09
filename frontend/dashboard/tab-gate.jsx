@@ -55,7 +55,7 @@
      PIECES
      ========================================================== */
   const Tile = ({ label, value, sub, color = "var(--tx)", accent, link, onClick }) => (
-    <div style={{ background: "var(--panel)", border: `1px solid ${accent || "var(--line)"}`, borderRadius: "var(--radius)", padding: "16px 18px", display: "flex", flexDirection: "column", gap: 6 }}>
+    <div style={{ flex: 1, background: "var(--panel)", border: `1px solid ${accent || "var(--line)"}`, borderRadius: "var(--radius)", padding: "14px 18px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 4 }}>
       <span style={{ fontSize: 12, fontWeight: 600, color: "var(--tx-3)" }}>{label}</span>
       <span className="disp" style={{ fontSize: 40, fontWeight: 700, lineHeight: 1, color, letterSpacing: "-.02em" }}>{value}</span>
       <span style={{ fontSize: 12, color: "var(--tx-3)", minHeight: 15 }}>{sub || ""}</span>
@@ -80,7 +80,7 @@
     }
     const ev = EVENT_META[event.type];
     return (
-      <div style={{ position: "relative", aspectRatio: "16 / 9", background: "var(--panel-3)", borderRadius: 8, overflow: "hidden" }}>
+      <div style={{ position: "relative", flex: 1, aspectRatio: "16 / 9", background: "var(--panel-3)", borderRadius: 8, overflow: "hidden" }}>
         {event.image
           ? <VehicleShot src={event.image} box={event.box} zoom={zoom} alt={`${event.session.license_plate || "Vehicle"} at ${event.camera || "gate"}`} style={{ position: "absolute", inset: 0 }} />
           : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--tx-3)", fontSize: 13 }}>No snapshot</div>}
@@ -183,9 +183,9 @@
       <div ref={scrollRef} style={{ width: "100%", height: "100%", boxSizing: "border-box", padding: "24px 28px", overflowY: "auto", background: "var(--bg-0)" }}>
 
         {/* ---- last vehicle · details · today ---- */}
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.9fr) minmax(280px, .8fr) minmax(200px, .5fr)", gap: 16, alignItems: "start" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.9fr) minmax(280px, .8fr) minmax(200px, .5fr)", gap: 16, alignItems: "stretch" }}>
 
-          <Panel title={pinned ? "Selected vehicle" : "Last vehicle at the gate"} pad={12}
+          <Panel title={pinned ? "Selected vehicle" : "Last vehicle at the gate"} pad={12} bodyStyle={{ display: "flex", flexDirection: "column" }}
             right={last && (
               <span style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, color: "var(--tx-3)" }}>
                 {last.camera || "Gate"} · {ago(last.at, now)}
@@ -194,9 +194,9 @@
             <LastVehicleCard event={last} zoom={zoom} onToggleZoom={() => setZoom(z => !z)} />
           </Panel>
 
-          <Panel title="Details" pad={16}>
+          <Panel title="Details" pad={16} bodyStyle={{ display: "flex", flexDirection: "column" }}>
             {last ? (
-              <div>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-evenly" }}>
                 <DetailRow label="Vehicle number"><span className="mono" style={{ fontSize: 16 }}>{last.session.license_plate || "—"}</span></DetailRow>
                 <DetailRow label="Vehicle type">{titleCase(last.session.vehicle_type)}</DetailRow>
                 <DetailRow label="Event"><span style={{ color: EVENT_META[last.type].text }}>{EVENT_META[last.type].label}</span></DetailRow>
