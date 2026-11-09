@@ -27,6 +27,28 @@ func TestNormalizeAcceptsRealPlates(t *testing.T) {
 	}
 }
 
+// Measured on the gate clips: with the 1-digit district offered to every state, the lorry TN52Q8058
+// read TN5ZQ8058 became TN-5-ZQ-8058 with no repairs and beat TN52Q8058, which needs one, in every
+// run. Only Delhi issues 1-digit districts.
+func TestOneDigitDistrictsOnlyForTheStatesThatIssueThem(t *testing.T) {
+	cases := map[string]string{
+		"TN5ZQ8058":  "TN52Q8058",
+		"KA5ZAB1234": "KA52AB1234",
+		"UP8OFT7571": "UP80FT7571",
+		"DL1CAB1234": "DL1CAB1234",
+		"DLICAB1234": "DL1CAB1234",
+	}
+	for in, want := range cases {
+		got, ok := Normalize(in)
+		if !ok || got != want {
+			t.Errorf("Normalize(%q) = %q, %v; want %q", in, got, ok, want)
+		}
+	}
+	if got, ok := Normalize("HR1A1234"); ok {
+		t.Errorf("Normalize(HR1A1234) = %q; Haryana has no 1-digit districts", got)
+	}
+}
+
 func TestNormalizeRepairsLookAlikesByPosition(t *testing.T) {
 	cases := map[string]string{
 		"AP39TAI234":  "AP39TA1234", // I in the number
