@@ -63,3 +63,6 @@ cpp/models/*.rknn
 
 # Runtime-generated vehicle snapshots
 /media/snapshots/
+
+# tools/plate-regression output (run evidence, not deployed)
+results/
