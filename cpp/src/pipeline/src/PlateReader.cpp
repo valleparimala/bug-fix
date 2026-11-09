@@ -114,8 +114,10 @@ std::optional<cv::Mat> PlateReader::locate_plate(const cv::Mat& frame, const cv:
 
   const int plate_pad_w =
       static_cast<int>((selected->x2 - selected->x1) * config_.plate_crop_padding);
+  // Padded sideways and up/down separately: the rows above and below a plate are not plate (bumper,
+  // grille, a painted number), and the OCR reads them into the text.
   const int plate_pad_h =
-      static_cast<int>((selected->y2 - selected->y1) * config_.plate_crop_padding);
+      static_cast<int>((selected->y2 - selected->y1) * config_.plate_crop_padding_y);
   const int cx1 = std::max(0, selected->x1 - plate_pad_w);
   const int cy1 = std::max(0, selected->y1 - plate_pad_h);
   const int cx2 = std::min(vehicle_crop.cols, selected->x2 + plate_pad_w);

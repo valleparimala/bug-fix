@@ -123,6 +123,23 @@ TEST(PlateReader, TheDetailCropFollowsThePlateNotJustTheSize) {
   EXPECT_EQ(rig.ocr->last_size, cv::Size(260, 104));
 }
 
+// The plate box (100 x 40) is padded sideways and up/down separately: the rows above and below a
+// plate are bumper and grille, which the OCR reads into the text (measured: EHO5GAOST for
+// MH05GA0511 with 15 % above and below, the right plate without).
+TEST(PlateReader, ThePlateCropIsPaddedSidewaysAndVerticallyOnTheirOwn) {
+  Rig reference;
+  reference.reader->read(reference.frame, reference.vehicle, reference.state);
+  EXPECT_EQ(reference.ocr->last_size, cv::Size(130, 52)) << "15 % each way by default";
+
+  Rig one_value({{"plate_crop_padding", 0.05}});
+  one_value.reader->read(one_value.frame, one_value.vehicle, one_value.state);
+  EXPECT_EQ(one_value.ocr->last_size, cv::Size(110, 44)) << "one value pads both ways";
+
+  Rig split({{"plate_crop_padding", 0.05}, {"plate_crop_padding_y", 0.0}});
+  split.reader->read(split.frame, split.vehicle, split.state);
+  EXPECT_EQ(split.ocr->last_size, cv::Size(110, 40)) << "no rows above or below the plate box";
+}
+
 TEST(PlateReader, ADetailPictureNotLargerThanTheFrameIsIgnored) {
   Rig rig;
   const cv::Mat same(rig.frame.size(), CV_8UC3, cv::Scalar(200, 200, 200));

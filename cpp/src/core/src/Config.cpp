@@ -45,6 +45,8 @@ void validate(const AppConfig& c) {
           "PLATE_CONSENSUS_MIN_READS must be 0 (off) or >= 2");
   require(c.plate_consensus_margin >= 0.0, "PLATE_CONSENSUS_MARGIN must be >= 0");
   require(c.plate_two_line_max_aspect >= 0.0, "PLATE_TWO_LINE_MAX_ASPECT must be >= 0");
+  require(c.plate_crop_padding >= 0.0 && c.plate_crop_padding_y >= 0.0,
+          "PLATE_CROP_PADDING and PLATE_CROP_PADDING_Y must be >= 0");
   require(c.plate_attempts_budget >= 0, "PLATE_ATTEMPTS_BUDGET must be >= 0");
   require(c.plate_attempts_slow_every_n >= 1, "PLATE_ATTEMPTS_SLOW_EVERY_N must be >= 1");
   require(c.plate_attempts_reset_growth > 1.0, "PLATE_ATTEMPTS_RESET_GROWTH must be > 1");
@@ -108,6 +110,8 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("min_box_h", c.min_box_h);
   r.read("vehicle_crop_padding", c.vehicle_crop_padding);
   r.read("plate_crop_padding", c.plate_crop_padding);
+  c.plate_crop_padding_y = c.plate_crop_padding;  // one value pads both ways unless ..._Y is set
+  r.read("plate_crop_padding_y", c.plate_crop_padding_y);
   r.read("tall_vehicle_area_threshold", c.tall_vehicle_area_threshold);
   r.read("tall_vehicle_slice_ratio", c.tall_vehicle_slice_ratio);
   r.read("plate_min_aspect", c.plate_min_aspect);
@@ -200,6 +204,8 @@ std::string AppConfig::describe() const {
     << "CONF_PLATE=" << conf_plate << "\n"
     << "OCR_MIN_CONF=" << ocr_min_conf << "\n"
     << "PLATE_LOCK_SCORE=" << plate_lock_score << "\n"
+    << "PLATE_CROP_PADDING=" << plate_crop_padding << "\n"
+    << "PLATE_CROP_PADDING_Y=" << plate_crop_padding_y << "\n"
     << "TRACK_GRACE_SEC=" << track_grace_sec << "\n"
     << "NEW_TRACK_MATURITY_SEC=" << new_track_maturity_sec << "\n"
     << "PUBLISH_MATURE_ONLY=" << (publish_mature_only ? "true" : "false") << "\n"

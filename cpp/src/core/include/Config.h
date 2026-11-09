@@ -48,7 +48,13 @@ struct AppConfig {
 
   // Vehicle/plate cropping
   double vehicle_crop_padding{0.10};
+  // The plate box is widened by plate_crop_padding of its width on each side, and heightened by
+  // plate_crop_padding_y of its height above and below, before the OCR reads it. PLATE_CROP_PADDING
+  // alone sets both (the reference behaviour); PLATE_CROP_PADDING_Y then overrides the vertical
+  // one. Measured on the gate clips: with the rows above and below the plate (bumper, grille) in
+  // the crop the OCR read UP80FT7571 as UP80FI7571 and AP29BX2588 as AP29BX2586, and locked them.
   double plate_crop_padding{0.15};
+  double plate_crop_padding_y{0.15};
   double tall_vehicle_area_threshold{0.35};
   double tall_vehicle_slice_ratio{0.50};
 

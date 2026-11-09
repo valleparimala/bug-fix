@@ -18,6 +18,8 @@ and the JPEG-over-RabbitMQ frame path.
 * **Plate pixels:** vehicles are found on a 1280x720 picture, but the plate is located there and then cropped for the OCR
   from the camera's own picture (`EDGE_DETAIL_MAX_WIDTH`, default 2560), so a 1440p main stream keeps twice the pixels on
   the characters. The decoder converts that larger picture only for the frames the AI takes (about 5 per second).
+  The crop is the plate box plus `PLATE_CROP_PADDING` of its width on each side and `PLATE_CROP_PADDING_Y` of its height
+  above and below (`0.05` / `0`): the rows above and below a plate are not plate, and the OCR read them into the text.
 * **OCR budget:** locks are permanent, so after a lock the vehicle is neither re-detected nor re-read
   (`OCR_AFTER_LOCK_EVERY_N=0`). A plate crop below `OCR_MIN_CROP_W` x `OCR_MIN_CROP_H` camera pixels or `OCR_MIN_SHARPNESS`
   (Laplacian variance at the OCR's 48 px height) is not read; `skip(lock= small= blur=)` in the `[STATS]` line counts them.
