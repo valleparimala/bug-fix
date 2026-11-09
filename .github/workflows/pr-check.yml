@@ -246,6 +246,13 @@ jobs:
             echo "HTML reports: the \`coverage-report\` artifact of [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
           } > cpp/reports/coverage/pr-comment.md
           cat cpp/reports/coverage/pr-comment.md >> "$GITHUB_STEP_SUMMARY"
+          # GitHub rejects comments over 65536 characters (the report quotes the uncovered code).
+          if [ "$(wc -c < cpp/reports/coverage/pr-comment.md)" -gt 60000 ]; then
+            head -c 60000 cpp/reports/coverage/pr-comment.md > cpp/reports/coverage/pr-comment.tmp
+            printf '\n\n... truncated: the full report is in the job summary and the coverage-report artifact.\n' \
+              >> cpp/reports/coverage/pr-comment.tmp
+            mv cpp/reports/coverage/pr-comment.tmp cpp/reports/coverage/pr-comment.md
+          fi
       - name: Sticky PR comment
         # Fork PRs get a read-only token: the summary and the artifact still carry the report.
         if: always() && steps.diff.outcome != 'skipped' && github.event.pull_request.head.repo.full_name == github.repository

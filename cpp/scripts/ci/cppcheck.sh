@@ -38,6 +38,7 @@ common=(
 )
 case "$mode" in
   general)
+    # shellcheck disable=SC2054  # the commas belong to the --enable value
     checks=(--enable=warning,style,performance,portability --suppress=checkersReport) ;;
   misra)
     cfg="$build/misra.json"

@@ -3,6 +3,9 @@
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 # Mirrors occasionally return partial files; retry instead of failing the whole build.
+# Not version-pinned: the toolchain follows the Ubuntu 24.04 archive (pinning exact versions breaks as
+# soon as the archive moves on); the OpenVINO runtime below is pinned + checksummed.
+# hadolint ignore=DL3008
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build clang-format clang-tidy \

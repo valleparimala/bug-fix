@@ -79,6 +79,7 @@ COPY --from=build /sentinel_edge /usr/local/bin/sentinel_edge
 
 ENV LD_LIBRARY_PATH=/opt/openvino/lib:/opt/sentinel/lib \
     SENTINEL_MODELS_DIR=/app/models
-USER sentinel
+# Numeric, so runtimes that enforce runAsNonRoot can verify it (10001 = the sentinel user).
+USER 10001
 WORKDIR /app
 ENTRYPOINT ["/usr/local/bin/sentinel_edge"]
