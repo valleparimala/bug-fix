@@ -26,6 +26,10 @@ target_compile_definitions(sentinel_tests PRIVATE
   SENTINEL_GOLDEN_PATH="${CMAKE_CURRENT_SOURCE_DIR}/golden/golden.json")
 gtest_discover_tests(sentinel_tests)
 
+if(SENTINEL_CORE_ONLY)
+  return()
+endif()
+
 # Inference tests (phase 4). Model-dependent cases skip themselves when cpp/models/*.onnx is
 # absent (models come from the private weights: run dev.ps1 export).
 add_executable(sentinel_infer_tests test_pipeline_parts.cpp test_infer.cpp test_engines_fake.cpp test_pipeline_fake.cpp

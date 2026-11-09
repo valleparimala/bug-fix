@@ -9,6 +9,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(SENTINEL_WERROR "Treat warnings as errors" ON)
 option(SENTINEL_SANITIZE "Build with AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
 option(SENTINEL_TSAN "Build with ThreadSanitizer (mutually exclusive with SENTINEL_SANITIZE)" OFF)
+option(SENTINEL_COVERAGE "Instrument for gcov line + branch coverage (GCC, use with a Debug build)" OFF)
+# The Windows CI job: only the platform-independent core library and its logic tests (no OpenCV,
+# libav, OpenVINO, RabbitMQ or MQTT; the edge service itself only ships for Linux).
+option(SENTINEL_CORE_ONLY "Build only sentinel_core and its logic tests" OFF)
+option(SENTINEL_BUILD_TESTS "Build the unit / parity tests (needs GoogleTest)" ON)
 
 # One interface target carries the project-wide quality flags (standards: warnings as
 # errors, sanitizers available for every module).
@@ -27,6 +32,10 @@ endif()
 if(SENTINEL_TSAN)
   target_compile_options(sentinel_options INTERFACE -fsanitize=thread -fno-omit-frame-pointer)
   target_link_options(sentinel_options INTERFACE -fsanitize=thread)
+endif()
+if(SENTINEL_COVERAGE)
+  target_compile_options(sentinel_options INTERFACE --coverage -O0 -g)
+  target_link_options(sentinel_options INTERFACE --coverage)
 endif()
 
 find_package(nlohmann_json 3.2.0 REQUIRED)
@@ -62,6 +71,22 @@ add_library(sentinel_core STATIC
   src/events/src/EventGate.cpp)
 target_include_directories(sentinel_core PUBLIC ${SENTINEL_INCLUDE_DIRS})
 target_link_libraries(sentinel_core PUBLIC sentinel_options nlohmann_json::nlohmann_json)
+if(WIN32)
+  # Windows (MinGW-w64, CI only): Shutdown.cpp installs POSIX sigaction handlers and is only used by
+  # the Linux service, so it is left out; gmtime_r comes from MinGW-w64's POSIX layer.
+  get_target_property(sentinel_core_sources sentinel_core SOURCES)
+  list(REMOVE_ITEM sentinel_core_sources src/core/src/Shutdown.cpp)
+  set_property(TARGET sentinel_core PROPERTY SOURCES ${sentinel_core_sources})
+  target_compile_definitions(sentinel_core PRIVATE _POSIX_C_SOURCE=200809L)
+endif()
+
+if(SENTINEL_CORE_ONLY)
+  if(SENTINEL_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+  endif()
+  return()
+endif()
 
 # Phase 4: model inference (OpenCV for image handling, OpenVINO as the first backend).
 find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
@@ -138,7 +163,6 @@ target_link_libraries(sentinel_edge_lib PUBLIC sentinel_infer sentinel_amqp PkgC
 add_executable(sentinel_edge apps/sentinel_edge/main.cpp)
 target_link_libraries(sentinel_edge PRIVATE sentinel_edge_lib)
 
-option(SENTINEL_BUILD_TESTS "Build the unit / parity tests (needs GoogleTest)" ON)
 if(SENTINEL_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
