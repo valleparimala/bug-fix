@@ -28,12 +28,17 @@ func NewEventRepo(db *pgxpool.Pool) *EventRepo {
 	return &EventRepo{db: db}
 }
 
+// A track shorter than this is a tracker fragment (the same vehicle split in two), not a vehicle
+// an operator has to identify; measured on the gate clips (fragments had 1-2 frames).
+const unreadMinFrames = 3
+
 type EventFilter struct {
 	CameraID  *uuid.UUID
 	ClassName *string
 	Status    *string
 	Severity  *string
 	Since     *time.Time
+	Unread    bool // closed vehicle tracks with no plate that an operator still has to identify
 	Limit     int
 	Offset    int
 }
@@ -45,7 +50,7 @@ func (r *EventRepo) List(ctx context.Context, f EventFilter) ([]models.Event, er
 	rows, err := r.db.Query(ctx, `
 		SELECT e.session_id, e.camera_id, e.class_name, e.metadata, e.severity, e.peak_confidence,
 		       e.status, e.started_at, e.created_at,
-		       c.name AS camera_name, e.thumbnail_key
+		       c.name AS camera_name, e.thumbnail_key, e.frame_count
 		FROM event_sessions e
 		JOIN cameras c ON c.id = e.camera_id
 		WHERE ($1::uuid IS NULL OR e.camera_id = $1)
@@ -53,9 +58,12 @@ func (r *EventRepo) List(ctx context.Context, f EventFilter) ([]models.Event, er
 		  AND ($3::text IS NULL OR e.status = $3)
 		  AND ($4::text IS NULL OR e.severity = $4)
 		  AND ($5::timestamptz IS NULL OR e.started_at >= $5)
+		  AND (NOT $8::boolean OR (e.status = 'closed' AND e.frame_count >= `+fmt.Sprint(unreadMinFrames)+`
+		       AND NOT (COALESCE(e.metadata, '{}'::jsonb) ? 'license_plate')
+		       AND COALESCE(e.metadata->>'review', '') <> 'dismissed'))
 		ORDER BY e.started_at DESC
 		LIMIT $6 OFFSET $7`,
-		f.CameraID, f.ClassName, f.Status, f.Severity, f.Since, f.Limit, f.Offset)
+		f.CameraID, f.ClassName, f.Status, f.Severity, f.Since, f.Limit, f.Offset, f.Unread)
 	if err != nil {
 		return nil, fmt.Errorf("list event sessions: %w", err)
 	}
@@ -71,7 +79,7 @@ func (r *EventRepo) List(ctx context.Context, f EventFilter) ([]models.Event, er
 		var snapshot *string
 
 		if err := rows.Scan(&sessionID, &e.CameraID, &className, &e.Metadata, &e.Severity, &confidence,
-			&e.Status, &startedAt, &e.CreatedAt, &e.CameraName, &snapshot); err != nil {
+			&e.Status, &startedAt, &e.CreatedAt, &e.CameraName, &snapshot, &e.FrameCount); err != nil {
 			return nil, err
 		}
 
@@ -249,14 +257,18 @@ func (r *EventRepo) EnsureOneOpenVisit(ctx context.Context) (int64, error) {
 // ProcessLicensePlate records a plate read at a gate camera in the vehicle sessions. presenceStart is when
 // the vehicle's current presence at this camera began (the incident's start): it tells a vehicle that has
 // been standing at an entry camera since before its visit became PROLONGED from one that came back.
-// EnsureSnapshotBoxes adds the entry_box/exit_box columns (migration 003) to databases created
-// before it existed. Idempotent; the archiver calls it at start-up.
-func (r *EventRepo) EnsureSnapshotBoxes(ctx context.Context) error {
+// EnsureGateColumns adds the columns of migrations 003 and 004 (snapshot boxes, review fields) to
+// databases created before they existed. Idempotent; the archiver calls it at start-up.
+func (r *EventRepo) EnsureGateColumns(ctx context.Context) error {
 	_, err := r.db.Exec(ctx, `ALTER TABLE vehicle_sessions
 		ADD COLUMN IF NOT EXISTS entry_box JSONB,
-		ADD COLUMN IF NOT EXISTS exit_box JSONB`)
+		ADD COLUMN IF NOT EXISTS exit_box JSONB,
+		ADD COLUMN IF NOT EXISTS entry_read_by TEXT,
+		ADD COLUMN IF NOT EXISTS exit_read_by TEXT,
+		ADD COLUMN IF NOT EXISTS reviewed_by TEXT,
+		ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`)
 	if err != nil {
-		return fmt.Errorf("snapshot boxes: %w", err)
+		return fmt.Errorf("gate columns: %w", err)
 	}
 	return nil
 }
@@ -503,6 +515,7 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context, f VehicleSessionFil
 	query := `SELECT v.id,v.vehicle_type, v.plate_number,v.authorization_status,  v.entry_time, v.exit_time, v.entry_camera_id, v.exit_camera_id,
 			c1.name AS entry_camera_name, c2.name AS exit_camera_name,
 			v.session_status, v.entry_image, v.exit_image, v.entry_box, v.exit_box,
+			v.entry_read_by, v.exit_read_by, v.reviewed_by, v.reviewed_at,
 			COALESCE(CASE WHEN v.exit_time IS NOT NULL AND v.entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (v.exit_time - v.entry_time))::bigint
 					WHEN v.entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (NOW() - v.entry_time))::bigint
 					ELSE 0
@@ -528,7 +541,8 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context, f VehicleSessionFil
 		err := rows.Scan(
 			&s.ID,&s.VehicleType, &s.LicensePlate,&s.AuthorizationStatus, &s.EntryTime, &s.ExitTime,
 			&s.EntryCameraID, &s.ExitCameraID, &s.EntryCameraName, &s.ExitCameraName,
-			&s.Status, &s.EntryImage, &s.ExitImage, &s.EntryBox, &s.ExitBox, &s.DurationSeconds,
+			&s.Status, &s.EntryImage, &s.ExitImage, &s.EntryBox, &s.ExitBox,
+			&s.EntryReadBy, &s.ExitReadBy, &s.ReviewedBy, &s.ReviewedAt, &s.DurationSeconds,
 		)
 		if err == nil { sessions = append(sessions, s) }
 	}
@@ -548,4 +562,101 @@ func (r *EventRepo) SweepProlongedSessions(ctx context.Context, maxDuration time
 		return 0, fmt.Errorf("sweep prolonged sessions: %w", err)
 	}
 	return result.RowsAffected(), nil
+}
+
+// Review queue (operator actions on the gate wallboard).
+
+var (
+	ErrNotFound     = errors.New("not found")
+	ErrInvalidPlate = errors.New("not an Indian plate")
+)
+
+// IdentifyEvent records a plate the operator read off the snapshot of a track the OCR missed. It
+// runs the same gate ledger as an automatic read (ProcessLicensePlate with the track's camera,
+// time, snapshot and box), so the visit is created or closed exactly as it would have been, then
+// marks the track and the visit as read by the operator. Returns the visit it touched.
+func (r *EventRepo) IdentifyEvent(ctx context.Context, sessionID uuid.UUID, rawPlate string, operator string) (uuid.UUID, error) {
+	plate, ok := platefmt.Normalize(rawPlate)
+	if !ok {
+		return uuid.Nil, ErrInvalidPlate
+	}
+	var (
+		cameraID  uuid.UUID
+		className string
+		startedAt time.Time
+		snapshot  *string
+		boxJSON   []byte
+	)
+	err := r.db.QueryRow(ctx, `
+		SELECT camera_id, class_name, started_at, thumbnail_key, metadata->'snapshot_box'
+		FROM event_sessions WHERE session_id = $1`, sessionID).Scan(&cameraID, &className, &startedAt, &snapshot, &boxJSON)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("identify: load track: %w", err)
+	}
+	var box *models.BBox
+	if len(boxJSON) > 0 {
+		var b models.BBox
+		if json.Unmarshal(boxJSON, &b) == nil {
+			box = &b
+		}
+	}
+	visitID, gateRole, err := r.ProcessLicensePlate(ctx, plate, className, cameraID, startedAt, startedAt, snapshot, box)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("identify: ledger: %w", err)
+	}
+	meta := map[string]interface{}{
+		"license_plate": plate,
+		"auth_status":   "authorized",
+		"gate_role":     gateRole,
+		"read_by":       "operator",
+		"operator":      operator,
+		"identified_at": time.Now().UTC().Format(time.RFC3339),
+	}
+	if visitID != uuid.Nil {
+		meta["vehicle_session_id"] = visitID.String()
+	}
+	metaJSON, _ := json.Marshal(meta)
+	if _, err := r.db.Exec(ctx, `UPDATE event_sessions SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb WHERE session_id = $2`, metaJSON, sessionID); err != nil {
+		return uuid.Nil, fmt.Errorf("identify: track metadata: %w", err)
+	}
+	if visitID != uuid.Nil && (gateRole == "entry" || gateRole == "exit") {
+		if _, err := r.db.Exec(ctx, `UPDATE vehicle_sessions SET `+gateRole+`_read_by = COALESCE(`+gateRole+`_read_by, $1), updated_at = NOW() WHERE id = $2`, operator, visitID); err != nil {
+			return uuid.Nil, fmt.Errorf("identify: visit read_by: %w", err)
+		}
+	}
+	return visitID, nil
+}
+
+// DismissEvent takes a track out of the review queue without a plate (not a vehicle, a duplicate,
+// nothing to read). The track itself is kept.
+func (r *EventRepo) DismissEvent(ctx context.Context, sessionID uuid.UUID, operator string) error {
+	meta, _ := json.Marshal(map[string]interface{}{
+		"review":       "dismissed",
+		"operator":     operator,
+		"dismissed_at": time.Now().UTC().Format(time.RFC3339),
+	})
+	tag, err := r.db.Exec(ctx, `UPDATE event_sessions SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb WHERE session_id = $2`, meta, sessionID)
+	if err != nil {
+		return fmt.Errorf("dismiss: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// AcknowledgeVehicleSession marks a prolonged or orphan visit as seen by an operator. The visit's
+// status does not change: an exit is never invented for it.
+func (r *EventRepo) AcknowledgeVehicleSession(ctx context.Context, id uuid.UUID, operator string) error {
+	tag, err := r.db.Exec(ctx, `UPDATE vehicle_sessions SET reviewed_by = $1, reviewed_at = NOW(), updated_at = NOW() WHERE id = $2`, operator, id)
+	if err != nil {
+		return fmt.Errorf("acknowledge visit: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

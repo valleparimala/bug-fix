@@ -60,8 +60,8 @@ func main() {
 		os.Exit(1)
 	}
 	slog.Info("vehicle sessions: one open visit per plate enforced", "duplicates_marked", duplicates)
-	if err := eventRepo.EnsureSnapshotBoxes(ctx); err != nil {
-		slog.Error("vehicle sessions: snapshot box columns", "err", err)
+	if err := eventRepo.EnsureGateColumns(ctx); err != nil {
+		slog.Error("vehicle sessions: gate columns", "err", err)
 		os.Exit(1)
 	}
 

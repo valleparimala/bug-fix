@@ -10,6 +10,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -36,6 +37,10 @@ func testPool(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
+	// The archiver adds the gate columns at start-up; the test database gets them the same way.
+	if err := NewEventRepo(pool).EnsureGateColumns(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	return pool
 }
 
@@ -409,7 +414,7 @@ func TestSnapshotBoxFollowsTheKeptImage(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
 	cams, events := NewCameraRepo(pool), NewEventRepo(pool)
-	if err := events.EnsureSnapshotBoxes(ctx); err != nil {
+	if err := events.EnsureGateColumns(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := events.EnsureOneOpenVisit(ctx); err != nil {
@@ -445,5 +450,98 @@ func TestSnapshotBoxFollowsTheKeptImage(t *testing.T) {
 	}
 	if got.ExitBox == nil || *got.ExitBox != *exitBox {
 		t.Errorf("exit box = %+v, want %+v", got.ExitBox, exitBox)
+	}
+}
+
+// Review queue: an unread track is listed, identifying it runs the gate ledger (a visit opens, read
+// by the operator) and takes it out of the queue; fragments and dismissed tracks are never listed.
+func TestReviewQueueIdentifyAndDismiss(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	cams, events := NewCameraRepo(pool), NewEventRepo(pool)
+	if err := events.EnsureGateColumns(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := events.EnsureOneOpenVisit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cam := newGateCamera(t, ctx, cams, "it-review-"+uuid.NewString()[:8], "entry")
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM vehicle_sessions WHERE entry_camera_id = $1`, cam)
+		_, _ = pool.Exec(ctx, `DELETE FROM event_sessions WHERE camera_id = $1`, cam)
+		_, _ = pool.Exec(ctx, `DELETE FROM cameras WHERE id = $1`, cam)
+	})
+	img := "/media/snapshots/review-test.jpg"
+	track := func(frames int, meta string) uuid.UUID {
+		t.Helper()
+		s := models.EventSession{SessionID: uuid.New(), CameraID: cam, ClassName: "truck", Severity: models.SeverityCritical,
+			Status: "closed", StartedAt: time.Now().Add(-time.Minute), PeakConfidence: 0.9, FrameCount: frames,
+			ThumbnailKey: &img, Metadata: json.RawMessage(meta)}
+		if err := events.CreateSession(ctx, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s.SessionID
+	}
+	unread := track(7, `{"snapshot_box":{"x":10,"y":20,"w":30,"h":40}}`)
+	fragment := track(1, `{}`)
+	dismissMe := track(5, `{}`)
+	read := track(9, `{"license_plate":"TS07JS9670"}`)
+
+	listed := func() map[uuid.UUID]bool {
+		t.Helper()
+		rows, err := events.List(ctx, EventFilter{CameraID: &cam, Unread: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[uuid.UUID]bool{}
+		for _, e := range rows {
+			got[e.ID] = true
+		}
+		return got
+	}
+	q := listed()
+	if !q[unread] || !q[dismissMe] || q[fragment] || q[read] || len(q) != 2 {
+		t.Fatalf("unread queue = %v; want only the 7-frame and 5-frame tracks without a plate", q)
+	}
+
+	if _, err := events.IdentifyEvent(ctx, unread, "ka 05 mj 1234", "Ravi"); err != nil {
+		t.Fatalf("identify: %v", err)
+	}
+	if _, err := events.IdentifyEvent(ctx, unread, "garbage", "Ravi"); !errors.Is(err, ErrInvalidPlate) {
+		t.Errorf("identify with a bad plate: err=%v, want ErrInvalidPlate", err)
+	}
+	if _, err := events.IdentifyEvent(ctx, uuid.New(), "KA05MJ1234", "Ravi"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("identify unknown track: err=%v, want ErrNotFound", err)
+	}
+	if err := events.DismissEvent(ctx, dismissMe, "Ravi"); err != nil {
+		t.Fatalf("dismiss: %v", err)
+	}
+	if q = listed(); len(q) != 0 {
+		t.Errorf("queue after identify + dismiss = %v, want empty", q)
+	}
+
+	plate := "KA05MJ1234"
+	visits, err := events.ListVehicleSessions(ctx, VehicleSessionFilter{Plate: &plate})
+	if err != nil || len(visits) != 1 {
+		t.Fatalf("visits for %s: %d, err=%v", plate, len(visits), err)
+	}
+	v := visits[0]
+	if v.Status != "OPEN" || v.EntryReadBy == nil || *v.EntryReadBy != "Ravi" || v.EntryImage == nil || *v.EntryImage != img || v.EntryBox == nil {
+		t.Errorf("identified visit = status %s read_by %v image %v box %v; want OPEN / Ravi / the track's snapshot and box", v.Status, v.EntryReadBy, v.EntryImage, v.EntryBox)
+	}
+	var meta map[string]any
+	if err := pool.QueryRow(ctx, `SELECT metadata FROM event_sessions WHERE session_id = $1`, unread).Scan(&meta); err != nil {
+		t.Fatal(err)
+	}
+	if meta["license_plate"] != plate || meta["read_by"] != "operator" || meta["operator"] != "Ravi" {
+		t.Errorf("track metadata after identify = %v", meta)
+	}
+
+	if err := events.AcknowledgeVehicleSession(ctx, v.ID, "Ravi"); err != nil {
+		t.Fatal(err)
+	}
+	visits, _ = events.ListVehicleSessions(ctx, VehicleSessionFilter{Plate: &plate})
+	if visits[0].ReviewedBy == nil || *visits[0].ReviewedBy != "Ravi" || visits[0].ReviewedAt == nil || visits[0].Status != "OPEN" {
+		t.Errorf("acknowledged visit = %+v; want reviewed_by Ravi with a time and the status untouched", visits[0])
 	}
 }

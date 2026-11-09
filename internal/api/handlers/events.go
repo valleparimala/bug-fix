@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -58,6 +60,7 @@ func (h *EventHandler) List(w http.ResponseWriter, r *http.Request) {
 			filter.Since = &t
 		}
 	}
+	filter.Unread = q.Get("unread") == "true"
 
 	events, err := h.repo.List(r.Context(), filter)
 	if err != nil {
@@ -92,6 +95,93 @@ func (h *EventHandler) Resolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, map[string]string{"status": "resolved"})
+}
+
+// Review queue bodies: the operator name comes from the wallboard's Settings (no authentication
+// exists yet, so it is a label, not an identity).
+type reviewBody struct {
+	Plate    string `json:"plate"`
+	Operator string `json:"operator"`
+}
+
+func readReviewBody(w http.ResponseWriter, r *http.Request) (reviewBody, bool) {
+	var b reviewBody
+	if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return b, false
+	}
+	b.Operator = strings.TrimSpace(b.Operator)
+	if b.Operator == "" {
+		b.Operator = "operator"
+	}
+	return b, true
+}
+
+func reviewError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, repository.ErrNotFound):
+		http.Error(w, "not found", http.StatusNotFound)
+	case errors.Is(err, repository.ErrInvalidPlate):
+		http.Error(w, "not an Indian plate", http.StatusBadRequest)
+	default:
+		slog.Error("review action failed", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}
+}
+
+// Identify records the plate an operator read off an unread track's snapshot.
+func (h *EventHandler) Identify(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	b, ok := readReviewBody(w, r)
+	if !ok {
+		return
+	}
+	visit, err := h.repo.IdentifyEvent(r.Context(), id, b.Plate, b.Operator)
+	if err != nil {
+		reviewError(w, err)
+		return
+	}
+	respond(w, map[string]any{"status": "identified", "vehicle_session_id": visit})
+}
+
+// Dismiss takes a track out of the review queue without a plate.
+func (h *EventHandler) Dismiss(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	b, ok := readReviewBody(w, r)
+	if !ok {
+		return
+	}
+	if err := h.repo.DismissEvent(r.Context(), id, b.Operator); err != nil {
+		reviewError(w, err)
+		return
+	}
+	respond(w, map[string]string{"status": "dismissed"})
+}
+
+// AcknowledgeVehicleSession marks a prolonged or orphan visit as reviewed.
+func (h *EventHandler) AcknowledgeVehicleSession(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	b, ok := readReviewBody(w, r)
+	if !ok {
+		return
+	}
+	if err := h.repo.AcknowledgeVehicleSession(r.Context(), id, b.Operator); err != nil {
+		reviewError(w, err)
+		return
+	}
+	respond(w, map[string]string{"status": "reviewed"})
 }
 
 // GetStats serves the database counts to the dashboard

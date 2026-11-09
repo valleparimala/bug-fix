@@ -86,6 +86,7 @@ type Event struct {
 	Confidence float64        `json:"confidence" db:"confidence"`
 	Status     string         `json:"status" db:"status"`
 	SnapshotURL *string       `json:"snapshot_url,omitempty"` // local snapshot path, served under /media/
+	FrameCount int            `json:"frame_count,omitempty"`
 	Metadata   interface{}    `json:"metadata,omitempty" db:"metadata"`
 	OccurredAt time.Time      `json:"occurred_at" db:"occurred_at"`
 	CreatedAt  time.Time      `json:"created_at" db:"created_at"`
@@ -132,6 +133,10 @@ type VehicleSession struct {
 	ExitImage       *string    `json:"exit_image,omitempty"`
 	EntryBox        *BBox      `json:"entry_box,omitempty"` // vehicle position in entry_image, % of frame
 	ExitBox         *BBox      `json:"exit_box,omitempty"`
+	EntryReadBy     *string    `json:"entry_read_by,omitempty"` // operator name when the plate was typed, nil = automatic
+	ExitReadBy      *string    `json:"exit_read_by,omitempty"`
+	ReviewedBy      *string    `json:"reviewed_by,omitempty"` // prolonged / orphan visit seen by an operator
+	ReviewedAt      *time.Time `json:"reviewed_at,omitempty"`
 	DurationSeconds int64      `json:"duration_seconds"`
 	Status          string     `json:"status"`
 }
