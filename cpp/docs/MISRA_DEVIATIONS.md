@@ -80,3 +80,17 @@ Known compromise from `DESIGN.md`: the logger is a global facade with a replacea
   table above. A suppression without a reason is rejected in review.
 * For a formal MISRA claim: run a licensed checker over `src/` and `apps/`, compare with this list, and
   record the deviations through the checker's deviation mechanism.
+
+## 5. cppcheck and its MISRA addon (CI: `dev.sh cppcheck`, `dev.sh misra`)
+
+* `dev.sh cppcheck` runs cppcheck's own checks; its suppressions (each with a reason) are in
+  `cpp/cppcheck-suppressions.txt`.
+* `dev.sh misra` runs the open-source cppcheck MISRA addon. It implements MISRA C:2012, and on C++ files it
+  applies only the rules that map to MISRA C++:2008 (2.3, 4.2, 7.1, 7.2, 12.3, 12.4, 13.5, 17.2, 19.1).
+  Passing it is not a MISRA C++:2023 claim. Two of its outputs are tool limitations, not findings, and are
+  suppressed in `scripts/ci/cppcheck.sh`:
+  * `misra-config` ("Variable 'static_cast' / 'nullptr' / 'CV_8UC3' is unknown"): the C addon does not know
+    C++ keywords or library macros.
+  * `misra-c2012-12.3` (comma operator): all 41 reports on the November 2026 baseline were commas between
+    template arguments (`std::array<double, 64>`, `std::map<std::string, int>`), which the C addon parses
+    as comma operators. A real comma operator is still caught by the `sca` clang-tidy profile and review.

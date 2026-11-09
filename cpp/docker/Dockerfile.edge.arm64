@@ -14,6 +14,8 @@
 
 FROM ubuntu:24.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive
+# Ubuntu 24.04 packages: the base image tag pins the release; apt does not keep old versions to pin to.
+# hadolint ignore=DL3008
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build pkg-config ca-certificates \
@@ -49,6 +51,8 @@ RUN --mount=type=cache,target=/build,id=sentinel-edge-arm64 \
 
 FROM ubuntu:24.04 AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
+# Ubuntu 24.04 packages: the base image tag pins the release; apt does not keep old versions to pin to.
+# hadolint ignore=DL3008
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update && apt-get install -y --no-install-recommends \
         libavformat60 libavcodec60 libswscale7 libavutil58 \

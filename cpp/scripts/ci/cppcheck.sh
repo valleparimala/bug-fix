@@ -49,7 +49,16 @@ case "$mode" in
       printf '{"script":"misra.py"}\n' > "$cfg"
       echo "MISRA addon: rule texts not provided (MISRA_RULE_TEXTS_FILE unset); rule numbers only"
     fi
-    checks=(--addon="$cfg" --suppress=checkersReport) ;;
+    # On C++ sources the open-source addon applies only the 10 MISRA C:2012 rules that map to MISRA
+    # C++:2008 rules (2.3, 4.2, 7.1, 7.2, 12.3, 12.4, 13.5, 17.2, 19.1; see is_cpp in misra.py). Its
+    # misra-config reports ("Variable 'static_cast' / 'nullptr' / 'CV_8UC3' is unknown") are the C-only
+    # addon not understanding C++ keywords and library macros: tool limitations, not code findings.
+    # Its 12.3 (comma operator) misreads the commas between template arguments (std::array<T, N>,
+    # std::map<K, V>): all 41 baseline reports were those. See docs/MISRA_DEVIATIONS.md section 5.
+    # The addon reports at "style" severity, which cppcheck only prints with --enable=style; the general
+    # style findings that brings along belong to the 'general' run and are filtered out below.
+    checks=(--addon="$cfg" --enable=style --suppress=checkersReport --suppress=misra-config
+            --suppress=misra-c2012-12.3) ;;
   *) echo "usage: cppcheck.sh general|misra" >&2; exit 2 ;;
 esac
 
@@ -67,6 +76,11 @@ cppcheck "${common[@]}" "${checks[@]}" --error-exitcode=1 --template="$template"
 # Only the leading path is rewritten (the prefix, e.g. /src/, also occurs inside cpp/src/...).
 sed -e "s#^$repo_prefix##" -e "s#file=$repo_prefix#file=#" "$out/$mode.raw.txt" > "$out/$mode.txt"
 rm -f "$out/$mode.raw.txt"
+if [ "$mode" = "misra" ]; then
+  grep -E '\[(misra-|internalError|syntaxError)' "$out/$mode.txt" > "$out/$mode.filtered.txt" || true
+  mv "$out/$mode.filtered.txt" "$out/$mode.txt"
+  if [ -s "$out/$mode.txt" ]; then status=1; else status=0; fi
+fi
 # The same results as XML (reuses the build dir, so this is cheap) for SonarQube.
 cppcheck "${common[@]}" "${checks[@]}" --xml --output-file="$out/$mode.xml" >/dev/null 2>&1 || true
 sed -i -E "s#(file0?=\")$repo_prefix#\1#g" "$out/$mode.xml"
