@@ -120,7 +120,13 @@ struct AppConfig {
   int ocr_min_crop_w{0};
   int ocr_min_crop_h{0};
   double ocr_min_sharpness{0.0};  // Laplacian variance; 0 = disabled
-  int ocr_cpu_threads{0};         // 0 = backend default (cpu_threads)
+  // The size and sharpness gates above judge the plate box padded by this much of its width and
+  // height on every side, whatever PLATE_CROP_PADDING(_Y) hands the OCR; < 0 = they judge the OCR's
+  // own crop. Both gates were tuned on 0.15 crops: the tighter OCR crop (0.05 / 0) is smaller and,
+  // brought to the OCR's 48 px height, less sharp, so the same plate failed them (DL9CAN9638 on
+  // the flyover clip stopped locking).
+  double ocr_gate_crop_padding{-1.0};
+  int ocr_cpu_threads{0};  // 0 = backend default (cpu_threads)
 
   // Plate validation / correction
   std::string plate_regex{R"(^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$)"};

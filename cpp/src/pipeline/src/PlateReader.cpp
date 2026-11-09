@@ -84,9 +84,10 @@ PlateReader::PlateReader(const core::AppConfig& config,
   }
 }
 
-std::optional<cv::Mat> PlateReader::locate_plate(const cv::Mat& frame, const cv::Mat& detail,
-                                                 const alpr::IntBox& vehicle,
-                                                 const alpr::VehicleState& state) {
+std::optional<PlateReader::PlateCrops> PlateReader::locate_plate(const cv::Mat& frame,
+                                                                 const cv::Mat& detail,
+                                                                 const alpr::IntBox& vehicle,
+                                                                 const alpr::VehicleState& state) {
   const int w = frame.cols;
   const int h = frame.rows;
 
@@ -126,22 +127,34 @@ std::optional<cv::Mat> PlateReader::locate_plate(const cv::Mat& frame, const cv:
     return std::nullopt;
   }
 
-  const int plate_pad_w =
-      static_cast<int>((selected->x2 - selected->x1) * config_.plate_crop_padding);
+  // The plate box padded by `pad_x` of its width on each side and `pad_y` of its height above and
+  // below, clipped to the vehicle crop, in frame pixels.
+  const auto padded_plate = [&](double pad_x, double pad_y) {
+    const int plate_pad_w = static_cast<int>((selected->x2 - selected->x1) * pad_x);
+    const int plate_pad_h = static_cast<int>((selected->y2 - selected->y1) * pad_y);
+    const int cx1 = std::max(0, selected->x1 - plate_pad_w);
+    const int cy1 = std::max(0, selected->y1 - plate_pad_h);
+    const int cx2 = std::min(vehicle_crop.cols, selected->x2 + plate_pad_w);
+    const int cy2 = std::min(vehicle_crop.rows, selected->y2 + plate_pad_h);
+    return cv::Rect(vx1 + cx1, vy1 + cy1, cx2 - cx1, cy2 - cy1);
+  };
   // Padded sideways and up/down separately: the rows above and below a plate are not plate (bumper,
   // grille, a painted number), and the OCR reads them into the text.
-  const int plate_pad_h =
-      static_cast<int>((selected->y2 - selected->y1) * config_.plate_crop_padding_y);
-  const int cx1 = std::max(0, selected->x1 - plate_pad_w);
-  const int cy1 = std::max(0, selected->y1 - plate_pad_h);
-  const int cx2 = std::min(vehicle_crop.cols, selected->x2 + plate_pad_w);
-  const int cy2 = std::min(vehicle_crop.rows, selected->y2 + plate_pad_h);
-  if (cx2 <= cx1 || cy2 <= cy1) {
+  const cv::Rect ocr_rect = padded_plate(config_.plate_crop_padding, config_.plate_crop_padding_y);
+  if (ocr_rect.width <= 0 || ocr_rect.height <= 0) {
     return std::nullopt;
   }
   // The plate is located on the AI frame (cheap, and what the detector was tuned on); the OCR gets
   // the same region of the larger picture.
-  return crop_region(frame, detail, cv::Rect(vx1 + cx1, vy1 + cy1, cx2 - cx1, cy2 - cy1));
+  PlateCrops crops;
+  crops.ocr = crop_region(frame, detail, ocr_rect);
+  crops.gate = crops.ocr;
+  if (config_.ocr_gate_crop_padding >= 0.0) {
+    const cv::Rect gate_rect =
+        padded_plate(config_.ocr_gate_crop_padding, config_.ocr_gate_crop_padding);
+    crops.gate = crop_region(frame, detail, gate_rect);
+  }
+  return crops;
 }
 
 // OCR budget gates. A rejected crop does not use up the vehicle's OCR stride slot.
@@ -324,17 +337,17 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
 
 void PlateReader::read(const cv::Mat& frame, const alpr::IntBox& vehicle, alpr::VehicleState& state,
                        const cv::Mat& detail) {
-  const std::optional<cv::Mat> plate_crop = locate_plate(frame, detail, vehicle, state);
-  if (!plate_crop) {
+  const std::optional<PlateCrops> crops = locate_plate(frame, detail, vehicle, state);
+  if (!crops) {
     return;
   }
   double sharpness = -1.0;
-  if (!passes_ocr_gates(*plate_crop, sharpness)) {
+  if (!passes_ocr_gates(crops->gate, sharpness)) {
     return;
   }
   state.last_ocr_frame = state.frames_seen;
   ++state.ocr_reads;
-  recognise_and_vote(*plate_crop, sharpness, state);
+  recognise_and_vote(crops->ocr, sharpness, state);
   try_consensus(state);
 }
 

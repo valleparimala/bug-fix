@@ -140,6 +140,22 @@ TEST(PlateReader, ThePlateCropIsPaddedSidewaysAndVerticallyOnTheirOwn) {
   EXPECT_EQ(split.ocr->last_size, cv::Size(110, 40)) << "no rows above or below the plate box";
 }
 
+// With OCR_GATE_CROP_PADDING the size gate judges the plate box padded 15 % every way (130 x 52),
+// as it did before the OCR crop was tightened, and the OCR still gets the tight crop (110 x 40).
+TEST(PlateReader, TheGateCropPaddingDecidesWhatTheGatesJudgeNotWhatTheOcrReads) {
+  Rig tight({{"plate_crop_padding", 0.05}, {"plate_crop_padding_y", 0.0}, {"ocr_min_crop_w", 120}});
+  tight.reader->read(tight.frame, tight.vehicle, tight.state);
+  EXPECT_EQ(tight.ocr->calls, 0) << "the 110 px OCR crop is below the gate";
+
+  Rig gated({{"plate_crop_padding", 0.05},
+             {"plate_crop_padding_y", 0.0},
+             {"ocr_min_crop_w", 120},
+             {"ocr_gate_crop_padding", 0.15}});
+  gated.reader->read(gated.frame, gated.vehicle, gated.state);
+  EXPECT_EQ(gated.ocr->calls, 1) << "the 130 px gate crop passes";
+  EXPECT_EQ(gated.ocr->last_size, cv::Size(110, 40)) << "the OCR still reads the tight crop";
+}
+
 TEST(PlateReader, ADetailPictureNotLargerThanTheFrameIsIgnored) {
   Rig rig;
   const cv::Mat same(rig.frame.size(), CV_8UC3, cv::Scalar(200, 200, 200));

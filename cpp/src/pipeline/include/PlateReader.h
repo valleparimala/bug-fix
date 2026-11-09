@@ -48,9 +48,16 @@ class PlateReader {
   [[nodiscard]] std::size_t ocr_failures() const noexcept { return ocr_failures_; }
 
  private:
-  [[nodiscard]] std::optional<cv::Mat> locate_plate(const cv::Mat& frame, const cv::Mat& detail,
-                                                    const alpr::IntBox& vehicle,
-                                                    const alpr::VehicleState& state);
+  // One located plate: what the OCR reads, and what the OCR gates judge (the same picture unless
+  // OCR_GATE_CROP_PADDING is set). Both are views of the frame or detail picture, not copies.
+  struct PlateCrops {
+    cv::Mat ocr;
+    cv::Mat gate;
+  };
+
+  [[nodiscard]] std::optional<PlateCrops> locate_plate(const cv::Mat& frame, const cv::Mat& detail,
+                                                       const alpr::IntBox& vehicle,
+                                                       const alpr::VehicleState& state);
   [[nodiscard]] bool passes_ocr_gates(const cv::Mat& plate_crop, double& sharpness);
   void recognise_and_vote(const cv::Mat& plate_crop, double sharpness, alpr::VehicleState& state);
   void submit(alpr::VehicleState& state, const std::optional<std::string>& plate,
