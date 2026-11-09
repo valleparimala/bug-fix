@@ -438,7 +438,39 @@ func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UU
 }
 
 // ListVehicleSessions returns all vehicle entry/exit logs
-func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSession, error) {
+// VehicleSessionFilter narrows ListVehicleSessions. Nil pointers mean "no filter";
+// Limit 0 means the default page.
+type VehicleSessionFilter struct {
+	Since  *time.Time // visits with an entry or an exit at or after this time
+	Status *string    // OPEN, CLOSED, PROLONGED or ORPHAN_EXIT
+	Plate  *string    // plate contains this text (case and spaces ignored)
+	Limit  int
+	Offset int
+}
+
+// The dashboards poll this list every few seconds, so it is always bounded.
+const (
+	vehicleSessionsDefaultLimit = 1000
+	vehicleSessionsMaxLimit     = 5000
+)
+
+func (r *EventRepo) ListVehicleSessions(ctx context.Context, f VehicleSessionFilter) ([]models.VehicleSession, error) {
+	if f.Limit <= 0 {
+		f.Limit = vehicleSessionsDefaultLimit
+	}
+	if f.Limit > vehicleSessionsMaxLimit {
+		f.Limit = vehicleSessionsMaxLimit
+	}
+	if f.Offset < 0 {
+		f.Offset = 0
+	}
+	var plate *string
+	if f.Plate != nil {
+		if p := strings.ToUpper(strings.ReplaceAll(*f.Plate, " ", "")); p != "" {
+			like := "%" + p + "%"
+			plate = &like
+		}
+	}
 	query := `SELECT v.id,v.vehicle_type, v.plate_number,v.authorization_status,  v.entry_time, v.exit_time, v.entry_camera_id, v.exit_camera_id,
 			c1.name AS entry_camera_name, c2.name AS exit_camera_name,
 			v.session_status, v.entry_image, v.exit_image,
@@ -451,9 +483,13 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context) ([]models.VehicleSe
 		LEFT JOIN cameras c1 ON c1.id = v.entry_camera_id
 		LEFT JOIN cameras c2 ON c2.id = v.exit_camera_id
 		WHERE v.session_status <> 'DUPLICATE' -- copies cleaned up by EnsureOneOpenVisit
+		  AND ($1::timestamptz IS NULL OR v.entry_time >= $1 OR v.exit_time >= $1)
+		  AND ($2::text IS NULL OR v.session_status = $2)
+		  AND ($3::text IS NULL OR v.plate_number ILIKE $3)
 		ORDER BY v.created_at DESC
+		LIMIT $4 OFFSET $5
 	`
-	rows, err := r.db.Query(ctx, query)
+	rows, err := r.db.Query(ctx, query, f.Since, f.Status, plate, f.Limit, f.Offset)
 	if err != nil { return nil, err }
 	defer rows.Close()
 

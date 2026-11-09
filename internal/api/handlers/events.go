@@ -107,8 +107,34 @@ func (h *EventHandler) GetTotalCount(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(stats)
 }
 
+// ListVehicleSessions serves the gate visits, newest first. Optional query parameters:
+// since (RFC3339; visits with an entry or exit at or after it), status, plate (contains),
+// limit (default 1000, max 5000) and offset. Invalid values are ignored like in List.
 func (h *EventHandler) ListVehicleSessions(w http.ResponseWriter, r *http.Request) {
-	sessions, err := h.repo.ListVehicleSessions(r.Context())
+	q := r.URL.Query()
+	filter := repository.VehicleSessionFilter{}
+	if v := q.Get("since"); v != "" {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			filter.Since = &t
+		}
+	}
+	if v := q.Get("status"); v != "" {
+		filter.Status = &v
+	}
+	if v := q.Get("plate"); v != "" {
+		filter.Plate = &v
+	}
+	if v := q.Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			filter.Limit = n
+		}
+	}
+	if v := q.Get("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			filter.Offset = n
+		}
+	}
+	sessions, err := h.repo.ListVehicleSessions(r.Context(), filter)
 	if err != nil {
 		http.Error(w, "Failed to retrieve vehicle sessions", http.StatusInternalServerError)
 		return

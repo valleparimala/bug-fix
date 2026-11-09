@@ -320,7 +320,7 @@ func TestEnsureOneOpenVisitCleansUpExistingDuplicates(t *testing.T) {
 			t.Errorf("copy %v is %q, want DUPLICATE", id, s)
 		}
 	}
-	listed, err := events.ListVehicleSessions(ctx)
+	listed, err := events.ListVehicleSessions(ctx, VehicleSessionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,3 +333,72 @@ func TestEnsureOneOpenVisitCleansUpExistingDuplicates(t *testing.T) {
 		t.Errorf("a second start changed %d rows (%v); it must change nothing", again, err)
 	}
 }
+
+// The wallboard asks for "today's visits", "who is inside" and "this plate"; each filter must
+// work on its own and the list must stay bounded.
+func TestListVehicleSessionsFilter(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	tag := "IT" + strings.ToUpper(uuid.NewString()[:6])
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM vehicle_sessions WHERE plate_number LIKE $1`, tag+"%") })
+
+	now := time.Now()
+	insert := func(plate, status string, entry, exit *time.Time) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO vehicle_sessions (plate_number, authorization_status, session_status, entry_time, exit_time)
+			VALUES ($1, 'unknown', $2, $3, $4)`, plate, status, entry, exit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yesterday, today := now.Add(-26*time.Hour), now.Add(-1*time.Hour)
+	insert(tag+"OLD1", "CLOSED", &yesterday, &yesterday) // finished yesterday
+	insert(tag+"SPAN2", "CLOSED", &yesterday, &today)    // entered yesterday, left today
+	insert(tag+"OPEN3", "OPEN", &today, nil)             // inside now
+	insert(tag+"ORPH4", "ORPHAN_EXIT", nil, &today)      // exit without entry, today
+	insert(tag+"DUP5", "DUPLICATE", &today, nil)         // never listed
+
+	events := NewEventRepo(pool)
+	plates := func(f VehicleSessionFilter) map[string]bool {
+		t.Helper()
+		f.Plate = strPtr(tag) // keep other tests' rows out
+		rows, err := events.ListVehicleSessions(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, s := range rows {
+			got[strings.TrimPrefix(s.LicensePlate, tag)] = true
+		}
+		return got
+	}
+	want := func(name string, got map[string]bool, exp ...string) {
+		t.Helper()
+		if len(got) != len(exp) {
+			t.Errorf("%s: got %v, want %v", name, got, exp)
+			return
+		}
+		for _, p := range exp {
+			if !got[p] {
+				t.Errorf("%s: missing %s in %v", name, p, got)
+			}
+		}
+	}
+
+	want("no filter", plates(VehicleSessionFilter{}), "OLD1", "SPAN2", "OPEN3", "ORPH4")
+	midnight := now.Add(-12 * time.Hour)
+	want("since", plates(VehicleSessionFilter{Since: &midnight}), "SPAN2", "OPEN3", "ORPH4")
+	want("status OPEN", plates(VehicleSessionFilter{Status: strPtr("OPEN")}), "OPEN3")
+	want("limit", plates(VehicleSessionFilter{Limit: 2}), "ORPH4", "OPEN3") // newest two by created_at
+
+	// plate search ignores case and spaces
+	f := VehicleSessionFilter{Plate: strPtr(strings.ToLower(tag[:2]) + " " + tag[2:] + " open")}
+	rows, err := events.ListVehicleSessions(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].LicensePlate != tag+"OPEN3" {
+		t.Errorf("plate search: got %d rows (%v), want only %sOPEN3", len(rows), rows, tag)
+	}
+}
+
+func strPtr(s string) *string { return &s }

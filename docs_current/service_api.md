@@ -68,6 +68,7 @@ The API has no authentication (the JWT middleware was removed). Run it only on a
 | **GET** | `/api/events/stats/total_count` | `eventH.GetTotalCount`| Bypassed | Fetches aggregated counts for KPI widgets on the dashboard |
 | **POST**| `/api/events/{id}/acknowledge`| `eventH.Acknowledge`| Bypassed | Optimistically acknowledges and closes an active event session |
 | **POST**| `/api/events/{id}/resolve` | `eventH.Resolve` | Bypassed | Resolves an event session, updating database fields |
+| **GET** | `/api/vehicle-sessions` | `eventH.ListVehicleSessions` | Bypassed | Gate visits (entry/exit pairs), newest first. Query: `since` (RFC3339, entry **or** exit at/after it), `status` (OPEN/CLOSED/PROLONGED/ORPHAN_EXIT), `plate` (contains; case and spaces ignored), `limit` (default 1000, max 5000), `offset`. Invalid values are ignored. |
 
 ---
 
@@ -187,6 +188,7 @@ A robust persistence client that coordinates analytical sessions and frame datab
   SELECT COUNT(*), COALESCE(COUNT(*) FILTER (WHERE severity = 'critical'), 0) 
   FROM event_sessions;
   ```
+* **`ListVehicleSessions(ctx, filter)`**: Gate visits for the Vehicles tab and the Gate Monitor wallboard. `VehicleSessionFilter` carries `Since`, `Status`, `Plate`, `Limit`, `Offset`; the list is always bounded (1000 rows by default, 5000 at most) because the dashboards poll it every few seconds. `DUPLICATE` rows are never returned.
 * **`CreateSession(ctx, session)`**: Creates a new session record when an event crosses the validation frame threshold (`MIN_EVENT_FRAMES`).
 * **`UpdateSession(ctx, sessionID, endedAt, duration, peakConf, frames)`**: Atomically closes an active session, calculates its final duration.
 
