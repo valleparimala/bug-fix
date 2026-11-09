@@ -566,8 +566,33 @@ function SnapshotImage({ src, alt, style }){
   return <img src={src} alt={alt} style={style} onError={() => setFailed(true)} />;
 }
 
+// A snapshot shown around the vehicle. `box` is where the vehicle is in the frame, in percent
+// ({x,y,w,h}, from the archiver); the image is scaled and shifted with CSS so that the box plus
+// some context fills the slot, no re-encoding. Without a box, or with zoom off, the whole frame shows.
+const SHOT_MARGIN = 0.4;    // context around the box, as a share of the box size
+const SHOT_MIN_CROP = 30;   // never zoom into less than this % of the frame width/height
+function vehicleShotTransform(box){
+  if (!box || !(box.w > 0) || !(box.h > 0)) return undefined;
+  const w = Math.max(SHOT_MIN_CROP, box.w * (1 + 2 * SHOT_MARGIN));
+  const h = Math.max(SHOT_MIN_CROP, box.h * (1 + 2 * SHOT_MARGIN));
+  const s = Math.max(1, Math.min(100 / w, 100 / h)); // never smaller than the frame itself
+  const half = 50 / s; // half the visible span, in frame %
+  const cx = Math.min(100 - half, Math.max(half, box.x + box.w / 2));
+  const cy = Math.min(100 - half, Math.max(half, box.y + box.h / 2));
+  return `scale(${s.toFixed(3)}) translate(${(50 - cx).toFixed(2)}%, ${(50 - cy).toFixed(2)}%)`;
+}
+function VehicleShot({ src, box, zoom = true, alt = '', style }){
+  const transform = zoom ? vehicleShotTransform(box) : undefined;
+  return (
+    <div style={{ position:'relative', overflow:'hidden', background:'var(--panel-3)', ...style }}>
+      <SnapshotImage src={src} alt={alt} style={{ position:'absolute', inset:0, width:'100%', height:'100%',
+        objectFit:'cover', display:'block', transformOrigin:'50% 50%', transform, transition:'transform .25s ease' }} />
+    </div>
+  );
+}
+
 Object.assign(window, {
   Icon, StatusDot, LiveTag, TypeBadge, SevBadge, IconBtn, Segmented, Panel,
   DetectionOverlay, DetectionBox, Reticle, CameraTile,
-  StackedBars, AreaSpark, Donut, HBars, Stat, TypeLegend, SnapshotImage,
+  StackedBars, AreaSpark, Donut, HBars, Stat, TypeLegend, SnapshotImage, VehicleShot,
 });

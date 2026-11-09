@@ -198,3 +198,5 @@ The NVR settings form replaces standard browser pop-up windows with non-blocking
 
 ## 6. Snapshots
 Incident cards use the `SnapshotImage` component: it loads `snapshot_url` from nginx (`/media/snapshots/...`, read-only volume) and shows "Image expired" once the cleaner has deleted the file (default after 7 days). There is no video clip playback.
+
+Gate visits also carry the vehicle's position in the snapshot (`entry_box`/`exit_box`, percent of the frame, written by the archiver). `VehicleShot` (ui.jsx) scales and shifts the image with CSS so the vehicle plus some context fills the slot (never below 1:1, never more than the frame allows); the Gate Monitor hero has a Vehicle / Full scene toggle, the cards and the log always show the vehicle crop.
