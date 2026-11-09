@@ -58,8 +58,11 @@ cpp/tests/fixtures_e2e/
 
 # Third-party SDK files fetched by cpp/scripts/fetch_rknn_sdk.sh (not redistributed here)
 cpp/third_party/
+# CI / local analysis reports (cpp/scripts/ci/*.sh)
+cpp/reports/
 cpp/tests/shadow/
 cpp/models/*.rknn
 
 # Runtime-generated vehicle snapshots
 /media/snapshots/
+.ccache/

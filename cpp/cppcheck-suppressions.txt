@@ -1,0 +1,3 @@
+# cppcheck suppressions for cpp/scripts/ci/cppcheck.sh. Every entry needs a reason; a suppression of a
+# MISRA rule is a deviation and is also recorded in docs/MISRA_DEVIATIONS.md.
+# Format: <id>[:<file>[:<line>]]   (file paths are absolute inside the dev container, so use wildcards)

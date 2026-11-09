@@ -10,6 +10,7 @@ RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
         libavformat-dev libavcodec-dev libswscale-dev libavutil-dev ffmpeg \
         libcurl4-openssl-dev libpaho-mqttpp-dev libpaho-mqtt-dev \
         curl ca-certificates git \
+        ccache cppcheck gcovr python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # OpenVINO runtime (pinned + checksummed in the script, shared with CI).

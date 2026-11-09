@@ -34,7 +34,8 @@ if(SENTINEL_TSAN)
   target_link_options(sentinel_options INTERFACE -fsanitize=thread)
 endif()
 if(SENTINEL_COVERAGE)
-  target_compile_options(sentinel_options INTERFACE --coverage -O0 -g)
+  # atomic counters: the worker / pipeline tests are multi-threaded (racy counters give negative hits).
+  target_compile_options(sentinel_options INTERFACE --coverage -fprofile-update=atomic -O0 -g)
   target_link_options(sentinel_options INTERFACE --coverage)
 endif()
 
