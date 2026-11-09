@@ -250,6 +250,35 @@ TEST(PlateReader, ATwoLinePlateIsReadAsItsTwoLinesJoined) {
       << "a crop with no visible gap (plain grey) is cut in half";
 }
 
+// A single-line plate in a tall crop: one half holds the whole line, the other nothing. The empty
+// half has no confidence of its own (0) and must not make the right reading look unsure.
+TEST(PlateReader, AnEmptyLineDoesNotLowerTheConfidenceOfTheOther) {
+  Rig rig({{"plate_lock_score", 0.5}, {"plate_two_line_max_aspect", 2.5}});
+  rig.plates->boxes = {{100, 250, 180, 300, 0.9, 16}};
+  rig.ocr->script = {{"MM05GA051", 0.6}, {"", 0.0}, {"MH05GA0511", 0.85}};  // full, top, bottom
+  rig.reader->read(rig.frame, rig.vehicle, rig.state);
+  ASSERT_EQ(rig.ocr->calls, 3);
+  ASSERT_TRUE(rig.state.plates.locked());
+  EXPECT_EQ(*rig.state.plates.locked(), "MH05GA0511");
+
+  Rig marks({{"plate_lock_score", 0.5}, {"plate_two_line_max_aspect", 2.5}});
+  marks.plates->boxes = {{100, 250, 180, 300, 0.9, 16}};
+  marks.ocr->script = {{"MM05GA051", 0.6}, {"MH05GA0511", 0.85}, {"-.", 0.1}};
+  marks.reader->read(marks.frame, marks.vehicle, marks.state);
+  ASSERT_TRUE(marks.state.plates.locked()) << "a line of marks only has no characters either";
+}
+
+// Two lines that both have characters are still only as sure as the weaker one.
+TEST(PlateReader, AJoinIsAsSureAsItsWeakerLine) {
+  Rig rig({{"plate_lock_score", 0.5}, {"plate_two_line_max_aspect", 2.5}});
+  rig.plates->boxes = {{100, 250, 180, 300, 0.9, 16}};
+  rig.ocr->script = {{"A39HX36", 0.6}, {"AP39", 0.9}, {"HX3636", 0.1}};  // below OCR_MIN_CONF
+  rig.reader->read(rig.frame, rig.vehicle, rig.state);
+  ASSERT_EQ(rig.ocr->calls, 3);
+  EXPECT_FALSE(rig.state.plates.locked());
+  EXPECT_TRUE(rig.state.plates.candidates().empty());
+}
+
 // A single-line reading that is already a valid plate is kept, and the lines are not read at all
 // (a single-line plate seen at an angle can look near-square).
 TEST(PlateReader, AValidSingleLineReadingIsKeptWithoutReadingTheLines) {

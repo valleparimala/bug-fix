@@ -37,6 +37,20 @@ cv::Mat crop_region(const cv::Mat& frame, const cv::Mat& detail, const cv::Rect&
   return scaled.area() > 0 ? detail(scaled) : frame(r);
 }
 
+// How sure the OCR is of two lines read one after the other: as sure as of the weaker line. A line
+// with no characters has no confidence of its own (the OCR reports 0) and says nothing about the
+// other: a single-line plate in a tall crop leaves one half empty, and its right reading was
+// dropped as "confidence 0" (measured: MH05GA0511, 5 of 32 reads).
+double joined_confidence(const infer::OcrResult& upper, const infer::OcrResult& lower) {
+  if (alpr::clean_plate_text(upper.text).empty()) {
+    return lower.conf;
+  }
+  if (alpr::clean_plate_text(lower.text).empty()) {
+    return upper.conf;
+  }
+  return std::min(upper.conf, lower.conf);
+}
+
 }  // namespace
 
 double plate_sharpness(const cv::Mat& bgr) {
@@ -246,7 +260,7 @@ infer::OcrResult PlateReader::read_text(const cv::Mat& crop) {
   const infer::OcrResult upper = recognizer_->recognize(crop(cv::Rect(0, 0, crop.cols, split)));
   const infer::OcrResult lower =
       recognizer_->recognize(crop(cv::Rect(0, split, crop.cols, crop.rows - split)));
-  infer::OcrResult joined{upper.text + lower.text, std::min(upper.conf, lower.conf)};
+  infer::OcrResult joined{upper.text + lower.text, joined_confidence(upper, lower)};
   if (rules_.resolve(alpr::clean_plate_text(joined.text)).has_value()) {
     stats_->count("two_line");
     return joined;
