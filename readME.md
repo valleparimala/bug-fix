@@ -368,6 +368,12 @@ the scene; measure on the target hardware.
 - **ONVIF:** discovery uses raw SOAP on port 80 and has been unit-tested, but not yet against a real Hikvision or Dahua NVR.
 - **Browser stream limit:** about 6 parallel MJPEG streams per browser (HTTP/1.1 connection limit). Move to HTTP/2, WebRTC or WebSockets to lift it.
 - **Observability:** Prometheus / Grafana configs exist but are not deployed.
+- **Gate Monitor dashboard (in progress, branch `gate-monitor-dashboard`):** the client build gets a wallboard
+  instead of the control-room view: no live video, six tabs (Gate Monitor, Vehicles, Review, Alerts, Reports,
+  Settings). Gate Monitor shows the last vehicle at the gate with its snapshot and plate, today's entries, exits
+  and vehicles inside, the last ten entry/exit vehicles and a filterable event log with CSV export. It is fed by
+  the existing `/api/vehicle-sessions` and `/ws/events`; a review queue for vehicles whose plate was not read
+  follows once the unread share is measured on a live run.
 
 ---
 
