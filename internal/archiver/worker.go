@@ -47,6 +47,7 @@ type SessionState struct {
 	FrameCount     int       `json:"frame_count"`
 	PeakConfidence float64   `json:"peak_confidence"`
 	SnapshotURL    *string   `json:"snapshot_url"`
+	SnapshotBox    *models.BBox `json:"snapshot_box"` // where the vehicle is in the snapshot, % of frame
 	HasPlate       bool      `json:"has_plate"`
 }
 
@@ -227,14 +228,18 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			}
 		}
 		hasPlate := plateStr != ""
-		shouldSave := wasNew || 
-              (hasPlate && !state.HasPlate) || 
-              (hasPlate == state.HasPlate && det.Confidence > state.PeakConfidence)
+		// Which frame becomes the snapshot (the file is rewritten in place, so this decides what the
+		// dashboard shows): the first frame, then better detector confidence while no plate has been
+		// read, then the first frame with a plate. That frame is the one the OCR locked on, so the plate
+		// is legible in it; a later, closer frame with higher detector confidence (often cut off or
+		// blurred by motion) no longer replaces it.
+		shouldSave := wasNew ||
+			(hasPlate && !state.HasPlate) ||
+			(!hasPlate && !state.HasPlate && det.Confidence > state.PeakConfidence)
 		if shouldSave {
-			
-				state.PeakConfidence = det.Confidence
-				state.ClassName = det.ClassName 
-				
+			state.PeakConfidence = det.Confidence
+			state.ClassName = det.ClassName
+
 			if event.FrameData != "" {
 				if imgBytes, decErr := base64.StdEncoding.DecodeString(event.FrameData); decErr == nil {
 					_ = os.MkdirAll("/media/snapshots", 0755)
@@ -242,6 +247,8 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 					if err := os.WriteFile(fileName, imgBytes, 0644); err == nil {
 						state.SnapshotURL = &fileName
 						state.HasPlate = hasPlate
+						box := det.BBox
+						state.SnapshotBox = &box
 					} else {
 						slog.Error("failed to write snapshot", "err", err)
 					}
@@ -270,7 +277,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			var err error
 
 			// PASS state.SnapshotURL! It exists safely whether this is Frame 1 or Frame 50!
-			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp, unixToTime(state.StartedAt), state.SnapshotURL)
+			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp, unixToTime(state.StartedAt), state.SnapshotURL, state.SnapshotBox)
 
 			if err != nil {
 				slog.Error("DB Error processing plate", "plate", plateStr, "err", err)
@@ -285,6 +292,9 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 
 		if wasNew {
 			metadataMap := map[string]interface{}{}
+			if state.SnapshotBox != nil {
+				metadataMap["snapshot_box"] = state.SnapshotBox
+			}
 			if plateStr != "" {
 				metadataMap["license_plate"] = plateStr
 				metadataMap["auth_status"] = authStatus
@@ -312,7 +322,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				slog.Error("create session DB failed", "err", err)
 			}
 		} else if !wasNew && plateStr != "" {
-			_ = w.eventRepo.UpdateSessionMetadata(ctx, state.SessionID, plateStr, authStatus, vehicleSessionID)
+			_ = w.eventRepo.UpdateSessionMetadata(ctx, state.SessionID, plateStr, authStatus, vehicleSessionID, state.SnapshotBox)
 		}
 	}
 	return nil

@@ -64,7 +64,7 @@ func TestGatePlateSessions(t *testing.T) {
 	now := time.Now()
 	read := func(cam uuid.UUID, plate string, at time.Time) (uuid.UUID, string) {
 		t.Helper()
-		id, role, err := events.ProcessLicensePlate(ctx, plate, "truck", cam, at, at, nil)
+		id, role, err := events.ProcessLicensePlate(ctx, plate, "truck", cam, at, at, nil, nil)
 		if err != nil {
 			t.Fatalf("ProcessLicensePlate(%q): %v", plate, err)
 		}
@@ -170,7 +170,7 @@ func TestOneOpenVisitPerPlate(t *testing.T) {
 	// presence: when the vehicle's current presence at the camera began.
 	readDuring := func(cam uuid.UUID, plate string, at, presence time.Time) uuid.UUID {
 		t.Helper()
-		id, _, err := events.ProcessLicensePlate(ctx, plate, "car", cam, at, presence, nil)
+		id, _, err := events.ProcessLicensePlate(ctx, plate, "car", cam, at, presence, nil, nil)
 		if err != nil {
 			t.Fatalf("ProcessLicensePlate(%q): %v", plate, err)
 		}
@@ -246,7 +246,7 @@ func TestOneOpenVisitPerPlate(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			id, _, err := events.ProcessLicensePlate(ctx, racer, "car", lane1, time.Now(), time.Now(), nil)
+			id, _, err := events.ProcessLicensePlate(ctx, racer, "car", lane1, time.Now(), time.Now(), nil, nil)
 			if err != nil {
 				t.Errorf("concurrent read: %v", err)
 			}
@@ -402,3 +402,48 @@ func TestListVehicleSessionsFilter(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+// The box stored with a visit must be the one of the snapshot the visit keeps: the first entry
+// frame's box stays when later frames arrive, and the exit box lands on the exit side.
+func TestSnapshotBoxFollowsTheKeptImage(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	cams, events := NewCameraRepo(pool), NewEventRepo(pool)
+	if err := events.EnsureSnapshotBoxes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := events.EnsureOneOpenVisit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entry := newGateCamera(t, ctx, cams, "it-box-in-"+uuid.NewString()[:8], "entry")
+	exit := newGateCamera(t, ctx, cams, "it-box-out-"+uuid.NewString()[:8], "exit")
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM vehicle_sessions WHERE entry_camera_id = $1 OR exit_camera_id = $2`, entry, exit)
+		_, _ = pool.Exec(ctx, `DELETE FROM cameras WHERE id IN ($1, $2)`, entry, exit)
+	})
+	plate := "KA07BX1234" // a valid Indian plate; the cleanup above removes the visit by camera
+	img, first, later := strPtr("/media/snapshots/box-test.jpg"), &models.BBox{X: 10, Y: 20, W: 30, H: 40}, &models.BBox{X: 50, Y: 50, W: 45, H: 45}
+	now := time.Now()
+	id, _, err := events.ProcessLicensePlate(ctx, plate, "truck", entry, now, now, img, first)
+	if err != nil || id == uuid.Nil {
+		t.Fatalf("entry: id=%v err=%v", id, err)
+	}
+	if _, _, err := events.ProcessLicensePlate(ctx, plate, "truck", entry, now.Add(2*time.Second), now, img, later); err != nil {
+		t.Fatal(err)
+	}
+	exitImg, exitBox := strPtr("/media/snapshots/box-test-out.jpg"), &models.BBox{X: 1, Y: 2, W: 3, H: 4}
+	if _, _, err := events.ProcessLicensePlate(ctx, plate, "truck", exit, now.Add(time.Minute), now.Add(time.Minute), exitImg, exitBox); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := events.ListVehicleSessions(ctx, VehicleSessionFilter{Plate: &plate})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("list: %d rows, err=%v", len(rows), err)
+	}
+	got := rows[0]
+	if got.EntryBox == nil || *got.EntryBox != *first {
+		t.Errorf("entry box = %+v, want the first frame's %+v", got.EntryBox, first)
+	}
+	if got.ExitBox == nil || *got.ExitBox != *exitBox {
+		t.Errorf("exit box = %+v, want %+v", got.ExitBox, exitBox)
+	}
+}

@@ -249,7 +249,20 @@ func (r *EventRepo) EnsureOneOpenVisit(ctx context.Context) (int64, error) {
 // ProcessLicensePlate records a plate read at a gate camera in the vehicle sessions. presenceStart is when
 // the vehicle's current presence at this camera began (the incident's start): it tells a vehicle that has
 // been standing at an entry camera since before its visit became PROLONGED from one that came back.
-func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time, presenceStart time.Time, imageURL *string) (uuid.UUID, string, error) {
+// EnsureSnapshotBoxes adds the entry_box/exit_box columns (migration 003) to databases created
+// before it existed. Idempotent; the archiver calls it at start-up.
+func (r *EventRepo) EnsureSnapshotBoxes(ctx context.Context) error {
+	_, err := r.db.Exec(ctx, `ALTER TABLE vehicle_sessions
+		ADD COLUMN IF NOT EXISTS entry_box JSONB,
+		ADD COLUMN IF NOT EXISTS exit_box JSONB`)
+	if err != nil {
+		return fmt.Errorf("snapshot boxes: %w", err)
+	}
+	return nil
+}
+
+// imageBox is where the vehicle is in imageURL (percent of the frame); nil when unknown.
+func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time, presenceStart time.Time, imageURL *string, imageBox *models.BBox) (uuid.UUID, string, error) {
 	// 1. Repair OCR look-alikes by position and reject anything that is not an Indian plate
 	plate, ok := platefmt.Normalize(rawPlate)
 	if !ok {
@@ -407,16 +420,32 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, "error", err
 	}
+	// The box belongs to the snapshot stored for this side of the visit; the first one stays, like the image.
+	if sessionID != uuid.Nil && imageURL != nil && imageBox != nil {
+		boxJSON, _ := json.Marshal(imageBox)
+		side := "entry"
+		if gateRole == "exit" {
+			side = "exit"
+		}
+		_, err = tx.Exec(ctx, `UPDATE vehicle_sessions SET `+side+`_box = COALESCE(`+side+`_box, $1::jsonb)
+			WHERE id = $2 AND `+side+`_image = $3`, boxJSON, sessionID, *imageURL)
+		if err != nil {
+			return uuid.Nil, "error", fmt.Errorf("snapshot box: %w", err)
+		}
+	}
 
 	_ = tx.Commit(ctx)
 	return sessionID, gateRole, nil
 }
 
 // UpdateSessionMetadata safely updates the JSONB metadata column for late plate reads
-func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UUID, plate string, authStatus string, vehicleSessionID uuid.UUID) error {
+func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UUID, plate string, authStatus string, vehicleSessionID uuid.UUID, snapshotBox *models.BBox) error {
 	metadataMap := map[string]interface{}{
 		"license_plate": plate,
 		"auth_status":   authStatus,
+	}
+	if snapshotBox != nil { // the plate frame replaced the snapshot, so its box moves with it
+		metadataMap["snapshot_box"] = snapshotBox
 	}
 
 	if vehicleSessionID != uuid.Nil {
@@ -473,7 +502,7 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context, f VehicleSessionFil
 	}
 	query := `SELECT v.id,v.vehicle_type, v.plate_number,v.authorization_status,  v.entry_time, v.exit_time, v.entry_camera_id, v.exit_camera_id,
 			c1.name AS entry_camera_name, c2.name AS exit_camera_name,
-			v.session_status, v.entry_image, v.exit_image,
+			v.session_status, v.entry_image, v.exit_image, v.entry_box, v.exit_box,
 			COALESCE(CASE WHEN v.exit_time IS NOT NULL AND v.entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (v.exit_time - v.entry_time))::bigint
 					WHEN v.entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (NOW() - v.entry_time))::bigint
 					ELSE 0
@@ -499,7 +528,7 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context, f VehicleSessionFil
 		err := rows.Scan(
 			&s.ID,&s.VehicleType, &s.LicensePlate,&s.AuthorizationStatus, &s.EntryTime, &s.ExitTime,
 			&s.EntryCameraID, &s.ExitCameraID, &s.EntryCameraName, &s.ExitCameraName,
-			&s.Status, &s.EntryImage, &s.ExitImage, &s.DurationSeconds,
+			&s.Status, &s.EntryImage, &s.ExitImage, &s.EntryBox, &s.ExitBox, &s.DurationSeconds,
 		)
 		if err == nil { sessions = append(sessions, s) }
 	}

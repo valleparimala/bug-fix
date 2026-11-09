@@ -130,6 +130,8 @@ type VehicleSession struct {
 	ExitCameraName  *string    `json:"exit_camera_name,omitempty"`
 	EntryImage      *string    `json:"entry_image,omitempty"`
 	ExitImage       *string    `json:"exit_image,omitempty"`
+	EntryBox        *BBox      `json:"entry_box,omitempty"` // vehicle position in entry_image, % of frame
+	ExitBox         *BBox      `json:"exit_box,omitempty"`
 	DurationSeconds int64      `json:"duration_seconds"`
 	Status          string     `json:"status"`
 }

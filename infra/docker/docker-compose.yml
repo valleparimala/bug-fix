@@ -34,6 +34,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ../../migrations/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
       - ../../migrations/002_indexes.sql:/docker-entrypoint-initdb.d/002_indexes.sql:ro
+      - ../../migrations/003_snapshot_boxes.sql:/docker-entrypoint-initdb.d/003_snapshot_boxes.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sentinel -d sentinel"]
       interval: 5s
