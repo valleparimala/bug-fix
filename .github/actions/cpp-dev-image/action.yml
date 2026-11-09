@@ -1,0 +1,25 @@
+name: C++ dev image
+description: >
+  Builds (from the GitHub Actions cache when nothing changed) and loads the C++ toolchain image
+  cpp/docker/Dockerfile.dev as sentinel-cpp-dev:ci, the image cpp/scripts/dev.sh runs every task in.
+inputs:
+  write-cache:
+    description: Also export the layers to the GitHub Actions cache (one job per workflow run does this).
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+    - name: Build the toolchain image (cached)
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: cpp
+        file: cpp/docker/Dockerfile.dev
+        tags: sentinel-cpp-dev:ci
+        load: true
+        push: false
+        provenance: false
+        cache-from: type=gha,scope=cpp-dev
+        cache-to: ${{ inputs.write-cache == 'true' && 'type=gha,mode=max,scope=cpp-dev' || '' }}

@@ -71,7 +71,30 @@ on the `edge` service shows per-frame detail. The model files must exist first (
 * **Line endings.** `.gitattributes` keeps `*.sh`, Dockerfiles and `models/en_dict.txt` as LF even on a Windows
   checkout. With CRLF the OCR dictionary silently breaks every plate read.
 
-## 5. Troubleshooting
+## 5. CI and releases
+
+* **Pull requests to `main`** run `.github/workflows/pr-check.yml`. Every C++ job runs the same `dev.sh`
+  task you run locally, inside the same toolchain image: `format`, `test`, `rknn`, `sanitize`, `tsan`,
+  `tidy`, `sca`, `cppcheck`, `misra`, `coverage`; plus Go (`go vet`, `go test -race`), a build of the
+  release image and a Windows job. To reproduce a failure, run the job's task, e.g. `dev.sh cppcheck`
+  (reports land in `cpp/reports`, git-ignored).
+* **Windows job.** Builds only the platform-independent core (`-DSENTINEL_CORE_ONLY=ON`) with MSYS2's
+  MinGW-w64 GCC and runs its logic tests. The service itself only ships as a Linux image, and its Linux
+  dependencies (OpenVINO, libav, rabbitmq-c, paho-mqtt-cpp, OpenCV) are not worth building from source on
+  Windows for every PR.
+* **Coverage.** `dev.sh coverage` measures line + branch coverage of `src/` and `apps/`. The PR job also
+  measures the lines the PR changes (diff-cover against the base branch) and fails below the repository
+  variable `COVERAGE_THRESHOLD` (default 80 %).
+* **MISRA.** `dev.sh misra` runs the cppcheck MISRA addon, which implements MISRA C:2012 rules; it and the
+  `sca` clang-tidy profile approximate MISRA C++:2023 and do not show compliance. The copyrighted rule
+  texts are never committed: CI reads them from the secret `MISRA_RULE_TEXTS`; locally, set
+  `MISRA_RULE_TEXTS_FILE` (passed into the container through `SENTINEL_DOCKER_RUN_ARGS`).
+* **Daily release.** `.github/workflows/daily-release.yml` runs at 08:00 IST: when `main` has new commits
+  since the last `vYYYY.MM.DD[.N]` tag it pushes `ghcr.io/<owner>/sentinel-edge:<tag>` and `:latest` and
+  creates the GitHub release with the change list. Build the same image locally with
+  `docker buildx bake -f cpp/docker/docker-bake.hcl edge`.
+
+## 6. Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
