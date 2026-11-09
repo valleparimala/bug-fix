@@ -341,6 +341,30 @@ function App(){
   const gate = DASHBOARD_MODE === 'gate';
   const reviewCount = unreadTracks.length + vehicleSessions.filter(s => (s.status === 'PROLONGED' || s.status === 'ORPHAN_EXIT') && !s.reviewed_by).length;
 
+  // Gate wallboard alerts: what the operator has to act on (offline cameras, prolonged visits, exits
+  // without entry), not every vehicle that passed. Same item shape as the control-room notifications;
+  // acknowledging a visit goes through the review endpoint, so it also leaves the Review tab.
+  const gateAlerts = React.useMemo(() => {
+    if (!gate) return [];
+    const offline = cameras.filter(c => c.status === 'offline').map(c => ({ id: `camera-${c.id}`, read: false,
+      inc: { ts: new Date(c.updated_at || Date.now()), type: 'camera', camId: c.id, camName: c.name, note: 'CAMERA OFFLINE', sev: 'critical', status: 'offline', conf: 1, snapshot_url: null } }));
+    const visits = vehicleSessions.filter(s => s.status === 'PROLONGED' || s.status === 'ORPHAN_EXIT').map(s => {
+      const orphan = s.status === 'ORPHAN_EXIT';
+      const hours = Math.floor((s.duration_seconds || 0) / 3600);
+      return { id: s.id, read: !!s.reviewed_by,
+        inc: { ts: new Date(orphan ? s.exit_time : s.entry_time), type: s.vehicle_type || 'vehicle', camId: orphan ? s.exit_camera_id : s.entry_camera_id, camName: orphan ? s.exit_camera_name : s.entry_camera_name,
+          note: orphan ? `EXIT WITHOUT ENTRY [PLATE: ${s.license_plate}]` : `PROLONGED STAY ${hours} H, NO EXIT [PLATE: ${s.license_plate}]`,
+          sev: s.reviewed_by ? 'low' : (orphan ? 'critical' : 'medium'), status: s.status.toLowerCase(), conf: 1, snapshot_url: orphan ? s.exit_image : s.entry_image } };
+    });
+    return [...offline, ...visits].sort((a, b) => b.inc.ts - a.inc.ts);
+  }, [gate, vehicleSessions, cameras]);
+  const acknowledgeGateAlert = (id) => {
+    if (String(id).startsWith('camera-')) return; // clears itself when the camera is back
+    fetch(`${API_URL}/api/vehicle-sessions/${id}/acknowledge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operator: operator || 'operator' }) })
+      .catch(e => console.error("acknowledge failed", e));
+  };
+  const alertCount = gate ? gateAlerts.filter(a => !a.read).length : unreadCount;
+
   // return (
   //   <div style={{ display:'flex', flexDirection:'column', height:'100vh', background:'var(--bg-0)', position: 'relative' }}>
   //     {/* <div style={{ height:3, background:'linear-gradient(90deg,var(--ac-3),var(--ac),var(--live),var(--ac))', flex:'0 0 auto' }}/> */}
@@ -371,7 +395,7 @@ function App(){
       )}
 
     {/* ================= GATE HEADER (gate mode) / SIDEBAR (control room) ================= */}
-      {gate && <GateHeader tab={tab} setTab={setTab} badges={{ notif: unreadCount, review: reviewCount }} cameras={cameras} />}
+      {gate && <GateHeader tab={tab} setTab={setTab} badges={{ notif: alertCount, review: reviewCount }} cameras={cameras} />}
       {!gate && <aside style={{ width:240, flex:'0 0 240px', height:'100vh', display:'flex', flexDirection:'column', background:'var(--panel)', borderRight:'1px solid var(--line)', padding:'22px 14px', boxSizing:'border-box' }}>
         <div style={{ height:54, display:'flex', alignItems:'center', padding:'0 10px', marginBottom:24 }}><Logo/></div>
         <SidebarNav tab={tab} setTab={setTab} alertCount={unreadCount} />
@@ -387,8 +411,8 @@ function App(){
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
         {tab === 'dash' && <Dashboard notifications={realNotifications} cameras={cameras} onOpenLive={() => setTab('live')} />}
         {tab === 'vehicle' && <VehicleEntryExit sessions={vehicleSessions} />}
-        {tab === 'notif' && <Notifications list={realNotifications} onAcknowledge={handleAcknowledge} />}
-        {tab === 'settings' && <Settings currentCategories={activeCategories} onSaveCategories={setActiveCategories} cameras={cameras} gridCols={gridCols} setGridCols={setGridCols} />}
+        {tab === 'notif' && <Notifications list={gate ? gateAlerts : realNotifications} onAcknowledge={gate ? acknowledgeGateAlert : handleAcknowledge} />}
+        {tab === 'settings' && <Settings currentCategories={activeCategories} onSaveCategories={setActiveCategories} cameras={cameras} gridCols={gridCols} setGridCols={setGridCols} operator={operator} onOperatorChange={setOperator} />}
       </main>
 
     </div>

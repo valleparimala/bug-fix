@@ -10,10 +10,17 @@ const SETTINGS_MENU = [
     { id: 'grid', icon: 'grid', label: 'Camera Layout' },
   // { id: 'cats', icon: 'filter', label: 'Categories' }
 ];
+// The gate wallboard has a fixed theme and no camera grid; it needs the operator's name instead.
+const GATE_SETTINGS_MENU = [
+    { id: 'operator', icon: 'person', label: 'Operator' },
+    { id: 'nvr', icon: 'camera', label: 'NVR Settings' },
+];
+const MENU = window.DASHBOARD_MODE === 'gate' ? GATE_SETTINGS_MENU : SETTINGS_MENU;
 
-const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCols, setGridCols  }) => {
+const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCols, setGridCols, operator = '', onOperatorChange = () => {} }) => {
   const [activeMenu, setActiveMenu] = useState(() => {
      const saved = localStorage.getItem('sentinel_settings_tab');
+     if (saved && !MENU.some(m => m.id === saved)) return MENU[0].id;
   return ['appearance', 'nvr', 'grid'].includes(saved)
     ? saved
     : 'appearance';
@@ -160,6 +167,23 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
 
   const EyeOpen = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>;
   const EyeClosed = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>;
+
+  const renderOperator = () => (
+    <div style={{ width:'100%', display:'flex', justifyContent:'center', animation:'fade-in .3s ease' }}>
+      <div style={{ width:'100%', maxWidth:1100 }}>
+        <div style={{ marginBottom:24 }}><h1 style={{ margin:0, fontSize:24, fontWeight:700, color:'var(--tx)' }}>Operator</h1><p style={{ margin:'5px 0 0', fontSize:14, color:'var(--tx-3)' }}>Who is at this desk. The name is saved with every plate you identify and every visit you review.</p></div>
+        <div style={{ background:'var(--panel)', border:'1px solid var(--line)', borderRadius:12, padding:24 }}>
+          <label htmlFor="operator-name" style={{ display:'block', fontSize:13, fontWeight:600, color:'var(--tx)', marginBottom:4 }}>Operator name</label>
+          <div style={{ fontSize:12, color:'var(--tx-3)', marginBottom:14 }}>Type it once; this browser remembers it. There is no login yet, so it is a label on the record, not a verified identity.</div>
+          <input id="operator-name" value={operator} onChange={e => onOperatorChange(e.target.value)} placeholder="e.g. Ravi" maxLength={60}
+            style={{ width:320, height:42, padding:'0 14px', fontSize:15, color:'var(--tx)', background:'var(--panel-2)', border:`1px solid ${operator ? 'var(--line)' : 'var(--warn)'}`, borderRadius:8, outline:'none' }} />
+          <div style={{ marginTop:12, fontSize:12.5, color: operator ? 'var(--ok)' : 'var(--warn)', fontWeight:600 }}>
+            {operator ? `Review actions will be recorded as "By operator (${operator})".` : 'No name yet: review actions would be recorded as "operator".'}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 
   const renderAppearance = () => (
     <div style={{ width:'100%', display:'flex', justifyContent:'center', animation:'fade-in .3s ease' }}>
@@ -330,7 +354,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
       {/* SIDEBAR */}
       <div style={{ width: '260px', borderRight: '1px solid var(--line)', padding: '40px 20px', display: 'flex', flexDirection: 'column', gap: '8px', background: 'var(--bg-1)' }}>
         <div style={{ fontSize: '12px', fontWeight: '800', color:'var(--tx-3)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '16px', paddingLeft: '12px' }}>Settings Menu</div>
-        {SETTINGS_MENU.map(item => (
+        {MENU.map(item => (
           <button key={item.id} onClick={() => setActiveMenu(item.id)} style={{ display: 'flex', alignItems: 'center', gap: '14px', width: '100%', padding: '14px 16px', borderRadius: '8px', textAlign: 'left', background: activeMenu === item.id ? 'rgba(49,95,145,.08)' : 'transparent', color: activeMenu === item.id ? 'var(--ac)' : 'var(--tx-2)', border: activeMenu === item.id ? '1px solid rgba(49,95,145,.16)': '1px solid transparent', cursor: 'pointer', fontWeight: '600', fontSize: '14px', transition: 'all 0.15s' }}>
             <Icon name={item.icon} size={18} style={{ opacity: activeMenu === item.id ? 1 : 0.6 }} />{item.label}
           </button>
@@ -339,6 +363,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
       {/* CONTENT AREA */}
       <div style={{ flex: 1, padding: '40px 60px', overflowY: 'auto' }}>
         {/* {activeMenu === 'ai' && renderAI()} */}
+        {activeMenu === 'operator' && renderOperator()}
         {activeMenu === 'appearance' && renderAppearance()}
         {activeMenu === 'nvr' && renderNVR()}
         {activeMenu === 'grid' && renderGrid()}
