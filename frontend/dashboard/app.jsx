@@ -26,7 +26,11 @@ function Logo() {
   );
 }
 
-const TABS = [
+// DASHBOARD_MODE comes from config.js (written by the container from the DASHBOARD_MODE env):
+// 'control-room' is our view with the live camera grids, 'gate' is the client wallboard with no video.
+const DASHBOARD_MODE = window.DASHBOARD_MODE === 'gate' ? 'gate' : 'control-room';
+
+const CONTROL_ROOM_TABS = [
   { key:'live', label:'Live Footage', icon:'live' },
   { key:'sentinel', label:'Sentinel-ON', icon:'shield' },
   { key:'dash', label:'Dashboard', icon:'chart' },
@@ -34,6 +38,25 @@ const TABS = [
   { key:'notif', label:'Notifications', icon:'bell' },
   { key:'settings', label:'Settings', icon:'settings' },
 ];
+// Review and Reports are added with the commits that implement them.
+const GATE_TABS = [
+  { key:'gate', label:'Gate Monitor', icon:'car' },
+  { key:'vehicle', label:'Vehicles', icon:'camera' },
+  { key:'notif', label:'Alerts', icon:'bell' },
+  { key:'settings', label:'Settings', icon:'settings' },
+];
+const TABS = DASHBOARD_MODE === 'gate' ? GATE_TABS : CONTROL_ROOM_TABS;
+const DEFAULT_TAB = TABS[0].key;
+const isKnownTab = (key) => TABS.some(t => t.key === key);
+
+// Placeholder until the Gate Monitor tab lands (tab-gate.jsx).
+function GateMonitorPending(){
+  return (
+    <div style={{ height:'100%', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--tx-3)', fontSize:14 }}>
+      Gate Monitor: last vehicle, today's counts and the event log are being added.
+    </div>
+  );
+}
 
 // function TabNav({ tab, setTab, alertCount }){
 //   return (
@@ -89,7 +112,8 @@ function GlobalStatus({ notifications = [], cameras = [] }){
 
 function App(){
   // --- FIX: PERSIST TABS ON REFRESH ---
-  const [tab, setTab] = React.useState(() => localStorage.getItem('sentinel_tab_fixed') || 'live');
+  // A tab saved under the other mode (e.g. 'live' on a gate wallboard) falls back to the first tab.
+  const [tab, setTab] = React.useState(() => { const saved = localStorage.getItem('sentinel_tab_fixed'); return isKnownTab(saved) ? saved : DEFAULT_TAB; });
   const [activeCategories, setActiveCategories] = React.useState(() => {
     const saved = localStorage.getItem('sentinel_active_categories');return saved ? JSON.parse(saved) : (window.INCIDENT_TYPES || []).map(t => t.key);
   });
@@ -131,6 +155,7 @@ function App(){
 
 
   React.useEffect(() => { localStorage.setItem('sentinel_tab_fixed', tab); }, [tab]);
+  React.useEffect(() => { document.title = DASHBOARD_MODE === 'gate' ? 'Sentinel-AI · Gate Monitor' : 'Sentinel-AI · Control Room'; }, []);
 
   const handleAcknowledge = (id) => {
     setRealNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n)); // Optimistic UI Update
@@ -292,6 +317,7 @@ function App(){
 
      {/* ================= PAGE CONTENT ================= */}
       <main style={{ flex:1, minWidth:0, height:'100vh', overflow:'hidden', position:'relative', background:'var(--bg-0)' }}>
+        {tab === 'gate' && <GateMonitorPending />}
         {tab === 'live' && <LiveFootage cameras={cameras} gridCols={gridCols} />}
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
         {tab === 'dash' && <Dashboard notifications={realNotifications} cameras={cameras} onOpenLive={() => setTab('live')} />}

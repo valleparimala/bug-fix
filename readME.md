@@ -79,6 +79,10 @@ cd EDGE-SENTINEL-AI
 cp .env.example .env
 ```
 
+`DASHBOARD_MODE` in `.env.example` (the file the containers read) picks the dashboard layout: `control-room`
+(default, live camera grids) or `gate` (the client wallboard: Gate Monitor, Vehicles, Alerts, Settings, no live
+video). The dashboard container reads it at start, so changing it needs only a restart of that container.
+
 ### Step 2: Build the C++ toolchain and the models (once)
 1. Download the model weights from **GitHub Releases** into `cpp/weights/stage1_vehicle` and
    `cpp/weights/stage2_plate` (see `cpp/docs/BUILDING.md`).

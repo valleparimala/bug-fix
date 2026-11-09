@@ -126,6 +126,7 @@ services:
     build:
       context: ../..
       dockerfile: frontend/dashboard/Dockerfile
+    env_file: ../../.env.example
     environment:
       - Backend_Url=${Backend_Url:-http://localhost:8000}
     volumes:
