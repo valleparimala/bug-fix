@@ -54,11 +54,12 @@
   /* ==========================================================
      PIECES
      ========================================================== */
-  const Tile = ({ label, value, sub, color = "var(--tx)", accent }) => (
+  const Tile = ({ label, value, sub, color = "var(--tx)", accent, link, onClick }) => (
     <div style={{ background: "var(--panel)", border: `1px solid ${accent || "var(--line)"}`, borderRadius: "var(--radius)", padding: "16px 18px", display: "flex", flexDirection: "column", gap: 6 }}>
       <span style={{ fontSize: 12, fontWeight: 600, color: "var(--tx-3)" }}>{label}</span>
       <span className="disp" style={{ fontSize: 40, fontWeight: 700, lineHeight: 1, color, letterSpacing: "-.02em" }}>{value}</span>
       <span style={{ fontSize: 12, color: "var(--tx-3)", minHeight: 15 }}>{sub || ""}</span>
+      {link && <button type="button" onClick={onClick} style={{ alignSelf: "flex-start", padding: 0, fontSize: 12.5, fontWeight: 600, color: "var(--ac)", textDecoration: "underline" }}>{link}</button>}
     </div>
   );
 
@@ -97,7 +98,7 @@
   /* ==========================================================
      MAIN COMPONENT
      ========================================================== */
-  const GateMonitor = ({ sessions = [] }) => {
+  const GateMonitor = ({ sessions = [], unreadCount = 0, onOpenReview, onOpenVehicles }) => {
     const [now, setNow] = useState(() => new Date());
     useEffect(() => { const i = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(i); }, []);
 
@@ -169,8 +170,9 @@
       const entries = todays.filter(e => e.type === "ENTRY");
       const exits = todays.filter(e => e.type === "EXIT");
       const inside = sessions.filter(s => s.status === "OPEN" || s.status === "PROLONGED");
-      const review = sessions.filter(s => (s.status === "PROLONGED" || s.status === "ORPHAN_EXIT")
-        && [s.entry_time, s.exit_time].some(t => t && sameDay(new Date(t), now)));
+      // Open review items, whatever day they are from: visits nobody has looked at yet plus the
+      // unread tracks (passed in), the same number as the Review badge.
+      const review = sessions.filter(s => (s.status === "PROLONGED" || s.status === "ORPHAN_EXIT") && !s.reviewed_by);
       return { entries, exits, inside, review };
     }, [events, sessions, now.getDate()]);
 
@@ -202,7 +204,7 @@
                 <DetailRow label="Date">{fmtDate(last.at)}</DetailRow>
                 <DetailRow label="Time"><span className="mono">{fmtTimeS(last.at)}</span></DetailRow>
                 <DetailRow label="Visit">{status ? <span style={{ color: status.color }}>{status.label}</span> : last.session.status}</DetailRow>
-                <DetailRow label="Read" last>Automatic</DetailRow>
+                <DetailRow label="Read" last>{(() => { const by = last.type === "ENTRY" ? last.session.entry_read_by : last.session.exit_read_by; return by ? `By operator (${by})` : "Automatic"; })()}</DetailRow>
               </div>
             ) : <div style={{ fontSize: 13, color: "var(--tx-3)" }}>Details of the last vehicle appear here.</div>}
           </Panel>
@@ -211,8 +213,8 @@
             <div style={{ fontSize: 13, fontWeight: 600, color: "var(--tx-2)", padding: "4px 2px 0" }}>Today</div>
             <Tile label="Total entry today" value={today.entries.length} sub={lastOf(today.entries)} color="var(--ac)" />
             <Tile label="Total exit today" value={today.exits.length} sub={lastOf(today.exits)} color="var(--warn)" />
-            <Tile label="Inside now" value={today.inside.length} sub={today.inside.length === 1 ? "vehicle on site" : "vehicles on site"} accent="var(--ac)" />
-            <Tile label="Needs review" value={today.review.length} sub="prolonged or no entry on file" color={today.review.length ? "var(--fire)" : "var(--tx)"} />
+            <Tile label="Inside now" value={today.inside.length} sub={today.inside.length === 1 ? "vehicle on site" : "vehicles on site"} accent="var(--ac)" link="See who is inside" onClick={onOpenVehicles} />
+            <Tile label="Needs review" value={today.review.length + unreadCount} sub={`${unreadCount} plate${unreadCount === 1 ? "" : "s"} not read · ${today.review.length} visit${today.review.length === 1 ? "" : "s"}`} color={today.review.length + unreadCount ? "var(--fire)" : "var(--tx)"} link="Open review queue" onClick={() => onOpenReview(unreadCount ? "unread" : "orphan")} />
           </div>
         </div>
 

@@ -38,10 +38,11 @@ const CONTROL_ROOM_TABS = [
   { key:'notif', label:'Notifications', icon:'bell' },
   { key:'settings', label:'Settings', icon:'settings' },
 ];
-// Review and Reports are added with the commits that implement them.
+// Reports is added with the commit that implements it.
 const GATE_TABS = [
   { key:'gate', label:'Gate Monitor', icon:'car' },
   { key:'vehicle', label:'Vehicles', icon:'camera' },
+  { key:'review', label:'Review', icon:'search' },
   { key:'notif', label:'Alerts', icon:'bell' },
   { key:'settings', label:'Settings', icon:'settings' },
 ];
@@ -172,6 +173,20 @@ function App(){
   React.useEffect(() => {
     localStorage.setItem('sentinel_nvr_devices', JSON.stringify(nvrDevices));
   }, [nvrDevices]);
+  // Gate wallboard: the operator's name (saved in this browser, sent with every review action) and
+  // the tracks the OCR could not read, polled in gate mode only.
+  const [operator, setOperator] = React.useState(() => localStorage.getItem('sentinel_operator') || '');
+  React.useEffect(() => { localStorage.setItem('sentinel_operator', operator); }, [operator]);
+  const [unreadTracks, setUnreadTracks] = React.useState([]);
+  const [reviewSegment, setReviewSegment] = React.useState('unread');
+  const loadUnread = React.useCallback(() => {
+    if (DASHBOARD_MODE !== 'gate') return;
+    fetch(`${API_URL}/api/events?unread=true&limit=200`).then(r => r.ok ? r.json() : { items: [] })
+      .then(d => setUnreadTracks(d.items || [])).catch(() => {});
+  }, []);
+  React.useEffect(() => { loadUnread(); const i = setInterval(loadUnread, 5000); return () => clearInterval(i); }, [loadUnread]);
+  const openReview = (segment) => { setReviewSegment(segment || 'unread'); setTab('review'); };
+
   const [cameras, setCameras] = React.useState([]);
   const [realNotifications, setRealNotifications] = React.useState([]);
   const [vehicleSessions, setVehicleSessions] = React.useState([]);
@@ -324,6 +339,7 @@ function App(){
 
   const unreadCount = (realNotifications || []).filter(n => n && n.read === false).length;
   const gate = DASHBOARD_MODE === 'gate';
+  const reviewCount = unreadTracks.length + vehicleSessions.filter(s => (s.status === 'PROLONGED' || s.status === 'ORPHAN_EXIT') && !s.reviewed_by).length;
 
   // return (
   //   <div style={{ display:'flex', flexDirection:'column', height:'100vh', background:'var(--bg-0)', position: 'relative' }}>
@@ -355,7 +371,7 @@ function App(){
       )}
 
     {/* ================= GATE HEADER (gate mode) / SIDEBAR (control room) ================= */}
-      {gate && <GateHeader tab={tab} setTab={setTab} badges={{ notif: unreadCount }} cameras={cameras} />}
+      {gate && <GateHeader tab={tab} setTab={setTab} badges={{ notif: unreadCount, review: reviewCount }} cameras={cameras} />}
       {!gate && <aside style={{ width:240, flex:'0 0 240px', height:'100vh', display:'flex', flexDirection:'column', background:'var(--panel)', borderRight:'1px solid var(--line)', padding:'22px 14px', boxSizing:'border-box' }}>
         <div style={{ height:54, display:'flex', alignItems:'center', padding:'0 10px', marginBottom:24 }}><Logo/></div>
         <SidebarNav tab={tab} setTab={setTab} alertCount={unreadCount} />
@@ -365,7 +381,8 @@ function App(){
 
      {/* ================= PAGE CONTENT ================= */}
       <main style={{ flex:1, minWidth:0, minHeight:0, height: gate ? 'auto' : '100vh', overflow:'hidden', position:'relative', background:'var(--bg-0)' }}>
-        {tab === 'gate' && <GateMonitor sessions={vehicleSessions} />}
+        {tab === 'gate' && <GateMonitor sessions={vehicleSessions} unreadCount={unreadTracks.length} onOpenReview={openReview} onOpenVehicles={() => setTab('vehicle')} />}
+        {tab === 'review' && <ReviewQueue unread={unreadTracks} sessions={vehicleSessions} operator={operator} onOperatorChange={setOperator} onChanged={loadUnread} initialSegment={reviewSegment} key={reviewSegment} />}
         {tab === 'live' && <LiveFootage cameras={cameras} gridCols={gridCols} />}
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
         {tab === 'dash' && <Dashboard notifications={realNotifications} cameras={cameras} onOpenLive={() => setTab('live')} />}
