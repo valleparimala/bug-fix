@@ -42,6 +42,7 @@ The interface is structured into modular JSX files loaded into `index.html`:
 *   **`tab-live.jsx`:** Standard monitoring grid containing direct MJPEG streams, camera registration overlays, and file upload forms.
 *   **`tab-sentinel.jsx`:** Real-time AI analysis grid featuring active bounding box overlays, chronological logs, calendars, and detailed spotlight panels.
 *   **`tab-dashboard.jsx`:** Real-time metrics dashboard featuring processing delay latency monitors, KPI trend lines, category distributions, and active vertical equalizer bars.
+*   **`tab-gate.jsx`:** Gate Monitor, the first tab of the client wallboard (`DASHBOARD_MODE=gate`). Turns the polled `/api/vehicle-sessions` rows into ENTRY/EXIT events and shows the newest one (snapshot, plate, details) plus today's counts: entries, exits, inside now (`OPEN` + `PROLONGED`), needs review (`PROLONGED` + `ORPHAN_EXIT` today). No live video.
 *   **`tab-notifications.jsx`:** Log catalog to browse, search, filter, and acknowledge incidents. Each incident shows its snapshot (`snapshot_url`, served from `/media/`); an expired file shows "Image expired".
 *   **`tab-settings.jsx`:** Configuration panel to modify model parameters (base thresholds, crowd count) and discover cameras via ONVIF credentials.
 *   **`image-slot.js`:** A custom, reusable web component used as an image placeholder that supports drag-and-drop uploading and interactive cropping.

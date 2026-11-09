@@ -49,15 +49,6 @@ const TABS = DASHBOARD_MODE === 'gate' ? GATE_TABS : CONTROL_ROOM_TABS;
 const DEFAULT_TAB = TABS[0].key;
 const isKnownTab = (key) => TABS.some(t => t.key === key);
 
-// Placeholder until the Gate Monitor tab lands (tab-gate.jsx).
-function GateMonitorPending(){
-  return (
-    <div style={{ height:'100%', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--tx-3)', fontSize:14 }}>
-      Gate Monitor: last vehicle, today's counts and the event log are being added.
-    </div>
-  );
-}
-
 // function TabNav({ tab, setTab, alertCount }){
 //   return (
 //     <nav style={{ display:'flex', alignItems:'stretch', gap:3, height:'100%' }}>
@@ -317,7 +308,7 @@ function App(){
 
      {/* ================= PAGE CONTENT ================= */}
       <main style={{ flex:1, minWidth:0, height:'100vh', overflow:'hidden', position:'relative', background:'var(--bg-0)' }}>
-        {tab === 'gate' && <GateMonitorPending />}
+        {tab === 'gate' && <GateMonitor sessions={vehicleSessions} cameras={cameras} />}
         {tab === 'live' && <LiveFootage cameras={cameras} gridCols={gridCols} />}
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
         {tab === 'dash' && <Dashboard notifications={realNotifications} cameras={cameras} onOpenLive={() => setTab('live')} />}
