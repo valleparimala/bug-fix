@@ -24,6 +24,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
   });
   useEffect(() => {
   localStorage.setItem('sentinel_theme', themeMode);
+  if (window.DASHBOARD_MODE === 'gate') return; // the gate wallboard has one fixed theme (app.jsx)
 
   document.documentElement.setAttribute(
     'data-theme',

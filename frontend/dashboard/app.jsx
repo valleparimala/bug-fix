@@ -48,6 +48,52 @@ const GATE_TABS = [
 const TABS = DASHBOARD_MODE === 'gate' ? GATE_TABS : CONTROL_ROOM_TABS;
 const DEFAULT_TAB = TABS[0].key;
 const isKnownTab = (key) => TABS.some(t => t.key === key);
+if (DASHBOARD_MODE === 'gate') document.documentElement.setAttribute('data-theme', 'gate');
+
+// Gate wallboard header: brand, tabs, system status, date and time. Replaces the sidebar in gate mode.
+function GateHeader({ tab, setTab, badges, cameras }){
+  const [now, setNow] = React.useState(() => new Date());
+  React.useEffect(() => { const i = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(i); }, []);
+  const online = cameras.filter(c => c.status !== 'offline').length;
+  return (
+    <header style={{ background:'var(--ac)', color:'#ffffff', display:'flex', alignItems:'center', gap:16, padding:'0 20px', minHeight:64, flex:'0 0 auto' }}>
+      <div style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 0' }}>
+        <div style={{ width:40, height:40, borderRadius:10, background:'#ffffff', color:'var(--ac)', display:'flex', alignItems:'center', justifyContent:'center', fontWeight:800, fontSize:13 }}>AX</div>
+        <div style={{ display:'flex', flexDirection:'column', lineHeight:1.2 }}>
+          <span style={{ fontWeight:800, fontSize:19, letterSpacing:'.06em' }}>SENTINEL</span>
+          <span style={{ fontSize:12, opacity:.85 }}>Gate Security Monitor</span>
+        </div>
+      </div>
+      <nav aria-label="Main" style={{ display:'flex', gap:4, marginLeft:8 }}>
+        {TABS.map(t => {
+          const on = tab === t.key, n = badges[t.key] || 0;
+          return (
+            <button key={t.key} onClick={() => setTab(t.key)} aria-current={on ? 'page' : undefined} style={{ display:'flex', alignItems:'center', gap:8, padding:'9px 13px', borderRadius:8, background: on ? '#ffffff' : 'transparent', color: on ? 'var(--ac)' : '#ffffff', fontWeight: on ? 700 : 600, fontSize:14, opacity: on ? 1 : .9 }}>
+              {t.label}
+              {n > 0 && <span className="mono" style={{ minWidth:20, height:20, padding:'0 6px', display:'inline-flex', alignItems:'center', justifyContent:'center', borderRadius:10, background: on ? 'var(--warn)' : 'rgba(255,255,255,.22)', color:'#ffffff', fontSize:11, fontWeight:700 }}>{n}</span>}
+            </button>);
+        })}
+      </nav>
+      <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:18, padding:'10px 0' }}>
+        <div style={{ display:'flex', alignItems:'center', gap:10, background:'var(--ac-3)', borderRadius:999, padding:'8px 16px' }}>
+          <span aria-hidden="true" style={{ width:10, height:10, borderRadius:'50%', background: online > 0 ? '#5ed38a' : '#e07b2a', boxShadow:`0 0 0 4px ${online > 0 ? 'rgba(94,211,138,.25)' : 'rgba(224,123,42,.25)'}` }} />
+          <div style={{ display:'flex', flexDirection:'column', lineHeight:1.2 }}>
+            <span style={{ fontSize:11, opacity:.8 }}>System Status</span>
+            <span style={{ fontSize:14, fontWeight:700 }}>{online > 0 ? `All systems online · ${online} camera${online === 1 ? '' : 's'} live` : 'No camera online'}</span>
+          </div>
+        </div>
+        <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', lineHeight:1.2 }}>
+          <span style={{ fontSize:11, opacity:.8 }}>Date</span>
+          <span style={{ fontSize:16, fontWeight:700 }}>{fmtDate(now)}</span>
+        </div>
+        <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', lineHeight:1.2 }}>
+          <span style={{ fontSize:11, opacity:.8 }}>Time</span>
+          <span className="mono" style={{ fontSize:18, fontWeight:700 }}>{fmtTimeS(now)}</span>
+        </div>
+      </div>
+    </header>
+  );
+}
 
 // function TabNav({ tab, setTab, alertCount }){
 //   return (
@@ -277,6 +323,7 @@ function App(){
   }, []);
 
   const unreadCount = (realNotifications || []).filter(n => n && n.read === false).length;
+  const gate = DASHBOARD_MODE === 'gate';
 
   // return (
   //   <div style={{ display:'flex', flexDirection:'column', height:'100vh', background:'var(--bg-0)', position: 'relative' }}>
@@ -297,7 +344,7 @@ function App(){
   //   </div>);
 
   return (
-    <div style={{ width:'100%', height:'100vh', display:'flex', background:'var(--bg-0)', overflow:'hidden', position:'relative' }}>
+    <div style={{ width:'100%', height:'100vh', display:'flex', flexDirection: gate ? 'column' : 'row', background:'var(--bg-0)', overflow:'hidden', position:'relative' }}>
 
     {/* ================= TOAST ================= */}
       {toast && (
@@ -307,18 +354,18 @@ function App(){
         </div>
       )}
 
-    {/* ================= MAIN SIDEBAR ================= */}
-      <aside style={{ width:240, flex:'0 0 240px', height:'100vh', display:'flex', flexDirection:'column', background:'var(--panel)', borderRight:'1px solid var(--line)', padding:'22px 14px', boxSizing:'border-box' }}>
+    {/* ================= GATE HEADER (gate mode) / SIDEBAR (control room) ================= */}
+      {gate && <GateHeader tab={tab} setTab={setTab} badges={{ notif: unreadCount }} cameras={cameras} />}
+      {!gate && <aside style={{ width:240, flex:'0 0 240px', height:'100vh', display:'flex', flexDirection:'column', background:'var(--panel)', borderRight:'1px solid var(--line)', padding:'22px 14px', boxSizing:'border-box' }}>
         <div style={{ height:54, display:'flex', alignItems:'center', padding:'0 10px', marginBottom:24 }}><Logo/></div>
         <SidebarNav tab={tab} setTab={setTab} alertCount={unreadCount} />
         <div style={{ flex:1 }}/>
         {/* <div style={{ padding:'14px 14px 4px', borderTop:'1px solid var(--line-soft)' }}><div style={{ display:'flex', alignItems:'center', gap:8, fontSize:11.5, color:'var(--tx-3)' }}><span style={{ width:7, height:7, borderRadius:'50%', background:'var(--ok)' }} />System Online</div></div> */}
-      </aside>
-
+      </aside>}
 
      {/* ================= PAGE CONTENT ================= */}
-      <main style={{ flex:1, minWidth:0, height:'100vh', overflow:'hidden', position:'relative', background:'var(--bg-0)' }}>
-        {tab === 'gate' && <GateMonitor sessions={vehicleSessions} cameras={cameras} />}
+      <main style={{ flex:1, minWidth:0, minHeight:0, height: gate ? 'auto' : '100vh', overflow:'hidden', position:'relative', background:'var(--bg-0)' }}>
+        {tab === 'gate' && <GateMonitor sessions={vehicleSessions} />}
         {tab === 'live' && <LiveFootage cameras={cameras} gridCols={gridCols} />}
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
         {tab === 'dash' && <Dashboard notifications={realNotifications} cameras={cameras} onOpenLive={() => setTab('live')} />}

@@ -15,12 +15,12 @@
   const STATUS_META = {
     OPEN: { label: "Inside", color: "var(--ac)" },
     CLOSED: { label: "Exited", color: "var(--ok)" },
-    PROLONGED: { label: "Prolonged stay", color: "#b47814" },
-    ORPHAN_EXIT: { label: "No entry on file", color: "#b43232" },
+    PROLONGED: { label: "Prolonged stay", color: "var(--warn)" },
+    ORPHAN_EXIT: { label: "No entry on file", color: "var(--fire)" },
   };
   const EVENT_META = {
     ENTRY: { label: "ENTRY", bg: "var(--ac)", color: "#ffffff", text: "var(--ac)" },
-    EXIT: { label: "EXIT", bg: "#b47814", color: "#ffffff", text: "#b47814" },
+    EXIT: { label: "EXIT", bg: "var(--warn)", color: "#ffffff", text: "var(--warn)" },
   };
 
   /* ==========================================================
@@ -93,7 +93,7 @@
   /* ==========================================================
      MAIN COMPONENT
      ========================================================== */
-  const GateMonitor = ({ sessions = [], cameras = [] }) => {
+  const GateMonitor = ({ sessions = [] }) => {
     const [now, setNow] = useState(() => new Date());
     useEffect(() => { const i = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(i); }, []);
 
@@ -169,25 +169,11 @@
       return { entries, exits, inside, review };
     }, [events, sessions, now.getDate()]);
 
-    const camerasOnline = cameras.filter(c => c.status !== "offline").length;
     const lastOf = (list) => list.length ? `last at ${fmtTimeS(list[0].at).slice(0, 5)}` : "none yet";
     const status = last ? STATUS_META[last.session.status] : null;
 
     return (
       <div ref={scrollRef} style={{ width: "100%", height: "100%", boxSizing: "border-box", padding: "24px 28px", overflowY: "auto", background: "var(--bg-0)" }}>
-
-        {/* ---- top bar: title, system status, clock ---- */}
-        <div style={{ display: "flex", alignItems: "center", gap: 18, marginBottom: 20, flexWrap: "wrap" }}>
-          <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, color: "var(--tx)", flex: 1 }}>Gate Monitor</h1>
-          <div style={{ display: "flex", alignItems: "center", gap: 9, background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 999, padding: "7px 14px" }}>
-            <StatusDot status={camerasOnline > 0 ? "live" : "offline"} />
-            <span style={{ fontSize: 13, fontWeight: 600, color: "var(--tx-2)" }}>{camerasOnline > 0 ? `${camerasOnline} camera${camerasOnline === 1 ? "" : "s"} online` : "No camera online"}</span>
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", lineHeight: 1.15 }}>
-            <span className="mono" style={{ fontSize: 22, fontWeight: 600, color: "var(--tx)" }}>{fmtTimeS(now)}</span>
-            <span style={{ fontSize: 12, color: "var(--tx-3)" }}>{fmtDate(now)}</span>
-          </div>
-        </div>
 
         {/* ---- last vehicle · details · today ---- */}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.9fr) minmax(280px, .8fr) minmax(200px, .5fr)", gap: 16, alignItems: "start" }}>
@@ -219,9 +205,9 @@
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: "var(--tx-2)", padding: "4px 2px 0" }}>Today</div>
             <Tile label="Total entry today" value={today.entries.length} sub={lastOf(today.entries)} color="var(--ac)" />
-            <Tile label="Total exit today" value={today.exits.length} sub={lastOf(today.exits)} color="#b47814" />
+            <Tile label="Total exit today" value={today.exits.length} sub={lastOf(today.exits)} color="var(--warn)" />
             <Tile label="Inside now" value={today.inside.length} sub={today.inside.length === 1 ? "vehicle on site" : "vehicles on site"} accent="var(--ac)" />
-            <Tile label="Needs review" value={today.review.length} sub="prolonged or no entry on file" color={today.review.length ? "#b43232" : "var(--tx)"} />
+            <Tile label="Needs review" value={today.review.length} sub="prolonged or no entry on file" color={today.review.length ? "var(--fire)" : "var(--tx)"} />
           </div>
         </div>
 
