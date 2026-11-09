@@ -64,11 +64,12 @@ fi
 status=0
 cppcheck "${common[@]}" "${checks[@]}" --error-exitcode=1 --template="$template" \
   2> "$out/$mode.raw.txt" || status=$?
-sed "s#$repo_prefix##g" "$out/$mode.raw.txt" > "$out/$mode.txt"
+# Only the leading path is rewritten (the prefix, e.g. /src/, also occurs inside cpp/src/...).
+sed -e "s#^$repo_prefix##" -e "s#file=$repo_prefix#file=#" "$out/$mode.raw.txt" > "$out/$mode.txt"
 rm -f "$out/$mode.raw.txt"
 # The same results as XML (reuses the build dir, so this is cheap) for SonarQube.
 cppcheck "${common[@]}" "${checks[@]}" --xml --output-file="$out/$mode.xml" >/dev/null 2>&1 || true
-sed -i "s#$repo_prefix##g" "$out/$mode.xml"
+sed -i -E "s#(file0?=\")$repo_prefix#\1#g" "$out/$mode.xml"
 
 cat "$out/$mode.txt"
 count="$(grep -c '' "$out/$mode.txt" || true)"

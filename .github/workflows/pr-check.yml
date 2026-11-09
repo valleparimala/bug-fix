@@ -358,7 +358,7 @@ jobs:
           mkdir -p cpp/reports
           cp sonar-reports/coverage-report/coverage.xml cpp/reports/coverage.xml || true
           cp sonar-reports/analysis-cppcheck/cppcheck/general.xml cpp/reports/cppcheck.xml || true
-          sed 's#/src/##g' sonar-reports/analysis-tidy/tidy.log > cpp/reports/clang-tidy.txt || true
+          sed 's#^/src/##' sonar-reports/analysis-tidy/tidy.log > cpp/reports/clang-tidy.txt || true
       - uses: SonarSource/sonarqube-scan-action@e805d875275f728fac1885b413934be6d7c63f65 # v8.4.1
         if: steps.gate.outputs.enabled == 'true'
 

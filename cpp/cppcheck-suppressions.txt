@@ -1,3 +1,13 @@
 # cppcheck suppressions for cpp/scripts/ci/cppcheck.sh. Every entry needs a reason; a suppression of a
 # MISRA rule is a deviation and is also recorded in docs/MISRA_DEVIATIONS.md.
 # Format: <id>[:<file>[:<line>]]   (file paths are absolute inside the dev container, so use wildcards)
+
+# Style advice ("consider std::transform / copy_if / accumulate instead of a raw loop"), not a defect:
+# 20 loops in src/ build or filter containers with early exits, index bookkeeping or logging, where the
+# explicit loop is the clearer form. The clang-tidy profiles (tidy, sca) still flag real loop problems.
+useStlAlgorithm
+
+# Small, trivially copyable parameter structs (ByteTrackParams, MotionGateParams) are taken by value and
+# stored as a member: the copy is the intended sink, a const reference would copy all the same.
+passedByValue:*/src/vision/src/ByteTrack.cpp
+passedByValueCallback:*/src/ingest/src/MotionGate.cpp
