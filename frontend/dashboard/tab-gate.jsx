@@ -31,7 +31,7 @@
     const m = /^([A-Z]{2})(\d{1,2})([A-Z]{1,3})(\d{4})$/.exec(plate || "");
     return m ? `${m[1]} ${m[2]} ${m[3]} ${m[4]}` : (plate || "—");
   };
-  const titleCase = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : "Vehicle");
+  const titleCase = (s) => (s ? s.replace(/_/g, " ").replace(/^./, c => c.toUpperCase()) : "Vehicle");
   const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   const ago = (date, now) => {
     const s = Math.max(0, Math.floor((now - date) / 1000));
@@ -54,12 +54,16 @@
   /* ==========================================================
      PIECES
      ========================================================== */
-  const Tile = ({ label, value, sub, color = "var(--tx)", accent, link, onClick }) => (
-    <div style={{ flex: 1, background: "var(--panel)", border: `1px solid ${accent || "var(--line)"}`, borderRadius: "var(--radius)", padding: "14px 18px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 4 }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: "var(--tx-3)" }}>{label}</span>
-      <span className="disp" style={{ fontSize: 40, fontWeight: 700, lineHeight: 1, color, letterSpacing: "-.02em" }}>{value}</span>
-      <span style={{ fontSize: 12, color: "var(--tx-3)", minHeight: 15 }}>{sub || ""}</span>
-      {link && <button type="button" onClick={onClick} style={{ alignSelf: "flex-start", padding: 0, fontSize: 12.5, fontWeight: 600, color: "var(--ac)", textDecoration: "underline" }}>{link}</button>}
+  // `tint` is the icon's colour; the number uses `color` (defaults to the tint) so a zero can stay neutral.
+  const Tile = ({ label, value, sub, icon, tint = "var(--ac)", color = tint, accent, link, onClick }) => (
+    <div style={{ flex: 1, background: "var(--panel)", border: `1px solid ${accent || "var(--line)"}`, borderRadius: "var(--radius)", boxShadow: "var(--panel-shadow, none)", padding: "14px 18px", display: "flex", alignItems: "center", gap: 14 }}>
+      <span aria-hidden="true" style={{ width: 40, height: 40, flex: "0 0 auto", borderRadius: 10, background: `color-mix(in srgb, ${tint} 12%, transparent)`, color: tint, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={icon} size={20} /></span>
+      <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: "var(--tx-3)" }}>{label}</span>
+        <span className="disp" style={{ fontSize: 36, fontWeight: 700, lineHeight: 1, color, letterSpacing: "-.02em" }}>{value}</span>
+        <span style={{ fontSize: 12, color: "var(--tx-3)", minHeight: 15 }}>{sub || ""}</span>
+        {link && <button type="button" onClick={onClick} style={{ alignSelf: "flex-start", padding: 0, fontSize: 12.5, fontWeight: 600, color: "var(--ac)", textDecoration: "underline" }}>{link}</button>}
+      </div>
     </div>
   );
 
@@ -211,10 +215,10 @@
 
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: "var(--tx-2)", padding: "4px 2px 0" }}>Today</div>
-            <Tile label="Total entry today" value={today.entries.length} sub={lastOf(today.entries)} color="var(--ac)" />
-            <Tile label="Total exit today" value={today.exits.length} sub={lastOf(today.exits)} color="var(--warn)" />
-            <Tile label="Inside now" value={today.inside.length} sub={today.inside.length === 1 ? "vehicle on site" : "vehicles on site"} accent="var(--ac)" link="See who is inside" onClick={onOpenVehicles} />
-            <Tile label="Needs review" value={today.review.length + unreadCount} sub={`${unreadCount} plate${unreadCount === 1 ? "" : "s"} not read · ${today.review.length} visit${today.review.length === 1 ? "" : "s"}`} color={today.review.length + unreadCount ? "var(--fire)" : "var(--tx)"} link="Open review queue" onClick={() => onOpenReview(unreadCount ? "unread" : "orphan")} />
+            <Tile icon="enter" label="Total entry today" value={today.entries.length} sub={lastOf(today.entries)} />
+            <Tile icon="exit" tint="var(--warn)" label="Total exit today" value={today.exits.length} sub={lastOf(today.exits)} />
+            <Tile icon="car" color="var(--tx)" label="Inside now" value={today.inside.length} sub={today.inside.length === 1 ? "vehicle on site" : "vehicles on site"} accent="var(--ac)" link="See who is inside" onClick={onOpenVehicles} />
+            <Tile icon="search" tint="var(--fire)" color={today.review.length + unreadCount ? "var(--fire)" : "var(--tx)"} label="Needs review" value={today.review.length + unreadCount} sub={`${unreadCount} plate${unreadCount === 1 ? "" : "s"} not read · ${today.review.length} visit${today.review.length === 1 ? "" : "s"}`} link="Open review queue" onClick={() => onOpenReview(unreadCount ? "unread" : "orphan")} />
           </div>
         </div>
 
@@ -258,7 +262,7 @@
                   const st = STATUS_META[e.session.status] || { label: e.session.status, color: "var(--tx-2)" };
                   const active = e.key === last.key;
                   return (
-                    <tr key={e.key} onClick={() => showEvent(e.key)} style={{ cursor: "pointer", background: active ? "rgba(49,95,145,.06)" : "transparent" }}>
+                    <tr key={e.key} className="hoverable" onClick={() => showEvent(e.key)} style={{ cursor: "pointer", background: active ? "var(--ac-glow)" : "transparent" }}>
                       <td style={tdStyle}>{e.image ? <VehicleShot src={e.image} box={e.box} alt="" style={{ width: 64, height: 42, borderRadius: 4 }} /> : <div style={{ width: 64, height: 42, borderRadius: 4, background: "var(--panel-3)" }} />}</td>
                       <td style={tdStyle}><span className="mono" style={{ fontWeight: 700 }}>{e.session.license_plate || "—"}</span></td>
                       <td style={tdStyle}>{titleCase(e.session.vehicle_type)}</td>
@@ -294,7 +298,7 @@
   };
 
   const StripCard = ({ event, active, onClick }) => (
-    <button type="button" onClick={onClick} style={{ flex: "0 0 232px", display: "flex", gap: 10, alignItems: "center", padding: 8, borderRadius: 10, textAlign: "left", background: active ? "rgba(49,95,145,.07)" : "var(--panel)", border: `${active ? 2 : 1}px solid ${active ? "var(--ac)" : "var(--line)"}` }}>
+    <button type="button" className="hoverable" onClick={onClick} style={{ flex: "0 0 232px", display: "flex", gap: 10, alignItems: "center", padding: 8, borderRadius: 10, textAlign: "left", background: active ? "var(--ac-glow)" : "var(--panel)", border: `${active ? 2 : 1}px solid ${active ? "var(--ac)" : "var(--line)"}` }}>
       {event.image
         ? <VehicleShot src={event.image} box={event.box} alt="" style={{ width: 84, height: 56, borderRadius: 6, flex: "0 0 auto" }} />
         : <div style={{ width: 84, height: 56, borderRadius: 6, background: "var(--panel-3)", flex: "0 0 auto" }} />}

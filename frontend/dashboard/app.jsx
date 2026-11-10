@@ -96,21 +96,6 @@ function GateHeader({ tab, setTab, badges, cameras }){
   );
 }
 
-// function TabNav({ tab, setTab, alertCount }){
-//   return (
-//     <nav style={{ display:'flex', alignItems:'stretch', gap:3, height:'100%' }}>
-//       {TABS.map(t=>{
-//         const on = tab===t.key;
-//         return (
-//           <button key={t.key} onClick={()=>setTab(t.key)} style={{ position:'relative', display:'flex', alignItems:'center', gap:9, padding:'0 17px', fontSize:13.5, fontWeight:600, color: on? 'var(--ac)' : 'var(--tx-2)', background: on?'rgba(49,95,145,.07)':'transparent', borderBottom:`2px solid ${on?'var(--ac)':'transparent'}`, transition:'all .14s ease' }}>
-//             <Icon name={t.icon} size={16} style={{ color: on?'var(--ac)':'inherit' }}/>{t.label}
-//             {t.key==='notif' && alertCount>0 && (
-//               <span className="mono" style={{ fontSize:10, fontWeight:700, minWidth:18, height:18, padding:'0 5px', borderRadius:9, display:'inline-flex', alignItems:'center', justifyContent:'center', background:'rgba(178,83,83,.12)', color:'var(--fire)' ,border:'1px solid rgba(178,83,83,.18)'}}>{alertCount}</span>)}
-//           </button>);
-//       })}
-//     </nav>);
-// }
-
 function SidebarNav({ tab, setTab, alertCount }){
   return (
     <nav style={{ display:'flex', flexDirection:'column', gap:6, width:'100%' }}>
@@ -126,26 +111,6 @@ function SidebarNav({ tab, setTab, alertCount }){
       })}
     </nav>
   );
-}
-
-function Clock(){
-  const [t, setT] = React.useState(new Date());
-  React.useEffect(()=>{ const i=setInterval(()=>setT(new Date()),1000); return ()=>clearInterval(i); },[]);
-  return (
-    <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', lineHeight:1.15 }}>
-      <span className="mono" style={{ fontSize:15, fontWeight:600, color:'var(--tx)', letterSpacing:'.02em' }}>{typeof fmtTimeS === 'function' ? fmtTimeS(t) : t.toLocaleTimeString()}</span>
-      <span style={{ fontSize:10, color:'var(--tx-4)', letterSpacing:'.03em' }}>{typeof fmtDate === 'function' ? fmtDate(t) : t.toLocaleDateString()}</span>
-    </div>);
-}
-
-function GlobalStatus({ notifications = [], cameras = [] }){
-  const online = cameras.filter(c=>c.status!=='offline').length;
-  const today = notifications.length;
-  return (
-    <div style={{ display:'flex', alignItems:'center', gap:18 }}>
-      <div style={{display:'flex', gap:7}}><Icon name="camera" size={14} style={{color:'var(--ok)'}}/><span style={{color:'var(--tx-2)', fontSize:12.5}}>{online} Cameras Online</span></div>
-      <div style={{display:'flex', gap:7}}><Icon name="signal" size={14} style={{color:'var(--tx-3)'}}/><span style={{color:'var(--tx-2)', fontSize:12.5}}>{today} Alerts Today</span></div>
-    </div>);
 }
 
 function App(){
@@ -287,8 +252,9 @@ function App(){
     return () => clearInterval(interval)
   }, []);
 
-  // --- FIX: BOUNDING BOXES & WEBSOCKET ---
+  // --- FIX: BOUNDING BOXES & WEBSOCKET --- (control room only: the gate wallboard has no video to draw on)
   React.useEffect(() => {
+    if (DASHBOARD_MODE === 'gate') return;
     if (!window.REAL_TIME_BOXES) window.REAL_TIME_BOXES = {};
     const wsUrl = API_URL.replace(/^http/, 'ws');
     const socket = new WebSocket(`${wsUrl}/ws/events`);
@@ -329,11 +295,14 @@ function App(){
     return () => socket.close();
   }, []);
 
+  // Cameras feed both modes; the event history (every detection, for Notifications and the Dashboard
+  // charts) is a control-room list, so the gate wallboard does not pull it.
   React.useEffect(() => {
     const load = () => { fetch(`${API_URL}/api/cameras`).then(r => r.json()).then(d => { window.CAMERAS = d.items || []; setCameras(d.items || []); window.dispatchEvent(new Event('videosLoaded')); }); };
     window.loadDBCameras = load;
-    load(); loadHistory({});
-    const i = setInterval(() => { load(); loadHistory({}); }, 5000);
+    const tick = () => { load(); if (DASHBOARD_MODE !== 'gate') loadHistory({}); };
+    tick();
+    const i = setInterval(tick, 5000);
     return () => clearInterval(i);
   }, []);
 
@@ -347,41 +316,27 @@ function App(){
   const gateAlerts = React.useMemo(() => {
     if (!gate) return [];
     const offline = cameras.filter(c => c.status === 'offline').map(c => ({ id: `camera-${c.id}`, read: false,
-      inc: { ts: new Date(c.updated_at || Date.now()), type: 'camera', camId: c.id, camName: c.name, note: 'CAMERA OFFLINE', sev: 'critical', status: 'offline', conf: 1, snapshot_url: null } }));
+      inc: { ts: new Date(c.updated_at || Date.now()), type: 'camera', camId: c.id, camName: c.name, note: 'CAMERA OFFLINE', action: 'Clears itself when the camera is back', sev: 'critical', status: 'offline', conf: 1, snapshot_url: null } }));
     const visits = vehicleSessions.filter(s => s.status === 'PROLONGED' || s.status === 'ORPHAN_EXIT').map(s => {
       const orphan = s.status === 'ORPHAN_EXIT';
       const hours = Math.floor((s.duration_seconds || 0) / 3600);
       return { id: s.id, read: !!s.reviewed_by,
         inc: { ts: new Date(orphan ? s.exit_time : s.entry_time), type: s.vehicle_type || 'vehicle', camId: orphan ? s.exit_camera_id : s.entry_camera_id, camName: orphan ? s.exit_camera_name : s.entry_camera_name,
-          note: orphan ? `EXIT WITHOUT ENTRY [PLATE: ${s.license_plate}]` : `PROLONGED STAY ${hours} H, NO EXIT [PLATE: ${s.license_plate}]`,
+          note: orphan ? 'EXIT WITHOUT ENTRY' : `PROLONGED STAY · ${hours} H, NO EXIT`,
+          plate: s.license_plate, action: orphan ? 'Check the gate register for the entry' : 'Check whether the vehicle is still on site',
+          reviewedBy: s.reviewed_by, box: orphan ? s.exit_box : s.entry_box,
           sev: s.reviewed_by ? 'low' : (orphan ? 'critical' : 'medium'), status: s.status.toLowerCase(), conf: 1, snapshot_url: orphan ? s.exit_image : s.entry_image } };
     });
     return [...offline, ...visits].sort((a, b) => b.inc.ts - a.inc.ts);
   }, [gate, vehicleSessions, cameras]);
   const acknowledgeGateAlert = (id) => {
     if (String(id).startsWith('camera-')) return; // clears itself when the camera is back
-    fetch(`${API_URL}/api/vehicle-sessions/${id}/acknowledge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operator: operator || 'operator' }) })
+    const by = operator || 'operator';
+    setVehicleSessions(prev => prev.map(s => s.id === id ? { ...s, reviewed_by: by, reviewed_at: new Date().toISOString() } : s)); // optimistic; the poll confirms
+    fetch(`${API_URL}/api/vehicle-sessions/${id}/acknowledge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operator: by }) })
       .catch(e => console.error("acknowledge failed", e));
   };
   const alertCount = gate ? gateAlerts.filter(a => !a.read).length : unreadCount;
-
-  // return (
-  //   <div style={{ display:'flex', flexDirection:'column', height:'100vh', background:'var(--bg-0)', position: 'relative' }}>
-  //     {/* <div style={{ height:3, background:'linear-gradient(90deg,var(--ac-3),var(--ac),var(--live),var(--ac))', flex:'0 0 auto' }}/> */}
-  //     {toast && (<div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 9999, background: 'var(--panel)', border: '1px solid var(--line)', boxShadow:'var(--shadow-md)', padding: '12px 18px', borderRadius: 10, display: 'flex', alignItems: 'center', gap: 12, animation: 'fadein 0.3s ease' }}><Icon name="zap" style={{ color: 'var(--ac)' }} /><div><div style={{ fontWeight: 600, color: 'var(--tx)'}}>{toast.title}</div><div style={{ color: 'var(--tx-3)' }}>{toast.desc}</div></div></div>)}
-  //     <header style={{ display:'flex', alignItems:'stretch', height:64, flex:'0 0 auto', background:'var(--bg-1)', borderBottom:'1px solid var(--line)', paddingLeft:24 }}>
-  //       <div style={{ display:'flex', alignItems:'center', paddingRight:30 /*, borderRight:'1px solid var(--line)' */}}><Logo/></div>
-  //       <div style={{ paddingLeft:8, display:'flex', alignItems:'stretch' }}><TabNav tab={tab} setTab={setTab} alertCount={unreadCount}/></div>
-  //       <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:18, paddingRight:20 }}><GlobalStatus notifications={realNotifications} cameras={cameras}/><span style={{ width:1, height:26, background:'var(--line)' }}/><Clock/>
-  //         {/* <button style={{ width:36, height:36, borderRadius:9, color:'var(--tx-3)', border:'1px solid var(--line)', background:'var(--panel-2)', display:'flex', alignItems:'center', justifyContent:'center' }}><Icon name="settings" size={17}/></button> */}
-  //       </div>
-  //     </header>
-  //     <main style={{ flex:1, minHeight:0, position:'relative' }}>
-  //       {tab==='live' && <LiveFootage cameras={cameras} gridCols={gridCols}/>}{tab==='sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols}/>}
-  //       {tab==='dash' && <Dashboard notifications={realNotifications}/>}{tab==='notif' && <Notifications list={realNotifications} onAcknowledge={handleAcknowledge}/>}
-  //       {tab==='settings' && (<Settings currentCategories={activeCategories} onSaveCategories={setActiveCategories} cameras={cameras} gridCols={gridCols} setGridCols={setGridCols}/>)}
-  //     </main>
-  //   </div>);
 
   return (
     <div style={{ width:'100%', height:'100vh', display:'flex', flexDirection: gate ? 'column' : 'row', background:'var(--bg-0)', overflow:'hidden', position:'relative' }}>

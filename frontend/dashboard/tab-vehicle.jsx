@@ -1,6 +1,16 @@
 (() => {
   const { useState, useMemo, useEffect } = React;
   const PAGE_SIZE = 10;
+  // The gate wallboard has no authorization workflow yet, so the column would always read "—".
+  const GATE = window.DASHBOARD_MODE === 'gate';
+  const API_URL = window.BACKEND_URL || "http://localhost:8000";
+  const COLUMNS = GATE ? 7 : 8;
+  // "YYYY-MM-DD" of a timestamp in the browser's time zone, the same form the date inputs give.
+  const localDay = (value) => {
+    if (!value) return '';
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
   const STATUS_META = {
     OPEN: { label: "Inside", bg: "rgba(49,95,145,.09)", color: "var(--ac)" },
     CLOSED: { label: "Exited", bg: "rgba(67,133,99,.10)", color: "var(--ok)" },
@@ -42,7 +52,8 @@
     const formatDateTime = (value) => {
       if (!value) return "—";
       const date = new Date(value);
-      return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+      // Same date and 24 h clock as the other tabs (data.jsx).
+      return Number.isNaN(date.getTime()) ? "—" : `${fmtDate(date)} ${fmtTimeS(date)}`;
     };
 
     const formatDuration = (item) => {
@@ -57,15 +68,30 @@
     /* ==========================================================
        STRICT FILTERING
        ========================================================== */
+    // The gate wallboard's shared list only carries today's visits and the vehicles inside (app.jsx);
+    // a date range needs the full list, bounded by the API, fetched while the range is set.
+    const [history, setHistory] = useState(null);
+    useEffect(() => {
+      if (!GATE || (!fromDate && !toDate)) { setHistory(null); return; }
+      let live = true;
+      fetch(`${API_URL}/api/vehicle-sessions`).then(r => r.ok ? r.json() : []).then(d => { if (live) setHistory(Array.isArray(d) ? d : (d.items || [])); }).catch(() => {});
+      return () => { live = false; };
+    }, [fromDate, toDate]);
+    const source = history || sessions;
+
     const filteredSessions = useMemo(() => {
-      return sessions.filter(item => {
+      return source.filter(item => {
         if (!item.entry_time && item.status !== "ORPHAN_EXIT") return false;
+        // Date range: the visit's day is its entry day, or the exit day for an exit without entry.
+        const day = localDay(item.entry_time || item.exit_time);
+        if (fromDate && day < fromDate) return false;
+        if (toDate && day > toDate) return false;
         if (statusFilter === "inside" && item.status !== "OPEN") return false;
         if (statusFilter === "exited" && item.status !== "CLOSED" && item.status !== "ORPHAN_EXIT") return false;
         if (statusFilter === "review" && item.status !== "PROLONGED" && item.status !== "ORPHAN_EXIT") return false;
         return true;
       });
-    }, [sessions, statusFilter, fromDate, toDate]);
+    }, [source, statusFilter, fromDate, toDate]);
 
     useEffect(() => { setPage(1); }, [statusFilter, fromDate, toDate]);
     useEffect(() => {
@@ -100,7 +126,8 @@
       <div style={{ width: '100%', height: '100%', boxSizing: 'border-box', padding: '32px', overflowY: 'auto', background: 'var(--bg-0)' }}>
 
         <div style={{ marginBottom: 24 }}>
-          <h1 style={{ margin: 0, fontSize: 27, fontWeight: 700, color: 'var(--tx)' }}>Vehicle Entry / Exit</h1>
+          <h1 style={{ margin: 0, fontSize: GATE ? 22 : 27, fontWeight: 700, color: 'var(--tx)' }}>{GATE ? 'Vehicles' : 'Vehicle Entry / Exit'}</h1>
+          {GATE && <p style={{ margin: '4px 0 0', color: 'var(--tx-3)', fontSize: 13 }}>Today's visits and every vehicle still inside; pick a date range for earlier days. Click a row for its photos.</p>}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18, flexWrap: 'wrap' }}>
@@ -148,14 +175,14 @@
                     <th style={headerStyle}>Exit Time</th>
                     <th style={headerStyle}>Entry Camera</th>
                     <th style={headerStyle}>Exit Camera</th>
-                    <th style={headerStyle}>Authorization</th>
+                    {!GATE && <th style={headerStyle}>Authorization</th>}
                     <th style={headerStyle}>Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {currentRows.length === 0 ? (
                     <tr>
-                      <td colSpan="8" style={{ height: 420, textAlign: 'center', color: 'var(--tx-3)', fontSize: 12 }}>
+                      <td colSpan={COLUMNS} style={{ height: 420, textAlign: 'center', color: 'var(--tx-3)', fontSize: 12 }}>
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                           <Icon name="car" size={25} style={{ color: 'var(--tx-3)' }} />
                           <span>No vehicle records found.</span>
@@ -166,7 +193,7 @@
                     currentRows.map((item) => {
                       const active = selectedId === item.id;
                       return (
-                        <tr key={item.id} onClick={() => setSelectedId(item.id)} style={{ cursor: "pointer", background: active ? "rgba(49,95,145,.07)" : "transparent", transition: "background .15s ease" }}>
+                        <tr key={item.id} className="hoverable" onClick={() => setSelectedId(item.id)} style={{ cursor: "pointer", background: active ? "var(--ac-glow)" : "transparent" }}>
                           <td style={cellStyle}><span style={{ color: "var(--tx)", fontWeight: 600 }}>{item.license_plate}</span></td>
                           <td style={cellStyle}>
                             <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
@@ -178,8 +205,8 @@
                           <td style={cellStyle}>{formatDateTime(item.exit_time)}</td>
                           <td style={cellStyle}>{item.entry_camera_name || "—"}</td>
                           <td style={cellStyle}>{item.exit_camera_name || "—"}</td>
-                          <td style={{ ...cellStyle, textTransform: "capitalize", color: "var(--tx-2)" }}>
-                            {item.authorization_status ? item.authorization_status.replace('_', ' ') : "—"}</td>
+                          {!GATE && <td style={{ ...cellStyle, textTransform: "capitalize", color: "var(--tx-2)" }}>
+                            {item.authorization_status ? item.authorization_status.replace('_', ' ') : "—"}</td>}
                           <td style={cellStyle}><VehicleStatusBadge item={item} /></td>
                         </tr>
                       );
@@ -215,13 +242,13 @@
                   <div style={{ display: "grid", gridTemplateColumns: selected.entry_image && selected.exit_image ? "1fr 1fr" : "1fr", gap: 8, marginBottom: 14 }}>
                     {selected.entry_image && (
                       <div>
-                        <SnapshotImage src={selected.entry_image} alt="Vehicle at entry" style={{ width: "100%", height: 140, objectFit: "cover", borderRadius: 7, background: "var(--panel-2)" }} />
+                        <VehicleShot src={selected.entry_image} box={selected.entry_box} alt="Vehicle at entry" style={{ width: "100%", height: 140, borderRadius: 7 }} />
                         <div style={{ fontSize: 10, color: "var(--tx-3)", marginTop: 4, textAlign: "center" }}>Entry</div>
                       </div>
                     )}
                     {selected.exit_image && (
                       <div>
-                        <SnapshotImage src={selected.exit_image} alt="Vehicle at exit" style={{ width: "100%", height: 140, objectFit: "cover", borderRadius: 7, background: "var(--panel-2)" }} />
+                        <VehicleShot src={selected.exit_image} box={selected.exit_box} alt="Vehicle at exit" style={{ width: "100%", height: 140, borderRadius: 7 }} />
                         <div style={{ fontSize: 10, color: "var(--tx-3)", marginTop: 4, textAlign: "center" }}>Exit</div>
                       </div>
                     )}
