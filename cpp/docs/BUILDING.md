@@ -89,9 +89,11 @@ on the `edge` service shows per-frame detail. The model files must exist first (
   `sca` clang-tidy profile approximate MISRA C++:2023 and do not show compliance. The copyrighted rule
   texts are never committed: CI reads them from the secret `MISRA_RULE_TEXTS`; locally, set
   `MISRA_RULE_TEXTS_FILE` (passed into the container through `SENTINEL_DOCKER_RUN_ARGS`).
-* **Daily release.** `.github/workflows/daily-release.yml` runs at 08:00 IST: when `main` has new commits
-  since the last `vYYYY.MM.DD[.N]` tag it pushes `ghcr.io/<owner>/sentinel-edge:<tag>` and `:latest` and
-  creates the GitHub release with the change list. Build the same image locally with
+* **Release.** `.github/workflows/release.yml` runs only when started by hand (Actions -> release -> Run
+  workflow), once a tested state of `main` should go to site. Give a `version` (e.g. `v1.4.0`) or leave it
+  empty for `vYYYY.MM.DD[.N]`. When `main` has new commits since the last release tag (or `force` is set)
+  it pushes `ghcr.io/<owner>/sentinel-edge:<tag>` and `:latest` and creates the GitHub release with the
+  change list. Build the same image locally with
   `docker buildx bake -f cpp/docker/docker-bake.hcl edge`.
 
 ## 6. Troubleshooting

@@ -1,19 +1,24 @@
-# Daily release of the C++ edge service from main: 08:00 IST (02:30 UTC), or on demand.
+# Release of the C++ edge service from main, started by hand (Actions -> release -> Run workflow) when
+# a tested state of main should go to site. Not scheduled: a release is a decision, not a time of day.
 #
-#   1. plan     skip when main has no commits since the last release tag (unless `force`); pick the tag
-#               (vYYYY.MM.DD, then .1, .2, ... for further releases the same day); write the change list
+#   1. plan     skip when main has no commits since the last release tag (unless `force`); take the tag
+#               from `version` (e.g. v1.4.0) or, when it is empty, vYYYY.MM.DD (.1, .2, ... for further
+#               releases the same day); write the change list
 #   2. image    build cpp/docker/Dockerfile.edge (multi-stage: toolchain -> library closure -> slim
 #               ubuntu runtime) and push ghcr.io/<owner>/sentinel-edge:<tag> and :latest
 #   3. release  create the tag and the GitHub release with the change list and the image reference
 #
 # The release is created only after the image is pushed, so a release always has its image.
-name: daily-release
+name: release
 
 on:
-  schedule:
-    - cron: "30 2 * * *"
   workflow_dispatch:
     inputs:
+      version:
+        description: Release tag, e.g. v1.4.0 (must not exist yet). Empty = vYYYY.MM.DD
+        type: string
+        required: false
+        default: ""
       force:
         description: Release even when main has no new commits since the last release
         type: boolean
@@ -22,7 +27,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: daily-release
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -49,8 +54,11 @@ jobs:
         id: plan
         env:
           FORCE: ${{ inputs.force || 'false' }}
+          VERSION: ${{ inputs.version }}
+        # Explicit bash = -eo pipefail: a rejected version must fail the run, not vanish behind tee.
+        shell: bash
         run: |
-          bash .github/scripts/release-plan.sh "$FORCE" release-notes.md | tee -a "$GITHUB_OUTPUT"
+          bash .github/scripts/release-plan.sh "$FORCE" release-notes.md "$VERSION" | tee -a "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Summary
