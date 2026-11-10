@@ -251,6 +251,33 @@ The edge service has no port: it only connects out (cameras, RabbitMQ, the API).
 
 ---
 
+## Gate Security Monitor (client wallboard)
+
+`DASHBOARD_MODE=gate` in `.env.example` turns the same dashboard container into the client's wallboard: no live
+video, a teal top bar with the tabs, system status, date and time. Everything on it comes from the gate ledger
+(`vehicle_sessions`, one open visit per plate, exits never invented) and the tracks the OCR left without a plate.
+
+| Tab | What it shows | Data |
+| :--- | :--- | :--- |
+| **Gate Monitor** | The last vehicle at the gate (vehicle crop, ENTRY/EXIT, plate, details, read automatically or by operator), today's entries, exits, vehicles inside and the review count, the last ten entry/exit vehicles, and an event log (Today / All dates, plate search, event and camera filters, CSV export). | `/api/vehicle-sessions?since=<midnight>`, `?status=OPEN`, `?status=PROLONGED`, polled every 3 s |
+| **Vehicles** | Every visit with entry/exit time and camera, status and photos; date range and status filters. | same list; the full bounded list while a date range is set |
+| **Review** | *Unidentified*: tracks with a usable photo (3+ frames) but no plate; the operator types the plate (**Identify**, which runs the normal ledger: entry opens a visit, exit closes it) or marks it **Not a vehicle**. *Prolonged* and *No entry on file*: visits to look at, **Mark as reviewed**. | `/api/events?unread=true`, `POST /api/events/{id}/identify`, `/dismiss`, `POST /api/vehicle-sessions/{id}/acknowledge` |
+| **Alerts** | Only what the operator acts on: cameras offline, prolonged stays, exits without entry. Acknowledging one also clears it from Review. | built from the two lists above and `/api/cameras` |
+| **Settings** | Operator name (saved in this browser, sent with every review action, stored on the record as `entry_read_by` / `exit_read_by` / `reviewed_by`) and the NVR list. | — |
+
+Snapshots: the archiver keeps the frame on which the plate was first read (or the sharpest detection when no plate
+is read) and its vehicle box (`entry_box` / `exit_box`, `metadata.snapshot_box`), so every photo on the wallboard is
+the vehicle, not the whole scene. On the clips this gave 7 better / 8 equal / 0 worse photos out of 15; the unread
+share was 3 of 17 tracks on the Gate IN clip (about 12 % of vehicles with a usable photo).
+
+Schema: `migrations/003_snapshot_boxes.sql` and `004_review_columns.sql` for fresh installs; the archiver also
+adds the columns at start-up (`ADD COLUMN IF NOT EXISTS`) so an existing database needs no manual step.
+
+Test footage note: a looping clip camera replays the same vehicles every loop, so the review queue and the alerts
+fill with repeats of the same truck. Run clips with `EDGE_LOOP_FILES=off` when checking the wallboard.
+
+---
+
 ## Cameras: Hikvision and Dahua (ONVIF)
 
 ONVIF discovery returns one profile per stream. The API groups profiles by channel (Dahua `channel=N&subtype=S`, Hikvision `/Streaming/Channels/<N><SS>`), keeps only the highest-resolution stream as `rtsp_url`; the AI and the live view both read it. The sub-stream is dropped, and the API clears any `ai_rtsp_url` left by an earlier import when it starts. When resolution is not reported, the Hikvision `101` / `102` convention is used.
@@ -261,7 +288,7 @@ The archiver writes `/media/snapshots/<camera>_<session>.jpg` and stores the pat
 
 ## Database
 
-Fresh installs create four tables: `cameras`, `event_sessions`, `vehicle_sessions` and the indexes in `migrations/002_indexes.sql`. Init scripts run only on an empty volume; for a schema change run `docker compose down -v`.
+Fresh installs create four tables: `cameras`, `event_sessions`, `vehicle_sessions` and the indexes in `migrations/002_indexes.sql`, plus the gate wallboard columns in `003_snapshot_boxes.sql` and `004_review_columns.sql`. Init scripts run only on an empty volume; for a schema change run `docker compose down -v` (the 003/004 columns are the exception: the archiver adds them to an existing database at start-up).
 
 ---
 
@@ -372,12 +399,13 @@ the scene; measure on the target hardware.
 - **ONVIF:** discovery uses raw SOAP on port 80 and has been unit-tested, but not yet against a real Hikvision or Dahua NVR.
 - **Browser stream limit:** about 6 parallel MJPEG streams per browser (HTTP/1.1 connection limit). Move to HTTP/2, WebRTC or WebSockets to lift it.
 - **Observability:** Prometheus / Grafana configs exist but are not deployed.
-- **Gate Monitor dashboard (in progress, branch `gate-monitor-dashboard`):** the client build gets a wallboard
-  instead of the control-room view: no live video, six tabs (Gate Monitor, Vehicles, Review, Alerts, Reports,
-  Settings). Gate Monitor shows the last vehicle at the gate with its snapshot and plate, today's entries, exits
-  and vehicles inside, the last ten entry/exit vehicles and a filterable event log with CSV export. It is fed by
-  the existing `/api/vehicle-sessions` and `/ws/events`; a review queue for vehicles whose plate was not read
-  follows once the unread share is measured on a live run.
+- **Operator name is a label, not a login:** the gate wallboard records review actions as "By operator (name)"
+  with the name typed in Settings and kept in that browser. Anyone at the desk can type any name. Real
+  identification waits for the authentication item above.
+- **Gate wallboard follow-ups:** a Reports tab (daily/weekly counts, CSV) if the client asks for it; a date filter
+  and paging on the Review tab once a real site shows how long the queue gets; exits whose plate differs from
+  an open entry by one OCR look-alike are still recorded as "no entry on file" (seen once on a clip:
+  HR55B4273 read with one letter dropped), a candidate for the plate-matching rules.
 
 ---
 
