@@ -73,7 +73,8 @@ on the `edge` service shows per-frame detail. The model files must exist first (
 
 ## 5. CI and releases
 
-* **Pull requests to `main`** run `.github/workflows/pr-check.yml`. Every C++ job runs the same `dev.sh`
+* **Pull requests to `main` or `cpp-migration`** (the working base until it is merged into `main`) run
+  `.github/workflows/pr-check.yml`. Every C++ job runs the same `dev.sh`
   task you run locally, inside the same toolchain image: `format`, `test`, `rknn`, `sanitize`, `tsan`,
   `tidy`, `sca`, `cppcheck`, `misra`, `coverage`; plus Go (`go vet`, `go test -race`), a build of the
   release image and a Windows job. To reproduce a failure, run the job's task, e.g. `dev.sh cppcheck`
@@ -90,8 +91,10 @@ on the `edge` service shows per-frame detail. The model files must exist first (
   texts are never committed: CI reads them from the secret `MISRA_RULE_TEXTS`; locally, set
   `MISRA_RULE_TEXTS_FILE` (passed into the container through `SENTINEL_DOCKER_RUN_ARGS`).
 * **Release.** `.github/workflows/release.yml` runs only when started by hand (Actions -> release -> Run
-  workflow), once a tested state of `main` should go to site. Give a `version` (e.g. `v1.4.0`) or leave it
-  empty for `vYYYY.MM.DD[.N]`. When `main` has new commits since the last release tag (or `force` is set)
+  workflow), once a tested state of the release branch should go to site. The branch is `RELEASE_BRANCH`
+  in the workflow: `cpp-migration` for now, `main` once it is merged. Give a `version` (e.g. `v1.4.0`) or
+  leave it empty for `vYYYY.MM.DD[.N]`. When the branch has new commits since the last release tag (or
+  `force` is set)
   it pushes `ghcr.io/<owner>/sentinel-edge:<tag>` and `:latest` and creates the GitHub release with the
   change list. Build the same image locally with
   `docker buildx bake -f cpp/docker/docker-bake.hcl edge`.

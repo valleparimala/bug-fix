@@ -1,7 +1,8 @@
-# Release of the C++ edge service from main, started by hand (Actions -> release -> Run workflow) when
-# a tested state of main should go to site. Not scheduled: a release is a decision, not a time of day.
+# Release of the C++ edge service from RELEASE_BRANCH, started by hand (Actions -> release -> Run
+# workflow) when a tested state of it should go to site. Not scheduled: a release is a decision, not a
+# time of day. RELEASE_BRANCH is cpp-migration (the working base) until that is merged into main.
 #
-#   1. plan     skip when main has no commits since the last release tag (unless `force`); take the tag
+#   1. plan     skip when the branch has no commits since the last release tag (unless `force`); take the tag
 #               from `version` (e.g. v1.4.0) or, when it is empty, vYYYY.MM.DD (.1, .2, ... for further
 #               releases the same day); write the change list
 #   2. image    build cpp/docker/Dockerfile.edge (multi-stage: toolchain -> library closure -> slim
@@ -20,11 +21,15 @@ on:
         required: false
         default: ""
       force:
-        description: Release even when main has no new commits since the last release
+        description: Release even when the branch has no new commits since the last release
         type: boolean
         default: false
 
 permissions: {}
+
+env:
+  # The branch releases are built from; set to main once cpp-migration is merged into it.
+  RELEASE_BRANCH: cpp-migration
 
 concurrency:
   group: release
@@ -45,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ env.RELEASE_BRANCH }}
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
@@ -70,7 +75,7 @@ jobs:
           if [ "$RELEASE" = "true" ]; then
             { echo "## Releasing $TAG"; echo; cat release-notes.md; } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "## No release: no commits on main since ${PREVIOUS:-the beginning} (run with force to release anyway)" >> "$GITHUB_STEP_SUMMARY"
+            echo "## No release: no commits on $RELEASE_BRANCH since ${PREVIOUS:-the beginning} (run with force to release anyway)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Keep the change list for the release job

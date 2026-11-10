@@ -1,4 +1,5 @@
-# Pull-request gate for main (also runs on pushes to main, which keeps main's caches warm).
+# Pull-request gate for the base branches (also runs on pushes to them, which keeps their caches warm).
+# cpp-migration is the working base until it is merged into main; then drop it from both lists.
 #
 # C++ jobs run cpp/scripts/dev.sh inside the toolchain image cpp/docker/Dockerfile.dev, exactly as on a
 # developer machine (the image is rebuilt from the Actions cache, so CI and local runs use one toolchain).
@@ -21,9 +22,9 @@ name: pr-check
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, cpp-migration]
   push:
-    branches: [main]
+    branches: [main, cpp-migration]
   workflow_dispatch:
 
 permissions: {}
