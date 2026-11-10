@@ -21,5 +21,7 @@ runs:
         load: true
         push: false
         provenance: false
+        # The workflow's UBUNTU_MIRROR (archive.ubuntu.com is too slow from GitHub's runners).
+        build-args: UBUNTU_MIRROR=${{ env.UBUNTU_MIRROR }}
         cache-from: type=gha,scope=cpp-dev
         cache-to: ${{ inputs.write-cache == 'true' && 'type=gha,mode=max,scope=cpp-dev' || '' }}

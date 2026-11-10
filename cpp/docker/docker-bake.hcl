@@ -19,6 +19,10 @@ variable "VERSION" {
 variable "REVISION" {
   default = "unknown"
 }
+# Optional Ubuntu mirror for the apt steps (CI: http://azure.archive.ubuntu.com/ubuntu/). Empty = default.
+variable "UBUNTU_MIRROR" {
+  default = ""
+}
 
 group "default" {
   targets = ["edge"]
@@ -28,6 +32,9 @@ target "dev" {
   context    = "cpp"
   dockerfile = "docker/Dockerfile.dev"
   tags       = ["sentinel-cpp-dev:latest"]
+  args = {
+    UBUNTU_MIRROR = UBUNTU_MIRROR
+  }
   platforms  = ["linux/amd64"]
 }
 
@@ -38,8 +45,9 @@ target "edge" {
     sentinel-cpp-dev = "target:dev"
   }
   args = {
-    VERSION  = VERSION
-    REVISION = REVISION
+    VERSION       = VERSION
+    REVISION      = REVISION
+    UBUNTU_MIRROR = UBUNTU_MIRROR
   }
   tags      = EDGE_TAGS != "" ? split(",", EDGE_TAGS) : ["${EDGE_IMAGE}:${VERSION}"]
   platforms = ["linux/amd64"]

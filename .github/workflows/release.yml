@@ -30,6 +30,8 @@ permissions: {}
 env:
   # The branch releases are built from; set to main once cpp-migration is merged into it.
   RELEASE_BRANCH: cpp-migration
+  # apt mirror for the image build (see pr-check.yml; same value, so the toolchain cache is shared).
+  UBUNTU_MIRROR: http://azure.archive.ubuntu.com/ubuntu/
 
 concurrency:
   group: release

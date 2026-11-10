@@ -37,6 +37,9 @@ env:
   SENTINEL_DEV_IMAGE: sentinel-cpp-dev:ci
   # The ccache directory lives in the workspace, which dev.sh mounts at /src.
   SENTINEL_DOCKER_RUN_ARGS: -e GITHUB_ACTIONS -e CCACHE_DIR=/src/.ccache -e CCACHE_MAXSIZE=400M -e CMAKE_CXX_COMPILER_LAUNCHER=ccache
+  # apt mirror for the image builds: GitHub's runners are on Azure, and archive.ubuntu.com served them at
+  # ~80 kB/s (the first run timed out). The same value everywhere, or the image cache misses.
+  UBUNTU_MIRROR: http://azure.archive.ubuntu.com/ubuntu/
 
 jobs:
   dev-image:

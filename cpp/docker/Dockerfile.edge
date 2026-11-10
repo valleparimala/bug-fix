@@ -62,6 +62,8 @@ RUN mkdir -p /out/lib \
 FROM base AS runtime
 ARG VERSION=dev
 ARG REVISION=unknown
+# Optional Ubuntu mirror for this build only (CI: see Dockerfile.dev); the image keeps Ubuntu's sources.
+ARG UBUNTU_MIRROR=""
 LABEL org.opencontainers.image.title="sentinel-edge" \
       org.opencontainers.image.description="Sentinel C++ edge service: camera ingestion, motion gate, ALPR inference, events" \
       org.opencontainers.image.source="https://github.com/Hanyaa-Technologies/EDGE-SENTINEL-AI" \
@@ -70,7 +72,13 @@ LABEL org.opencontainers.image.title="sentinel-edge" \
 # ca-certificates: the camera directory API and MQTT may use TLS.
 # hadolint ignore=DL3008
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
+    && cp /etc/apt/sources.list.d/ubuntu.sources /tmp/ubuntu.sources \
+    && if [ -n "$UBUNTU_MIRROR" ]; then \
+         sed -i -E "s#http://(archive|security)\.ubuntu\.com/ubuntu/?#${UBUNTU_MIRROR}#g" \
+           /etc/apt/sources.list.d/ubuntu.sources; \
+       fi \
     && apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && mv /tmp/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --no-create-home --uid 10001 sentinel
 COPY --from=closure /out/openvino/ /opt/openvino/lib/
