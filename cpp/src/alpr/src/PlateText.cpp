@@ -144,16 +144,25 @@ bool is_ascii_alpha(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <=
 struct Layout {
   std::string slots;  // 'L' letter, 'D' digit
   bool bh;
+  bool one_digit_district{false};  // only for PLATE_ONE_DIGIT_DISTRICT_STATES
 };
 
-// Ordered so ties prefer the most common layout (2-letter series, 4-digit number).
-std::vector<Layout> plate_layouts(std::size_t n, bool allow_bh) {
+// State code, 2-digit district (or 1 digit with PLATE_ONE_DIGIT_DISTRICT: DL1CAB1234), series,
+// number. Ordered so ties prefer the most common layout: a 2-digit district, then a 2-letter series
+// and a 4-digit number (the archiver's internal/plate/plate.go reads districts the same way).
+std::vector<Layout> plate_layouts(std::size_t n, bool allow_bh, bool one_digit_district) {
   std::vector<Layout> layouts;
-  for (const std::size_t series_len : {2U, 1U, 3U}) {
-    for (const std::size_t number_len : {4U, 3U, 2U, 1U}) {
-      if (4 + series_len + number_len == n) {
-        layouts.push_back(
-            {"LLDD" + std::string(series_len, 'L') + std::string(number_len, 'D'), false});
+  for (const std::size_t district_len : {2U, 1U}) {
+    if (district_len == 1U && !one_digit_district) {
+      continue;
+    }
+    for (const std::size_t series_len : {2U, 1U, 3U}) {
+      for (const std::size_t number_len : {4U, 3U, 2U, 1U}) {
+        if (2 + district_len + series_len + number_len == n) {
+          layouts.push_back({"LL" + std::string(district_len, 'D') + std::string(series_len, 'L') +
+                                 std::string(number_len, 'D'),
+                             false, district_len == 1U});
+        }
       }
     }
   }
@@ -208,6 +217,26 @@ const std::set<std::string, std::less<>>& state_codes() {
   return codes;
 }
 
+// "DL, GJ" -> {"DL", "GJ"}: upper-case two-letter codes separated by commas and/or spaces.
+std::set<std::string, std::less<>> parse_state_list(std::string_view list) {
+  std::set<std::string, std::less<>> codes;
+  std::string code;
+  for (const char ch : list) {
+    if (is_ascii_alpha(ch)) {
+      code.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+      continue;
+    }
+    if (!code.empty()) {
+      codes.insert(code);
+      code.clear();
+    }
+  }
+  if (!code.empty()) {
+    codes.insert(code);
+  }
+  return codes;
+}
+
 // re.match semantics: anchored at the start only (the default pattern anchors the end itself).
 bool match_from_start(const std::regex& re, const std::string& s) {
   std::smatch m;
@@ -220,6 +249,8 @@ PlateRules::PlateRules(const core::AppConfig& cfg)
     : pattern_(cfg.plate_regex),
       positional_fix_(cfg.plate_positional_fix),
       allow_bh_(cfg.plate_allow_bh),
+      one_digit_district_(cfg.plate_one_digit_district),
+      one_digit_states_(parse_state_list(cfg.plate_one_digit_district_states)),
       validate_state_(cfg.plate_validate_state_code),
       max_trim_(std::max(0, cfg.plate_max_trim)) {}
 
@@ -245,9 +276,15 @@ std::optional<PlateRead> PlateRules::normalize(std::string_view text) const {
       }
       const std::string_view sub =
           text.substr(static_cast<std::size_t>(lead), static_cast<std::size_t>(len - trail - lead));
-      for (const Layout& layout : plate_layouts(sub.size(), allow_bh_)) {
+      for (const Layout& layout : plate_layouts(sub.size(), allow_bh_, one_digit_district_)) {
         int subs = 0;
         if (!apply_layout(sub, layout.slots, plate, subs) || !is_valid(plate, layout.bh)) {
+          continue;
+        }
+        // A 1-digit district only where the state really issues them: elsewhere the layout would
+        // turn a read that dropped a digit (AP3HX3636 for AP39HX3636) into a "valid" plate.
+        if (layout.one_digit_district &&
+            one_digit_states_.count(std::string_view(plate).substr(0, 2)) == 0) {
           continue;
         }
         const int edits = subs + lead + trail;

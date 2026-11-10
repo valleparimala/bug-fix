@@ -2,8 +2,10 @@
 // Phase 1: plate text rules. Ports INDIAN_PLATE_PATTERN, the isalnum/upper cleaning and
 // `sanitize_plate_text` from demo_paddle.py.
 
+#include <functional>
 #include <optional>
 #include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -46,6 +48,8 @@ class PlateRules {
   std::regex pattern_;
   bool positional_fix_;
   bool allow_bh_;
+  bool one_digit_district_;
+  std::set<std::string, std::less<>> one_digit_states_;  // PLATE_ONE_DIGIT_DISTRICT_STATES
   bool validate_state_;
   int max_trim_;
 };

@@ -263,6 +263,26 @@ TEST(EdgeService, EndOfStreamTriggersAReconnect) {
   ASSERT_TRUE(wait_until([&] { return opened.load() >= 3; })) << "each ended stream is reopened";
 }
 
+// EDGE_FILES_ONCE (offline runs such as the plate regression check): a file that ends stops its
+// camera instead of being opened again, so every frame is analysed exactly once.
+TEST(EdgeService, WithFilesOnceAnEndedStreamIsNotReopened) {
+  std::atomic<int> opened{0};
+  auto opts = fast_options();
+  opts.files_once = true;
+  opts.motion_gate = false;
+  Harness h(opts, [&](const edge::CameraConfig&, const ingest::SourceOptions&) {
+    ++opened;
+    return std::make_unique<FakeSource>(true, 2ms, /*max_frames=*/5,
+                                        std::make_shared<std::atomic<bool>>(false));
+  });
+  h.directory.set({cam("cam1")});
+  h.start();
+  ASSERT_TRUE(wait_until([&] { return h.service->stats().frames_read >= 5; }));
+  std::this_thread::sleep_for(200ms);  // 10 reconnect delays: a reopen would have happened
+  EXPECT_EQ(opened.load(), 1);
+  EXPECT_EQ(h.service->stats().frames_read, 5U);
+}
+
 TEST(EdgeService, SlowInferenceDropsOldFramesInsteadOfGrowing) {
   auto opts = fast_options();
   opts.queue_capacity = 2;

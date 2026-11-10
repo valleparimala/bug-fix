@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "ParkedDetector.h"
+#include "PlateConsensus.h"
 #include "PlateVoter.h"
 
 namespace sentinel::alpr {
@@ -34,17 +36,26 @@ struct VehicleState {
   std::vector<std::string> category_buffer;
   std::string final_category{"unknown"};
 
-  PlateVoter plates;  // plate voting + lock
+  PlateVoter plates;         // plate voting + lock
+  PlateConsensus consensus;  // recent OCR reads, for a lock when no read repeats exactly
 
   // OCR budget
   int frames_seen{0};
   int last_ocr_frame{0};
   int ocr_reads{0};
 
+  // Plate-detector budget (PLATE_ATTEMPTS_*): runs since the budget started, the frame of the last
+  // one, and the box area (px) when the budget started; a much larger box starts a new one.
+  int plate_attempts{0};
+  int last_plate_attempt_frame{0};
+  double plate_budget_area{0.0};
+
   // Publish state (used by EventGate).
   bool published_initial{false};
   bool has_plate{false};
   double last_published{0.0};
+
+  ParkedState parking;  // parked or moving (ParkedDetector)
 };
 
 }  // namespace sentinel::alpr

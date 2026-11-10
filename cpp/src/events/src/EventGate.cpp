@@ -17,8 +17,11 @@ bool should_publish(alpr::VehicleState& state, bool has_plate, double now,
     state.last_published = now;
     return true;
   }
-  if (cfg.event_heartbeat_seconds > 0.0 &&
-      (now - state.last_published) > cfg.event_heartbeat_seconds) {
+  // A parked vehicle only needs a keep-alive that holds its incident open downstream.
+  const double heartbeat = state.parking.parked && cfg.parked_heartbeat_seconds > 0.0
+                               ? cfg.parked_heartbeat_seconds
+                               : cfg.event_heartbeat_seconds;
+  if (heartbeat > 0.0 && (now - state.last_published) > heartbeat) {
     state.last_published = now;
     return true;
   }

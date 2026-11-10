@@ -13,6 +13,7 @@
 #include "CameraDirectory.h"
 #include "EdgeService.h"
 #include "EventPublisher.h"
+#include "LogCapture.h"
 
 using namespace sentinel;
 
@@ -95,6 +96,37 @@ TEST(EventPublisher, ADeliveryFailureIsReportedNotThrown) {
   EXPECT_NO_THROW({ EXPECT_FALSE(publisher.publish("cam", frame, one_car())); });
   sink.fail = false;
   EXPECT_TRUE(publisher.publish("cam", frame, one_car()));
+}
+
+// Each delivered event writes one line naming its vehicles with their plate and plate status; an
+// event that was not delivered writes none (its failure is logged instead).
+TEST(EventPublisher, LogsEachDeliveredEventWithItsVehiclesPlates) {
+  sentinel::testing::LogCapture cap;
+  core::set_log_level(core::LogLevel::kInfo);
+  CaptureSink sink;
+  edge::EventPublisher publisher(sink, [] { return "evt-9"; }, [] { return 1.0; }, 85);
+  const cv::Mat frame(16, 16, CV_8UC3, cv::Scalar(0, 0, 0));
+  pipeline::FrameResult r = one_car();
+  r.detections[0].license_plate = "MH12AB1234";
+  r.detections[0].plate_status = "locked";
+  events::VehicleDetection bus;
+  bus.class_name = "bus";
+  bus.stable_vehicle_id = "cam_2";
+  bus.plate_status = "voting";
+  r.detections.push_back(bus);
+
+  sink.fail = true;
+  EXPECT_FALSE(publisher.publish("gate1", frame, r));
+  EXPECT_TRUE(cap.with_msg("event published").empty());
+
+  sink.fail = false;
+  EXPECT_TRUE(publisher.publish("gate1", frame, r));
+  const auto lines = cap.with_msg("event published");
+  ASSERT_EQ(lines.size(), 1U);
+  EXPECT_EQ(lines[0]["camera"], "gate1");
+  EXPECT_EQ(lines[0]["event"], "evt-9");
+  EXPECT_EQ(lines[0]["count"], "2");
+  EXPECT_EQ(lines[0]["vehicles"], "cam_1 car MH12AB1234 locked; cam_2 bus - voting");
 }
 
 namespace {

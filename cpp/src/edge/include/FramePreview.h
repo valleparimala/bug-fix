@@ -29,6 +29,11 @@ struct PreviewOptions {
   int jpeg_quality{80};  // dashboard-sized pictures, not evidence frames
   int width{1280};       // pictures wider than this are shrunk to it (0 = keep the size)
   std::size_t queue_capacity{8};
+  // A camera nobody watches (no viewer queue bound to its routing key: the broker returns the
+  // picture) is paused: no copy, no JPEG, no publish, only one test picture this often, which
+  // resumes the full rate as soon as a viewer is there. Keep it under the API's 5 s stream timeout.
+  // 0 = never pause.
+  double idle_probe_seconds{2.0};
 };
 
 class FramePreview final : public IFramePreview {
@@ -57,11 +62,14 @@ class FramePreview final : public IFramePreview {
   struct CameraState {
     double next_due{0.0};
     long long seq{0};
+    bool watched{true};      // the last picture reached a viewer
+    double next_probe{0.0};  // while not watched: when the next test picture is due
   };
 
   void run();
   void note_sent(double offered_at);
-  void send(const PreviewFrame& frame);
+  [[nodiscard]] bool send(const PreviewFrame& frame);  // false: no viewer took it
+  void note_watched(const std::string& camera_id, bool watched);
 
   PublisherFactory connect_;
   PreviewOptions options_;

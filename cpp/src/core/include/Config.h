@@ -48,7 +48,13 @@ struct AppConfig {
 
   // Vehicle/plate cropping
   double vehicle_crop_padding{0.10};
+  // The plate box is widened by plate_crop_padding of its width on each side, and heightened by
+  // plate_crop_padding_y of its height above and below, before the OCR reads it. PLATE_CROP_PADDING
+  // alone sets both (the reference behaviour); PLATE_CROP_PADDING_Y then overrides the vertical
+  // one. Measured on the gate clips: with the rows above and below the plate (bumper, grille) in
+  // the crop the OCR read UP80FT7571 as UP80FI7571 and AP29BX2588 as AP29BX2586, and locked them.
   double plate_crop_padding{0.15};
+  double plate_crop_padding_y{0.15};
   double tall_vehicle_area_threshold{0.35};
   double tall_vehicle_slice_ratio{0.50};
 
@@ -92,6 +98,21 @@ struct AppConfig {
   // off.
   double event_min_travel{0.0};
 
+  // Parked vehicles. A vehicle whose (smoothed) box centre stays within PARKED_MAX_MOVE of the
+  // frame diagonal, or PARKED_MAX_MOVE_BOX of its own box diagonal (whichever is larger), for
+  // PARKED_AFTER_SEC is parked: its plate is not read again once locked, an unlocked one gets at
+  // most PARKED_OCR_MAX_ATTEMPTS plate attempts PARKED_OCR_INTERVAL_SEC apart, and its repeat event
+  // comes every PARKED_HEARTBEAT_SECONDS. It is moving again once it leaves PARKED_RESUME_MOVE (of
+  // the frame) and PARKED_RESUME_MOVE_BOX (of its box). PARKED_AFTER_SEC = 0 switches it off.
+  double parked_after_sec{0.0};
+  double parked_max_move{0.01};
+  double parked_resume_move{0.03};
+  double parked_max_move_box{0.10};
+  double parked_resume_move_box{0.30};
+  double parked_ocr_interval_sec{10.0};
+  int parked_ocr_max_attempts{6};
+  double parked_heartbeat_seconds{0.0};  // 0 = the normal EVENT_HEARTBEAT_SECONDS
+
   // OCR budget (defaults = OCR on every frame, no crop gates)
   int ocr_every_n_frames{1};
   int ocr_after_lock_every_n{1};   // 0 = stop OCR once a plate is locked
@@ -99,18 +120,44 @@ struct AppConfig {
   int ocr_min_crop_w{0};
   int ocr_min_crop_h{0};
   double ocr_min_sharpness{0.0};  // Laplacian variance; 0 = disabled
-  int ocr_cpu_threads{0};         // 0 = backend default (cpu_threads)
+  // The size and sharpness gates above judge the plate box padded by this much of its width and
+  // height on every side, whatever PLATE_CROP_PADDING(_Y) hands the OCR; < 0 = they judge the OCR's
+  // own crop. Both gates were tuned on 0.15 crops: the tighter OCR crop (0.05 / 0) is smaller and,
+  // brought to the OCR's 48 px height, less sharp, so the same plate failed them (DL9CAN9638 on
+  // the flyover clip stopped locking).
+  double ocr_gate_crop_padding{-1.0};
+  int ocr_cpu_threads{0};  // 0 = backend default (cpu_threads)
 
   // Plate validation / correction
   std::string plate_regex{R"(^[A-Z]{2}[0-9]{1,2}[A-Z]{1,3}[0-9]{4}$)"};
   bool plate_positional_fix{true};
   bool plate_allow_bh{false};
+  // Also read plates with a 1-digit district (DL1CAB1234), but only for the state codes listed
+  // (comma-separated). Measured: offered to every state, the 1-digit layout turns a misread such as
+  // UP8OFI7571 (UP80FT7571) into UP-8-OFI-7571 with no corrections and wins; Delhi is the issuer.
+  bool plate_one_digit_district{false};
+  std::string plate_one_digit_district_states{"DL"};
+  // A plate crop narrower than this (width / height) may be a two-line plate: when its single-line
+  // reading is not a valid plate it is also read as its two lines (cut at the gap between them)
+  // joined, and the join is used when it is a valid plate. 0 = off.
+  double plate_two_line_max_aspect{0.0};
   bool plate_validate_state_code{false};
   int plate_max_trim{2};
   double plate_edit_penalty{1.0};  // vote weight multiplier per corrected / trimmed character
 
   // Plate locking
   int plate_min_agreeing_reads{1};
+  // When the exact vote has stalled (this many reads were valid plates and none repeated enough
+  // to lock), lock the valid plate closest to all of the vehicle's reads (PlateConsensus) under
+  // alpr::consensus_lockable: this many reads within 2 edits of it, PLATE_MIN_AGREEING_READS reads
+  // within 1 edit of it reaching PLATE_LOCK_SCORE, and its cost at least PLATE_CONSENSUS_MARGIN
+  // below the next candidate's (a lone candidate needs every read behind it). 0 = off.
+  int plate_consensus_min_reads{0};
+  double plate_consensus_margin{1.0};
+  // Plate-detector budget of an unlocked vehicle (OcrBudget.h: plate_attempt_due). 0 = off.
+  int plate_attempts_budget{0};
+  int plate_attempts_slow_every_n{5};
+  double plate_attempts_reset_growth{1.5};
   double plate_relock_ratio{0.0};  // 0 = locks are permanent
 
   // Stitch gates (defaults accept anything passing the IoU / distance gates)

@@ -131,6 +131,11 @@ void CameraReader::run() {
   while (!stop_.load()) {
     try {
       stream_once(source_options);
+      if (!stop_.load() && options_.files_once) {
+        // Offline runs (plate regression checks): every frame of the file once, then nothing.
+        kLog.info("camera finished: end of the video file", who);
+        break;
+      }
       if (!stop_.load()) {
         kLog.warn("stream ended, reconnecting", who);
         interruptible_sleep(options_.reconnect_delay);
