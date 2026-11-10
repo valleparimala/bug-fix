@@ -207,6 +207,10 @@ jobs:
           restore-keys: ccache-coverage-
       - name: Instrumented build + all tests + gcovr (line + branch)
         run: bash cpp/scripts/dev.sh coverage
+      # The container runs as root, so its reports are root's; diff-cover (on the runner, as the runner
+      # user) writes its own reports into the same directory.
+      - name: Hand the reports to the runner user
+        run: sudo chown -R "$(id -u):$(id -g)" cpp/reports
       - name: Overall coverage to the job summary
         run: |
           {
@@ -259,7 +263,11 @@ jobs:
           fi
       - name: Sticky PR comment
         # Fork PRs get a read-only token: the summary and the artifact still carry the report.
-        if: always() && steps.diff.outcome != 'skipped' && github.event.pull_request.head.repo.full_name == github.repository
+        # Only when the report was written: a failure before it is already reported by its own step.
+        if: >-
+          always() && steps.diff.outcome != 'skipped'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && hashFiles('cpp/reports/coverage/pr-comment.md') != ''
         uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
         with:
           header: sentinel-coverage
