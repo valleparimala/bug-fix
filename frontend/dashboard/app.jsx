@@ -42,7 +42,7 @@ const CONTROL_ROOM_TABS = [
 const GATE_TABS = [
   { key:'gate', label:'Gate Monitor', icon:'car' },
   { key:'vehicle', label:'Vehicles', icon:'camera' },
-  { key:'review', label:'Review', icon:'search' },
+  { key:'review', label:'Review', icon:'review' },
   { key:'notif', label:'Alerts', icon:'bell' },
   { key:'settings', label:'Settings', icon:'settings' },
 ];

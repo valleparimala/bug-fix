@@ -36,15 +36,8 @@
       <span className="mono" style={{ flex: "0 0 auto" }}>{right}</span>
     </div>
   );
-  const Card = ({ children }) => {
-    const [hover, setHover] = useState(false);
-    return (
-      <div onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-        style={{ ...cardStyle, boxShadow: hover ? "var(--shadow-md)" : "var(--panel-shadow, none)", transform: hover ? "translateY(-2px)" : "none", transition: "box-shadow .15s ease, transform .15s ease" }}>
-        {children}
-      </div>
-    );
-  };
+  // The card itself does nothing; its buttons act, so it has no hover of its own.
+  const Card = ({ children }) => <div style={cardStyle}>{children}</div>;
   const ErrorLine = ({ error }) => error ? <div style={{ fontSize: 12.5, color: "var(--fire)", fontWeight: 600 }}>{error}</div> : null;
 
   /* ---------- one unread track: photo, facts, plate box, Identify / Dismiss ---------- */
@@ -178,7 +171,7 @@
     );
   };
 
-  const cardStyle = { background: "var(--panel)", border: "1px solid var(--line)", borderRadius: "var(--radius)", padding: 12, display: "flex", flexDirection: "column", gap: 10 };
+  const cardStyle = { background: "var(--panel)", border: "1px solid var(--line)", borderRadius: "var(--radius)", boxShadow: "var(--panel-shadow, none)", padding: 12, display: "flex", flexDirection: "column", gap: 10 };
   const btnStyle = { height: 40, padding: "0 14px", fontSize: 13, fontWeight: 600, color: "var(--tx-2)", background: "var(--panel)", border: "1px solid var(--line-strong)", borderRadius: 8, whiteSpace: "nowrap" };
 
   window.ReviewQueue = ReviewQueue;

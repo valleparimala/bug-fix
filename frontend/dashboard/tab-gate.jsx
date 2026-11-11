@@ -55,14 +55,18 @@
      PIECES
      ========================================================== */
   // `tint` is the icon's colour; the number uses `color` (defaults to the tint) so a zero can stay neutral.
-  const Tile = ({ label, value, sub, icon, tint = "var(--ac)", color = tint, accent, link, onClick }) => (
-    <div style={{ flex: 1, background: "var(--panel)", border: `1px solid ${accent || "var(--line)"}`, borderRadius: "var(--radius)", boxShadow: "var(--panel-shadow, none)", padding: "14px 18px", display: "flex", alignItems: "center", gap: 14 }}>
+  // A tile with `onClick` is one control: the whole card reacts to hover, click and Enter, and the
+  // `link` text is its caption. Count-only tiles stay flat.
+  const Tile = ({ label, value, sub, icon, tint = "var(--ac)", color = tint, link, onClick }) => (
+    <div className={onClick ? "hoverable" : undefined} role={onClick ? "button" : undefined} tabIndex={onClick ? 0 : undefined}
+      onClick={onClick} onKeyDown={onClick ? (e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } }) : undefined}
+      style={{ flex: 1, background: "var(--panel)", border: "1px solid color-mix(in srgb, var(--ac) 35%, var(--panel))", borderRadius: "var(--radius)", boxShadow: "var(--panel-shadow, none)", padding: "14px 18px", display: "flex", alignItems: "center", gap: 14, cursor: onClick ? "pointer" : "default" }}>
       <span aria-hidden="true" style={{ width: 40, height: 40, flex: "0 0 auto", borderRadius: 10, background: `color-mix(in srgb, ${tint} 12%, transparent)`, color: tint, display: "flex", alignItems: "center", justifyContent: "center" }}><Icon name={icon} size={20} /></span>
       <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
         <span style={{ fontSize: 12, fontWeight: 600, color: "var(--tx-3)" }}>{label}</span>
         <span className="disp" style={{ fontSize: 36, fontWeight: 700, lineHeight: 1, color, letterSpacing: "-.02em" }}>{value}</span>
         <span style={{ fontSize: 12, color: "var(--tx-3)", minHeight: 15 }}>{sub || ""}</span>
-        {link && <button type="button" onClick={onClick} style={{ alignSelf: "flex-start", padding: 0, fontSize: 12.5, fontWeight: 600, color: "var(--ac)", textDecoration: "underline" }}>{link}</button>}
+        {link && <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--ac)", textDecoration: "underline" }}>{link}</span>}
       </div>
     </div>
   );
@@ -217,8 +221,8 @@
             <div style={{ fontSize: 13, fontWeight: 600, color: "var(--tx-2)", padding: "4px 2px 0" }}>Today</div>
             <Tile icon="enter" label="Total entry today" value={today.entries.length} sub={lastOf(today.entries)} />
             <Tile icon="exit" tint="var(--warn)" label="Total exit today" value={today.exits.length} sub={lastOf(today.exits)} />
-            <Tile icon="car" color="var(--tx)" label="Inside now" value={today.inside.length} sub={today.inside.length === 1 ? "vehicle on site" : "vehicles on site"} accent="var(--ac)" link="See who is inside" onClick={onOpenVehicles} />
-            <Tile icon="search" tint="var(--fire)" color={today.review.length + unreadCount ? "var(--fire)" : "var(--tx)"} label="Needs review" value={today.review.length + unreadCount} sub={`${unreadCount} plate${unreadCount === 1 ? "" : "s"} not read · ${today.review.length} visit${today.review.length === 1 ? "" : "s"}`} link="Open review queue" onClick={() => onOpenReview(unreadCount ? "unread" : "orphan")} />
+            <Tile icon="car" color="var(--tx)" label="Inside now" value={today.inside.length} sub={today.inside.length === 1 ? "vehicle on site" : "vehicles on site"} link="See who is inside" onClick={onOpenVehicles} />
+            <Tile icon="review" tint="var(--fire)" color={today.review.length + unreadCount ? "var(--fire)" : "var(--tx)"} label="Needs review" value={today.review.length + unreadCount} sub={`${unreadCount} plate${unreadCount === 1 ? "" : "s"} not read · ${today.review.length} visit${today.review.length === 1 ? "" : "s"}`} link="Open review queue" onClick={() => onOpenReview(unreadCount ? "unread" : "orphan")} />
           </div>
         </div>
 
