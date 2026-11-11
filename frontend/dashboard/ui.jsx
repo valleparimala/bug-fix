@@ -44,6 +44,8 @@ const ICON_PATHS = {
   enter: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>',
   exit: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   car: '<path d="M5 17h14l1-5-2-5H6l-2 5 1 5z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/><path d="M6 12h12"/>',
+  zoomin:  '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4M11 8v6M8 11h6"/>',
+  zoomout: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4M8 11h6"/>',
   review: '<path d="M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 13l2 2 4-4"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/>',
   moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
@@ -566,30 +568,89 @@ function SnapshotImage({ src, alt, style }){
       </div>
     );
   }
-  return <img src={src} alt={alt} style={style} onError={() => setFailed(true)} />;
+  return <img src={src} alt={alt} style={style} draggable={false} onError={() => setFailed(true)} />;
 }
 
 // A snapshot shown around the vehicle. `box` is where the vehicle is in the frame, in percent
 // ({x,y,w,h}, from the archiver); the image is scaled and shifted with CSS so that the box plus
 // some context fills the slot, no re-encoding. Without a box, or with zoom off, the whole frame shows.
+// `mult` scales that default crop (below 1 steps out towards the whole frame, never beyond it;
+// above 1 steps in) and `pan` moves the centre, in frame %. The view is always clamped so the
+// picture fills the slot.
 const SHOT_MARGIN = 0.4;    // context around the box, as a share of the box size
 const SHOT_MIN_CROP = 30;   // never zoom into less than this % of the frame width/height
-function vehicleShotTransform(box){
-  if (!box || !(box.w > 0) || !(box.h > 0)) return undefined;
+function vehicleShotScale(box){
+  if (!box || !(box.w > 0) || !(box.h > 0)) return 1;
   const w = Math.max(SHOT_MIN_CROP, box.w * (1 + 2 * SHOT_MARGIN));
   const h = Math.max(SHOT_MIN_CROP, box.h * (1 + 2 * SHOT_MARGIN));
-  const s = Math.max(1, Math.min(100 / w, 100 / h)); // never smaller than the frame itself
-  const half = 50 / s; // half the visible span, in frame %
-  const cx = Math.min(100 - half, Math.max(half, box.x + box.w / 2));
-  const cy = Math.min(100 - half, Math.max(half, box.y + box.h / 2));
-  return `scale(${s.toFixed(3)}) translate(${(50 - cx).toFixed(2)}%, ${(50 - cy).toFixed(2)}%)`;
+  return Math.max(1, Math.min(100 / w, 100 / h)); // never smaller than the frame itself
 }
-function VehicleShot({ src, box, zoom = true, alt = '', style }){
-  const transform = zoom ? vehicleShotTransform(box) : undefined;
+function vehicleShotCentre(box){
+  return box && box.w > 0 && box.h > 0 ? { x: box.x + box.w / 2, y: box.y + box.h / 2 } : { x: 50, y: 50 };
+}
+// Keeps the centre where the visible span still lies inside the frame.
+function clampShotCentre(c, s){
+  const half = 50 / s;
+  const f = (v) => Math.min(100 - half, Math.max(half, v));
+  return { x: f(c.x), y: f(c.y) };
+}
+function vehicleShotView(box, mult = 1, pan = { x:0, y:0 }){
+  const s = Math.max(1, vehicleShotScale(box) * mult);
+  if (s === 1) return { s, transform: undefined };
+  const c0 = vehicleShotCentre(box);
+  const c = clampShotCentre({ x: c0.x + pan.x, y: c0.y + pan.y }, s);
+  return { s, transform: `scale(${s.toFixed(3)}) translate(${(50 - c.x).toFixed(2)}%, ${(50 - c.y).toFixed(2)}%)` };
+}
+// `zoomable` adds zoom-out / zoom-in on the picture: the operator steps out to the whole frame or
+// in on the vehicle (up to SHOT_MAX_MULT times the default crop), drags the zoomed picture around,
+// and double-clicks to switch between the default crop and the whole frame. Everything resets when
+// the picture changes. Thumbnails inside another button (strip cards, log rows) leave it off.
+const SHOT_STEP = 1.3;
+const SHOT_MAX_MULT = 3;
+const shotBtn = { width:32, height:28, display:'inline-flex', alignItems:'center', justifyContent:'center', color:'#ffffff', padding:0 };
+function VehicleShot({ src, box, zoom = true, alt = '', style, zoomable = false }){
+  const [level, setLevel] = React.useState(0);         // steps from the default crop (negative = out)
+  const [pan, setPan] = React.useState({ x:0, y:0 });  // frame % away from the vehicle centre
+  const [dragging, setDragging] = React.useState(false);
+  const drag = React.useRef(null);  // { x, y, px, py } while a pointer is down
+  const slot = React.useRef(null);
+  React.useEffect(() => { setLevel(0); setPan({ x:0, y:0 }); }, [src]);
+  const mult = Math.pow(SHOT_STEP, level);
+  const active = zoom || level !== 0;
+  const { s, transform } = active ? vehicleShotView(box, mult, pan) : { s:1, transform:undefined };
+  React.useEffect(() => { if (s === 1 && (pan.x !== 0 || pan.y !== 0)) setPan({ x:0, y:0 }); }, [s]);
+  const canOut = s > 1, canIn = mult < SHOT_MAX_MULT, canDrag = zoomable && s > 1;
+  const stepsToFrame = Math.ceil(Math.log(vehicleShotScale(box)) / Math.log(SHOT_STEP));
+  const step = (d) => (e) => { e.stopPropagation(); setLevel(l => l + d); };
+  const onPointerDown = (e) => {
+    if (!canDrag || e.button > 0) return;
+    drag.current = { x:e.clientX, y:e.clientY, px:pan.x, py:pan.y };
+    setDragging(true);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) { /* synthetic pointer: no capture */ }
+  };
+  const onPointerMove = (e) => {
+    const d = drag.current, r = slot.current && slot.current.getBoundingClientRect();
+    if (!d || !r) return;
+    // one slot width shows 100/s % of the frame; dragging right moves the centre left
+    const want = { x: d.px - (e.clientX - d.x) * (100 / s) / r.width, y: d.py - (e.clientY - d.y) * (100 / s) / r.height };
+    const c0 = vehicleShotCentre(box), c = clampShotCentre({ x: c0.x + want.x, y: c0.y + want.y }, s);
+    setPan({ x: c.x - c0.x, y: c.y - c0.y });
+  };
+  const onPointerUp = () => { drag.current = null; setDragging(false); };
+  const onDoubleClick = zoomable ? (e) => { e.stopPropagation(); setLevel(l => l === 0 ? -stepsToFrame : 0); } : undefined;
   return (
-    <div style={{ position:'relative', overflow:'hidden', background:'var(--panel-3)', ...style }}>
+    <div ref={slot} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick}
+      style={{ position:'relative', overflow:'hidden', background:'var(--panel-3)', userSelect:'none',
+        cursor: canDrag ? (dragging ? 'grabbing' : 'grab') : undefined, touchAction: canDrag ? 'none' : undefined, ...style }}>
       <SnapshotImage src={src} alt={alt} style={{ position:'absolute', inset:0, width:'100%', height:'100%',
-        objectFit:'cover', display:'block', transformOrigin:'50% 50%', transform, transition:'transform .25s ease' }} />
+        objectFit:'cover', display:'block', transformOrigin:'50% 50%', transform, transition: dragging ? 'none' : 'transform .25s ease' }} />
+      {zoomable && src && (
+        <span onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+          style={{ position:'absolute', right:8, top:8, display:'flex', alignItems:'center', borderRadius:7, background:'rgba(0,0,0,.55)', padding:'1px 2px' }}>
+          <button type="button" onClick={step(-1)} disabled={!canOut} aria-label="Zoom out" title="Zoom out" style={{ ...shotBtn, opacity: canOut ? 1 : .35 }}><Icon name="zoomout" size={16} /></button>
+          <span aria-hidden="true" style={{ width:1, height:14, background:'rgba(255,255,255,.3)' }} />
+          <button type="button" onClick={step(1)} disabled={!canIn} aria-label="Zoom in" title="Zoom in" style={{ ...shotBtn, opacity: canIn ? 1 : .35 }}><Icon name="zoomin" size={16} /></button>
+        </span>)}
     </div>
   );
 }

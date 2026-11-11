@@ -25,7 +25,7 @@
   /* ---------- shared pieces ---------- */
   const Photo = ({ src, box, chip, chipColor = "var(--ac)" }) => (
     <div style={{ position: "relative", width: "100%", aspectRatio: "16 / 9", borderRadius: 8, overflow: "hidden", background: "var(--panel-3)" }}>
-      {src ? <VehicleShot src={src} box={box} alt="" style={{ position: "absolute", inset: 0 }} />
+      {src ? <VehicleShot src={src} box={box} zoomable alt="" style={{ position: "absolute", inset: 0 }} />
            : <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--tx-3)", fontSize: 13 }}>No snapshot</div>}
       {chip && <span style={{ position: "absolute", left: 10, top: 10, padding: "4px 9px", borderRadius: 6, background: chipColor, color: "#ffffff", fontSize: 11.5, fontWeight: 700, letterSpacing: ".02em" }}>{chip}</span>}
     </div>

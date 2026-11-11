@@ -242,13 +242,13 @@
                   <div style={{ display: "grid", gridTemplateColumns: selected.entry_image && selected.exit_image ? "1fr 1fr" : "1fr", gap: 8, marginBottom: 14 }}>
                     {selected.entry_image && (
                       <div>
-                        <VehicleShot src={selected.entry_image} box={selected.entry_box} alt="Vehicle at entry" style={{ width: "100%", height: 140, borderRadius: 7 }} />
+                        <VehicleShot src={selected.entry_image} box={selected.entry_box} zoomable alt="Vehicle at entry" style={{ width: "100%", height: 140, borderRadius: 7 }} />
                         <div style={{ fontSize: 10, color: "var(--tx-3)", marginTop: 4, textAlign: "center" }}>Entry</div>
                       </div>
                     )}
                     {selected.exit_image && (
                       <div>
-                        <VehicleShot src={selected.exit_image} box={selected.exit_box} alt="Vehicle at exit" style={{ width: "100%", height: 140, borderRadius: 7 }} />
+                        <VehicleShot src={selected.exit_image} box={selected.exit_box} zoomable alt="Vehicle at exit" style={{ width: "100%", height: 140, borderRadius: 7 }} />
                         <div style={{ fontSize: 10, color: "var(--tx-3)", marginTop: 4, textAlign: "center" }}>Exit</div>
                       </div>
                     )}

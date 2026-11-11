@@ -221,7 +221,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
             <div style={{ marginTop: 22 }}>
               <div style={{ marginBottom: 9, color: 'var(--tx-3)', fontSize: 11.5 }}>Snapshot</div>
               {GATE && x.box
-                ? <VehicleShot src={snapshot} box={x.box} alt="Vehicle snapshot" style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: 8, border: '1px solid var(--line)' }} />
+                ? <VehicleShot src={snapshot} box={x.box} zoomable alt="Vehicle snapshot" style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: 8, border: '1px solid var(--line)' }} />
                 : <SnapshotImage src={snapshot} alt="Detection snapshot" style={{ width: '100%', display: 'block', maxHeight: 280, objectFit: 'contain', background: 'var(--panel-2)', border: '1px solid var(--line)', borderRadius: 8 }} />}
             </div>
           )}

@@ -78,7 +78,7 @@
     </div>
   );
 
-  const LastVehicleCard = ({ event, zoom, onToggleZoom }) => {
+  const LastVehicleCard = ({ event }) => {
     if (!event) {
       return (
         <div style={{ aspectRatio: "16 / 9", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--tx-3)", fontSize: 14, background: "var(--panel-2)", borderRadius: 8 }}>
@@ -90,12 +90,8 @@
     return (
       <div style={{ position: "relative", flex: 1, aspectRatio: "16 / 9", background: "var(--panel-3)", borderRadius: 8, overflow: "hidden" }}>
         {event.image
-          ? <VehicleShot src={event.image} box={event.box} zoom={zoom} alt={`${event.session.license_plate || "Vehicle"} at ${event.camera || "gate"}`} style={{ position: "absolute", inset: 0 }} />
+          ? <VehicleShot src={event.image} box={event.box} zoomable alt={`${event.session.license_plate || "Vehicle"} at ${event.camera || "gate"}`} style={{ position: "absolute", inset: 0 }} />
           : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--tx-3)", fontSize: 13 }}>No snapshot</div>}
-        {event.image && event.box && (
-          <button type="button" onClick={onToggleZoom} style={{ position: "absolute", right: 16, top: 16, background: "rgba(0,0,0,.6)", color: "#ffffff", fontSize: 12, fontWeight: 600, padding: "6px 10px", borderRadius: 6 }}>
-            {zoom ? "Full scene" : "Vehicle"}
-          </button>)}
         <div className="mono" style={{ position: "absolute", left: 16, top: 16, background: ev.bg, color: ev.color, fontWeight: 700, fontSize: 18, letterSpacing: ".12em", padding: "7px 16px", borderRadius: 6 }}>{ev.label}</div>
         <div className="mono" style={{ position: "absolute", left: 16, bottom: 16, background: "#ffffff", color: "#111111", border: "3px solid #111111", borderRadius: 6, padding: "5px 16px", fontWeight: 700, fontSize: 28, letterSpacing: ".1em" }}>{spacedPlate(event.session.license_plate)}</div>
         <div className="mono" style={{ position: "absolute", right: 16, bottom: 16, background: "rgba(0,0,0,.65)", color: "#ffffff", fontSize: 13, padding: "5px 10px", borderRadius: 4 }}>{fmtDate(event.at)} {fmtTimeS(event.at)}</div>
@@ -123,7 +119,6 @@
     }, [pinnedKey]);
     const pinned = pinnedKey ? events.find(e => e.key === pinnedKey) : null;
     const last = pinned || newest;
-    const [zoom, setZoom] = useState(true); // hero: vehicle crop (default) or the full camera frame
     const scrollRef = React.useRef(null);
     const showEvent = (key) => { setPinnedKey(key === (newest && newest.key) ? null : key); if (scrollRef.current) scrollRef.current.scrollTo({ top: 0, behavior: "smooth" }); };
 
@@ -199,7 +194,7 @@
                 {last.camera || "Gate"} · {ago(last.at, now)}
                 {pinned && <button type="button" onClick={() => setPinnedKey(null)} style={{ fontSize: 12, fontWeight: 600, color: "var(--ac)", padding: "3px 9px", border: "1px solid var(--line)", borderRadius: 6, background: "var(--panel-2)" }}>Back to latest</button>}
               </span>)}>
-            <LastVehicleCard event={last} zoom={zoom} onToggleZoom={() => setZoom(z => !z)} />
+            <LastVehicleCard event={last} />
           </Panel>
 
           <Panel title="Details" pad={16} bodyStyle={{ display: "flex", flexDirection: "column" }}>
