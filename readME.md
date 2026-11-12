@@ -79,9 +79,10 @@ cd EDGE-SENTINEL-AI
 cp .env.example .env
 ```
 
-`DASHBOARD_MODE` in `.env.example` (the file the containers read) picks the dashboard layout: `control-room`
-(default, live camera grids) or `gate` (the client wallboard: Gate Monitor, Vehicles, Alerts, Settings, no live
-video). The dashboard container reads it at start, so changing it needs only a restart of that container.
+`DASHBOARD_MODE` in `.env.example` (the file the containers read) picks the dashboard layout: `gate` (default,
+the client wallboard: Gate Monitor, Vehicles, Alerts, Settings, no live video) or `control-room` (live camera
+grids, for development). The dashboard container reads it at start, so changing it needs only a restart of that
+container; both run on 5173.
 
 ### Step 2: Build the C++ toolchain and the models (once)
 1. Download the model weights from **GitHub Releases** into `cpp/weights/stage1_vehicle` and
@@ -260,10 +261,11 @@ video, a teal top bar with the tabs, the number of cameras configured, date and 
 gate ledger (`vehicle_sessions`, one open visit per plate, exits never invented) and the tracks the OCR left without
 a plate. The bar says "3 cameras configured", not "online": nothing measures camera health yet (see Known gaps).
 
-Deployment: the client's gate device runs this mode only (`DASHBOARD_MODE=gate` in `.env`, then restart the
-`dashboard` container). The control-room layout stays in the same image and is chosen by the same variable, so
-one build serves both. To look at both on a dev machine, run a second container from the same image next to the
-compose one: `docker run -d -p 5174:80 -e DASHBOARD_MODE=gate -e Backend_Url=http://localhost:8000 -v $PWD/media:/media:ro sentinel-ai-dashboard:latest`
+Deployment: `gate` is the committed default, so the client's device needs no change. The control-room layout
+stays in the same image and is chosen by the same variable (`DASHBOARD_MODE=control-room` in `.env.example`,
+then restart the `dashboard` container), so one build serves both. To look at both on a dev machine, run a
+second container from the same image next to the compose one, e.g. with the compose stack on `control-room`:
+`docker run -d -p 5174:80 -e DASHBOARD_MODE=gate -e Backend_Url=http://localhost:8000 -v $PWD/media:/media:ro sentinel-ai-dashboard:latest`
 (control room on 5173, wallboard on 5174).
 
 | Tab | What it shows | Data |
