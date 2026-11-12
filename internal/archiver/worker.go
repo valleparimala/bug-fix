@@ -158,12 +158,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 
 	for _, det := range event.Detections {
 
-		isVehicle := det.ClassName == "car" || det.ClassName == "suv" || det.ClassName == "van" ||
-			det.ClassName == "bus" || det.ClassName == "motorcycle" || det.ClassName == "truck" ||
-			det.ClassName == "pickup_truck" || det.ClassName == "heavy_truck" || det.ClassName == "auto_rickshaw" ||
-			det.ClassName == "ambulance" || det.ClassName == "fire_truck"
-
-		if !isVehicle {
+		if !isVehicleClass(det.ClassName) {
 			continue //
 		}
 
@@ -275,7 +270,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			var err error
 
 			// PASS state.SnapshotURL! It exists safely whether this is Frame 1 or Frame 50!
-			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp, state.SnapshotURL)
+			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp, unixToTime(state.StartedAt), state.SnapshotURL)
 
 			if err != nil {
 				slog.Error("DB Error processing plate", "plate", plateStr, "err", err)

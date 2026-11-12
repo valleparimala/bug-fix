@@ -3,8 +3,9 @@
 // message-broker plumbing. It only orchestrates; each step lives in its own class:
 //
 //   frame -> IObjectDetector (vehicles) -> VehicleTracker (class filter, NMS, size gate, ByteTrack)
-//         -> VehicleRegistry (stable ids) -> PlateReader (plate detector, OCR, rules, voting)
-//         -> debounced publish decision (EventGate)
+//         -> VehicleRegistry (stable ids) -> ParkedDetector (parked vehicles skip plate reads)
+//         -> PlateReader (plate detector, OCR, rules, voting)
+//         -> debounced publish decision (EventGate; parked vehicles use the slower keep-alive)
 //
 // Single-threaded by design: one pipeline instance per worker thread / set of cameras.
 
@@ -23,6 +24,7 @@
 #include "IFrameAnalyzer.h"
 #include "IObjectDetector.h"
 #include "ITextRecognizer.h"
+#include "ParkedDetector.h"
 #include "PipelineStats.h"
 #include "PlateReader.h"
 #include "VehicleRegistry.h"
@@ -73,6 +75,8 @@ class AlprPipeline final : public IFrameAnalyzer {
                                                    const vision::PctBox& pct);
   void decide_publish(FrameResult& result, double now);
   void note_frame_time(const std::string& camera_id, double now);
+  void log_parking(alpr::ParkedDetector::Change change, const alpr::VehicleState& state,
+                   double now) const;
 
   core::AppConfig config_;
   std::unique_ptr<infer::IObjectDetector> vehicle_detector_;
@@ -81,6 +85,7 @@ class AlprPipeline final : public IFrameAnalyzer {
   VehicleTracker tracker_;
   alpr::VehicleRegistry registry_;
   PlateReader reader_;
+  alpr::ParkedDetector parked_;                  // parked vehicles: no plate reads, slow events
   std::map<std::string, double> last_frame_at_;  // per camera: when its previous frame arrived
 };
 

@@ -51,9 +51,19 @@ func main() {
 	}
 	defer rdb.Close()
 
+	// One open visit per plate: without the database rule an entry insert cannot run, so a failure here
+	// stops the archiver (Docker restarts it) instead of silently recording duplicates.
+	eventRepo := repository.NewEventRepo(pool)
+	duplicates, err := eventRepo.EnsureOneOpenVisit(ctx)
+	if err != nil {
+		slog.Error("vehicle sessions: one open visit per plate", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("vehicle sessions: one open visit per plate enforced", "duplicates_marked", duplicates)
+
 	worker := archiver.NewWorker(
 		rabbitmq.NewConsumer(conn),
-		repository.NewEventRepo(pool),
+		eventRepo,
 		cfg.RabbitMQEventsArchiveQueue,
 		rdb,
 		cfg.MinEventFrames,

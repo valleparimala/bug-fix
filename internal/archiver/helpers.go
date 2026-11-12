@@ -9,16 +9,27 @@ import (
 	"github.com/hanyaa/sentinel-ai/internal/models"
 )
 
+// vehicleClasses are the vehicle categories the C++ edge service reports, exactly as in
+// cpp/src/pipeline/include/VehicleClasses.h, plus the older names "vehicle" and "auto_rickshaw". Incidents,
+// severities and gate sessions all use this one list, so a category is never recognised in one place and
+// dropped in another.
+var vehicleClasses = map[string]bool{
+	"car": true, "suv": true, "van": true, "bus": true, "motorcycle": true, "truck": true,
+	"pickup_truck": true, "machinery_vehicle": true, "sports_car": true, "scooter": true, "tricycle": true,
+	"fire_truck": true, "heavy_truck": true, "ambulance": true, "rickshaw": true,
+	"vehicle": true, "auto_rickshaw": true,
+}
+
+func isVehicleClass(name string) bool { return vehicleClasses[name] }
+
 func classifySeverity(situations []models.SituationLabel) models.Severity {
 	for _, s := range situations {
+		// Every vehicle at the gate is a critical event for this ALPR deployment.
+		if isVehicleClass(string(s)) {
+			return models.SeverityCritical
+		}
 		switch s {
 		case "fire", "fight":
-			return models.SeverityCritical
-		// Vehicle categories from the C++ edge service (cpp/src/pipeline/include/VehicleClasses.h):
-		// every vehicle at the gate is a critical event for this ALPR deployment.
-		case "vehicle", "car", "suv", "van", "bus", "motorcycle", "truck", "pickup_truck",
-			"machinery_vehicle", "sports_car", "scooter", "tricycle", "fire_truck", "heavy_truck",
-			"ambulance", "rickshaw":
 			return models.SeverityCritical
 		case "smoke", "ppe-violation", "crowd":
 			return models.SeverityWarning

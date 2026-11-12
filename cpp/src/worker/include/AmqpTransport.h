@@ -40,6 +40,9 @@ class AmqpTransport final : public ITransport {
   std::optional<Delivery> next(std::chrono::milliseconds timeout) override;
   void ack(std::uint64_t tag) override;
   void publish(const std::string& routing_key, const std::string& body) override;
+  // Publishes with the AMQP mandatory flag: the broker returns a message no queue is bound for.
+  [[nodiscard]] bool publish_if_routed(const std::string& routing_key,
+                                       const std::string& body) override;
 
  private:
   class Impl;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
 #include <string>
 #include <utility>
 #include <vector>
@@ -10,7 +11,9 @@
 #include "Geometry.h"
 #include "Log.h"
 #include "OcrBudget.h"
+#include "PlateStatus.h"
 #include "VehicleClasses.h"
+#include "VehicleLog.h"
 
 namespace sentinel::pipeline {
 
@@ -58,6 +61,28 @@ void log_identity(const alpr::ObserveResult& observed, const std::string& camera
   }
 }
 
+// One summary line per vehicle when it is forgotten: what it was, which plate it ended with and how
+// sure the vote was, how long it was seen and whether it was ever reported.
+// A line that cannot be built (out of memory) is dropped, never thrown into the frame.
+void log_departure(const alpr::VehicleState& state, const core::AppConfig& config) noexcept {
+  if (!core::log_enabled(core::LogLevel::kInfo)) {
+    return;
+  }
+  try {
+    core::LogFields fields = vehicle_log_fields(state, config);
+    fields.emplace_back("seconds", two_decimals(state.last_seen - state.first_seen));
+    fields.emplace_back("frames", std::to_string(state.frames_seen));
+    fields.emplace_back("published", state.published_initial || state.has_plate ? "yes" : "no");
+    kLog.info("vehicle left", fields);
+  } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch): the line is dropped on purpose
+  }
+}
+
+// A locked plate that is not being re-checked after a stitch needs no more reads.
+bool plate_settled(const alpr::VehicleState& state) {
+  return state.plates.locked().has_value() && !state.plates.needs_reverify();
+}
+
 // Score floor of the vehicle detector. Boxes between this floor and CONF_VEHICLE only feed the
 // tracker's low-score association.
 double detector_floor(const core::AppConfig& config) {
@@ -83,7 +108,8 @@ AlprPipeline::AlprPipeline(core::AppConfig config,
       stats_(stats_or_new(std::move(stats), config_)),
       tracker_(config_, stats_),
       registry_(config_, std::move(ids)),
-      reader_(config_, std::move(plate_detector), std::move(recognizer), stats_) {
+      reader_(config_, std::move(plate_detector), std::move(recognizer), stats_),
+      parked_(config_) {
   if (!vehicle_detector_ || !clock_) {
     throw infer::InferenceError("AlprPipeline needs a vehicle detector and a clock");
   }
@@ -116,7 +142,7 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
   const double now = clock_();
 
   note_frame_time(camera_id, now);
-  registry_.expire(now);
+  registry_.expire(now, [this](const alpr::VehicleState& gone) { log_departure(gone, config_); });
   tracker_.forget_inactive(
       [this](const std::string& camera) { return registry_.has_camera(camera); });
   if (raw.empty()) {
@@ -146,6 +172,7 @@ FrameResult AlprPipeline::process_frame(const std::string& camera_id, const cv::
     out.track_id = t.tracker_id;
     out.stable_vehicle_id = state.stable_id;
     out.license_plate = state.plates.locked();
+    out.plate_status = std::string(vehicle_plate_status(state, config_));
     result.detections.push_back(std::move(out));
 
     if (std::find(result.situations.begin(), result.situations.end(), state.final_category) ==
@@ -181,6 +208,7 @@ alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const cv:
 
   alpr::VehicleState* state = &observed.state;
   ++state->frames_seen;
+  log_parking(parked_.update(state->parking, box, frame.cols, frame.rows, now), *state, now);
   if (pct.w < config_.min_plate_pct_w || pct.h < config_.min_plate_pct_h) {
     return *state;
   }
@@ -188,11 +216,48 @@ alpr::VehicleState& AlprPipeline::update_vehicle(const cv::Mat& frame, const cv:
     stats_->count(std::string("skip_") + *skip);
     return *state;
   }
+  if (!parked_.plate_attempt_due(state->parking, plate_settled(*state), now)) {
+    stats_->count("skip_parked");
+    return *state;
+  }
+  const bool parked_attempt = state->parking.parked;
+  if (parked_attempt) {
+    ++state->parking.plate_attempts;
+    state->parking.last_plate_attempt = now;
+  } else {
+    // A moving vehicle: full rate for its budget, then about once a second (OcrBudget.h).
+    const double box_area =
+        static_cast<double>(box.x2 - box.x1) * static_cast<double>(box.y2 - box.y1);
+    if (!alpr::plate_attempt_due(*state, config_, box_area)) {
+      stats_->count("skip_budget");
+      return *state;
+    }
+    alpr::record_plate_attempt(*state);
+  }
   reader_.read(frame, box, *state, detail);
+  if (parked_attempt && parked_.gave_up(state->parking, plate_settled(*state))) {
+    kLog.info("plate reading stopped while parked", vehicle_log_fields(*state, config_));
+  }
   if (state->plates.split_pending()) {
     state = &registry_.split_stitched(*state, now);
   }
   return *state;
+}
+
+// A vehicle becoming parked, or moving again, is worth one line each: its plate reads and repeat
+// events change from that moment.
+void AlprPipeline::log_parking(alpr::ParkedDetector::Change change, const alpr::VehicleState& state,
+                               double now) const {
+  if (change == alpr::ParkedDetector::Change::kNone || !core::log_enabled(core::LogLevel::kInfo)) {
+    return;
+  }
+  core::LogFields fields = vehicle_log_fields(state, config_);
+  if (change == alpr::ParkedDetector::Change::kParked) {
+    kLog.info("vehicle parked", fields);
+    return;
+  }
+  fields.emplace_back("parked_seconds", two_decimals(now - state.parking.parked_since));
+  kLog.info("vehicle moving again", fields);
 }
 
 // A vehicle waiting at a barrier stops the motion gate, so its camera goes quiet; when it moves on,

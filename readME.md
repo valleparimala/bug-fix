@@ -136,7 +136,7 @@ docker stats sentinel-ai-edge --no-stream   # CPU and memory
 ```
 Every edge log line reads `time | LEVEL | SENTINELAI | Class | message | fields`, for example:
 ```
-2026-10-29T18:09:44.937Z | INFO  | SENTINELAI | PlateReader     | plate locked | camera=cam1 plate=AP29BX2586 reads=16
+2026-10-29T18:09:44.937Z | INFO  | SENTINELAI | PlateReader     | plate locked | camera=cam1 vehicle=cam1_3c9e0a7b track=12 class=car plate=AP29BX2586 plate_status=locked score=1.71/0.80 votes=2/2 reads=16
 ```
 Filter by class with `docker logs sentinel-ai-edge 2>&1 | grep "| PlateReader"` (Windows: `Select-String "PlateReader"`),
 or by level with `grep "| ERROR"`. Set `LOG_FORMAT=json` for one JSON object per line instead.
@@ -145,7 +145,19 @@ In the edge log:
 * `camera connected` for each camera;
 * `[STATS] in=… proc=…` every second: `proc` close to `in` means the AI keeps up;
 * `stats: … dropped=… stream_lag_ms=…` every 30 s: `dropped` near 0 and `stream_lag_ms` near 0 are healthy;
-* `preview: fps=…` every 30 s: the live view rate (10 by default).
+* `preview: fps=…` every 30 s: the live view rate while someone watches (10 by default); `live view paused: nobody is watching` when no dashboard shows the camera.
+
+Plates: every line about a vehicle carries `plate=` and `plate_status=` (`none` no usable read yet, `voting` reads
+collected but not locked, `locked`, `reverify` re-checking after a track change), plus `score=` / `votes=` (the plate's
+vote against what a lock needs) and `reads=` (OCR attempts):
+* `plate status`: a vehicle's vote starts, or another plate takes the lead (never once per frame);
+* `plate locked` / `plate relocked`: the plate is reported from now on;
+* `event published`: once per delivered event, `vehicles="<vehicle> <class> <plate or -> <plate_status>; …"`;
+* `vehicle left`: once per vehicle when it is forgotten, with its final plate and status, `seconds=`, `frames=` and
+  `published=yes|no`.
+
+`docker logs sentinel-ai-edge 2>&1 | grep AP29BX2586` follows one plate from its first read to its departure, and
+`grep cam1_3c9e0a7b` one vehicle (including the lines before its plate was read).
 
 Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 
@@ -157,6 +169,7 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | :--- | :--- | :--- |
 | `EDGE_TARGET_FPS` | `5` | Frames per second per camera sent to the AI |
 | `EDGE_PREVIEW_FPS` | `10` | Live-view pictures per second per camera (0 = off) |
+| `EDGE_PREVIEW_IDLE_PROBE_SECONDS` | `2` | A camera nobody watches sends no live view (no JPEG work), only a test picture this often; opening it in the dashboard resumes the full rate within about this time. Log: `live view paused` / `resumed`; `0` = always send |
 | `EDGE_PREVIEW_WIDTH` | `1280` | Live-view picture width (1280 = 720p) |
 | `EDGE_PREVIEW_JPEG_QUALITY` | `80` | Live-view JPEG quality |
 | `EDGE_AI_SUBSTREAM` | on (the compose file sets `off`) | Derive the camera's low-resolution sub-stream from `rtsp_url` for the AI. Keep it off: the sub-stream is too small to read plates |
@@ -166,7 +179,12 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `FRAME_WIDTH` / `FRAME_HEIGHT` | `1280` / `720` | Size of the frames the vehicle detector analyses |
 | `EDGE_DETAIL_MAX_WIDTH` | `2560` | The plate is cropped for the OCR from the camera's own picture, up to this wide (0 = from the 1280x720 frame) |
 | `PLATE_MIN_AGREEING_READS` | `2` | A plate locks only after the same text was read this many times (and reached `PLATE_LOCK_SCORE`) |
+| `PLATE_CONSENSUS_MIN_READS` / `PLATE_CONSENSUS_MARGIN` | `0` (off) / `1.0` | When no read repeats exactly (one extra or missing character, a look-alike), the valid plate closest to all the vehicle's reads locks once the exact vote has stalled (this many reads were valid plates and none locked), this many reads are within 1 edit of it, every character has more than half the reads behind it, and it is clearly better than the next candidate. Log: `plate locked by consensus`; `0` = off |
+| `PLATE_ATTEMPTS_BUDGET` / `PLATE_ATTEMPTS_SLOW_EVERY_N` / `PLATE_ATTEMPTS_RESET_GROWTH` | `10` / `5` / `1.5` | A vehicle whose plate is not locked runs the plate detector 10 times at full rate, then once every 5 frames; an approaching vehicle (box 1.5x larger) gets a new budget. Watch `skip(budget=)` in `[STATS]`; `0` = off |
 | `PLATE_VALIDATE_STATE_CODE` / `PLATE_ALLOW_BH` | `true` / `true` | Reads with an impossible state code are dropped; Bharat series plates (`22BH1234AA`) are accepted |
+| `PLATE_ONE_DIGIT_DISTRICT` / `PLATE_ONE_DIGIT_DISTRICT_STATES` | `true` / `DL` | Also read 1-digit districts (Delhi `DL1CAB1234`), only for the listed states, so a read of another state that dropped a district digit (`AP3HX3636`) stays rejected; a 2-digit district wins a tie |
+| `PLATE_TWO_LINE_MAX_ASPECT` | `2.5` | Plate crops narrower than this may be two-line plates (motorcycles, autos): when the single-line reading is not a valid plate, also read as the two lines cut at the gap between them; a valid single-line reading is always kept. `two_line=` in `[STATS]`; `0` = off |
+| `PLATE_CROP_PADDING` / `PLATE_CROP_PADDING_Y` | `0.05` / `0` | Picture kept around the plate box for the OCR, as a fraction of the box's width (each side) and height (above and below). Rows above and below the plate (bumper, grille) made the OCR misread and lock wrong plates; `PLATE_CROP_PADDING` alone sets both |
 | `OCR_AFTER_LOCK_EVERY_N` | `0` | After a plate is locked, read it again every N frames (0 = never; locks are permanent) |
 | `OCR_MIN_CROP_W` / `OCR_MIN_CROP_H` / `OCR_MIN_SHARPNESS` | `64` / `20` / `300` | A plate crop smaller or blurrier than this is not sent to the OCR (0 = off). Watch `skip(small=, blur=)` in the `[STATS]` line |
 | `SENTINEL_CAMERAS` | empty | Fixed camera list (JSON) instead of the API |
@@ -176,8 +194,42 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `TRACK_PAUSE_CREDIT_SEC` | `60` | A vehicle waiting at a barrier (camera quiet) keeps its identity this long |
 | `EVENT_MIN_TRAVEL` | `0.05` | A vehicle without a plate is reported only after it has moved (drops parked ghosts and fixed objects) |
 | `PUBLISH_MATURE_ONLY` | `true` | Events carry only vehicles older than 1.5 s or with a locked plate (no one-frame duplicate incidents) |
+| `PARKED_AFTER_SEC` | `20` | A vehicle that stays put this long is parked; `0` = off. Log: `vehicle parked` / `vehicle moving again` |
+| `PARKED_MAX_MOVE` / `PARKED_MAX_MOVE_BOX` | `0.01` / `0.10` | "Staying put": within 1% of the picture or 10% of the vehicle's own box size, whichever is larger (big vehicles close to the camera wobble more) |
+| `PARKED_RESUME_MOVE` / `PARKED_RESUME_MOVE_BOX` | `0.03` / `0.30` | "Moving again": beyond 3% of the picture and 30% of its box size |
+| `PARKED_OCR_MAX_ATTEMPTS` / `PARKED_OCR_INTERVAL_SEC` | `6` / `10` | A parked vehicle with a locked plate is not read again; an unlocked one gets this many tries, this far apart (then `plate_status=gave_up`) until it moves again |
+| `PARKED_HEARTBEAT_SECONDS` | `25` | Repeat event of a parked vehicle (instead of every 3 s). Keep it under 30: the archiver merges repeat reads at the gates within 30 s |
 
 All settings are listed in `.env.example` and `cpp/src/edge/include/EdgeConfig.h`.
+
+**Vehicle Entry / Exit:** a plate has at most one "Inside" (OPEN) visit. Any entry-camera read of a vehicle
+that is already inside, at any entry camera and however long after its entry, joins that visit; only an
+exit-camera read ends it. The database enforces this (unique index created by the archiver at start-up;
+"Inside" visits left twice by older builds keep the earliest and the later copies are marked `DUPLICATE` and
+hidden). A "Prolonged" visit (no exit within `PROLONGED_AFTER_HOURS`) does not block a new entry: when the
+vehicle comes back, it gets a new visit and the prolonged one stays under Review (its exit is never guessed).
+Only a vehicle that has been standing at the entry camera all along stays on its prolonged visit. A camera's
+gate role must be `general`, `entry` or `exit`; the API refuses anything else.
+
+---
+
+## Plate Regression Check (before enabling any plate-related change)
+
+Unit tests use simulated OCR reads; they cannot show that a change turns real misreads into locked wrong plates. Every
+change that can alter a plate, a vehicle identity or an event is therefore checked on real footage before it is switched
+on in `.env.example`:
+
+```bash
+# baseline vs. a change, on the repository's own clips (videos/), exact mode
+VARIANTS=$'baseline|\nmy-change|SOME_SETTING=value' tools/plate-regression/plate_regression.sh
+# other clips: CLIPS=$'id|/videos/<file>\n...'
+```
+
+Each clip plays once with no frame dropped and the run waits until every frame is analysed, so the same build gives the
+same plates every time (two baseline runs are identical). `summary.txt` lists every locked plate per variant and the
+differences from the baseline; a change is enabled only when every difference is explained (for example a real plate
+the baseline missed). Windows: keep the computer awake for the run (`tools/plate-regression/keep_awake.ps1`); a sleep
+freezes the containers and spoils the results.
 
 ---
 

@@ -15,6 +15,9 @@ namespace sentinel::edge {
 struct EdgeOptions {
   std::size_t queue_capacity{8};  // frames waiting for inference, across all cameras (drop-oldest)
   bool motion_gate{true};
+  // A video file that ends stops its camera instead of being opened again (EDGE_FILES_ONCE, with
+  // EDGE_LOOP_FILES off): offline runs such as the plate regression check.
+  bool files_once{false};
   ingest::MotionGateParams motion;
   ingest::SourceOptions source;
   std::chrono::milliseconds directory_poll{5000};
@@ -24,7 +27,8 @@ struct EdgeOptions {
   double preview_fps{10.0};  // dashboard live-view images per second per camera (0 = off)
   int preview_width{
       1280};  // live-view picture width in pixels (0 = the AI frame size; 1280 = 720p)
-  int preview_quality{80};  // JPEG quality of those images
+  int preview_quality{80};                 // JPEG quality of those images
+  double preview_idle_probe_seconds{2.0};  // nobody watching: one test picture this often (0 = off)
 };
 
 // Monotonic counters (a consistent-enough snapshot; each value is read atomically).

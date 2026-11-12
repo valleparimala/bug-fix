@@ -2,6 +2,7 @@
 
 #include <exception>
 #include <opencv2/imgcodecs.hpp>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -11,6 +12,35 @@
 namespace sentinel::edge {
 
 constexpr core::Logger kLog{"EventPublisher"};
+
+namespace {
+
+// One line per delivered event: which vehicles it reported, each with its plate and how far the
+// plate vote has got, e.g. vehicles="gate1_3c9e0a7b car MH12AB1234 locked; gate1_77d0e112 bus -
+// none". A line that cannot be built (out of memory) is dropped: the event was delivered
+// regardless.
+void log_published(const events::DetectionEvent& event) noexcept {
+  if (!core::log_enabled(core::LogLevel::kInfo)) {
+    return;
+  }
+  try {
+    std::string vehicles;
+    for (const events::VehicleDetection& d : event.detections) {
+      if (!vehicles.empty()) {
+        vehicles += "; ";
+      }
+      vehicles += d.stable_vehicle_id + " " + d.class_name + " " + d.license_plate.value_or("-") +
+                  " " + d.plate_status;
+    }
+    kLog.info("event published", {{"camera", event.camera_id},
+                                  {"event", event.event_id},
+                                  {"count", std::to_string(event.detections.size())},
+                                  {"vehicles", vehicles}});
+  } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch): the line is dropped on purpose
+  }
+}
+
+}  // namespace
 
 EventPublisher::EventPublisher(IEventSink& sink, IdGenerator event_ids, WallClock clock,
                                int jpeg_quality)
@@ -39,6 +69,7 @@ bool EventPublisher::publish(const std::string& camera_id, const cv::Mat& frame,
   event.frame_data = core::base64_encode(jpeg);
   try {
     sink_.publish(event);
+    log_published(event);
     return true;
   } catch (const std::exception& e) {
     kLog.error(std::string("event not delivered: ") + e.what(), {{"camera", camera_id}});

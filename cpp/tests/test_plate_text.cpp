@@ -98,6 +98,59 @@ TEST(PlateRules, StateCodeCheckRejectsImpossibleStatesAndBharatSeriesIsAccepted)
   EXPECT_EQ(fixed->edits, 1);
 }
 
+// Reported: only 2-digit districts were read, so Delhi plates such as DL1CAB1234 were mangled or
+// rejected (the archiver already accepted them).
+TEST(PlateRules, OneDigitDistrictsAreReadWhenEnabled) {
+  const auto off = sentinel::testing::golden_config({{"plate_validate_state_code", true}});
+  EXPECT_FALSE(sentinel::alpr::PlateRules(off).resolve("DL1CAB1234")) << "the old behaviour";
+
+  const auto cfg = sentinel::testing::golden_config(
+      {{"plate_validate_state_code", true}, {"plate_one_digit_district", true}});
+  const sentinel::alpr::PlateRules rules(cfg);
+  for (const char* plate : {"DL1CAB1234", "DL3CA1234", "DL8SAF1234"}) {
+    const auto read = rules.resolve(plate);
+    ASSERT_TRUE(read) << plate;
+    EXPECT_EQ(read->plate, plate);
+    EXPECT_EQ(read->edits, 0) << plate;
+  }
+  const auto fixed = rules.resolve("DLICAB1234");  // I read for the 1 of the district
+  ASSERT_TRUE(fixed);
+  EXPECT_EQ(fixed->plate, "DL1CAB1234");
+  EXPECT_EQ(fixed->edits, 1);
+  // A 2-digit district still wins whenever it reads at least as well.
+  for (const char* plate : {"MH12AB1234", "AP39HX3636", "KA05MN9876"}) {
+    EXPECT_EQ(rules.resolve(plate)->plate, plate);
+  }
+}
+
+// Regression seen on site (2026-11-06): with 1-digit districts allowed for every state, AP reads
+// that dropped a district digit became "valid" plates and won votes. They are only allowed for the
+// states in PLATE_ONE_DIGIT_DISTRICT_STATES (default DL).
+TEST(PlateRules, OneDigitDistrictsDoNotTurnTruncatedReadsOfOtherStatesIntoPlates) {
+  const auto cfg = sentinel::testing::golden_config(
+      {{"plate_validate_state_code", true}, {"plate_one_digit_district", true}});
+  const sentinel::alpr::PlateRules rules(cfg);
+  // Outside Delhi every read resolves exactly as with the feature off: truncated reads (a dropped
+  // district digit), clean plates, near misses.
+  const auto off = sentinel::testing::golden_config({{"plate_validate_state_code", true}});
+  const sentinel::alpr::PlateRules rules_off(off);
+  for (const char* text : {"AP3HX3636", "AP2BX2586", "MH1AB1234", "KA5MN9876", "TG7A5599",
+                           "AP29BX2586", "AP29BX258", "AP39HXX3636", "MH05GA0511", "HH05GA0511"}) {
+    const auto a = rules.resolve(text);
+    const auto b = rules_off.resolve(text);
+    EXPECT_EQ(a.has_value(), b.has_value()) << text;
+    if (a && b) {
+      EXPECT_EQ(a->plate, b->plate) << text;
+    }
+  }
+  EXPECT_TRUE(rules.resolve("DL1CAB1234")) << "Delhi still works";
+  const auto with_hr =
+      sentinel::testing::golden_config({{"plate_validate_state_code", true},
+                                        {"plate_one_digit_district", true},
+                                        {"plate_one_digit_district_states", "DL, HR"}});
+  EXPECT_TRUE(sentinel::alpr::PlateRules(with_hr).resolve("HR1A1234")) << "configurable list";
+}
+
 TEST(PlateRules, WithoutTheStateCheckAnyTwoLettersPass) {
   const auto cfg = sentinel::testing::golden_config({{"plate_validate_state_code", false}});
   EXPECT_TRUE(sentinel::alpr::PlateRules(cfg).resolve("RP33F7999"));

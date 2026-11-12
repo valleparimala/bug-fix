@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "FramePreview.h"
+#include "LogCapture.h"
 
 namespace {
 
@@ -30,6 +31,7 @@ struct FakeBroker {
   std::vector<Sent> sent;
   int connects{0};
   int fail_next_publishes{0};
+  bool viewer{true};  // false: no queue is bound, the broker returns every picture
 
   [[nodiscard]] std::size_t count() {
     const std::lock_guard<std::mutex> lock(mutex);
@@ -47,6 +49,11 @@ class FakePublisher final : public IMessagePublisher {
       throw TransportError("connection reset");
     }
     broker_.sent.push_back({key, body});
+  }
+  [[nodiscard]] bool publish_if_routed(const std::string& key, const std::string& body) override {
+    publish(key, body);
+    const std::lock_guard<std::mutex> lock(broker_.mutex);
+    return broker_.viewer;
   }
 
  private:
@@ -190,4 +197,69 @@ TEST(FramePreview, ShutdownDropsPendingPicturesInsteadOfSendingThem) {
   EXPECT_LT(took, std::chrono::milliseconds(1000))
       << "only the send already in progress may finish";
   EXPECT_LE(attempts.load(), 2) << "no new sends after shutdown began";
+}
+
+// Reported: every camera's pictures were resized, JPEG-encoded and published 10 times a second even
+// with nobody looking at the dashboard. Now the broker's "no queue took it" pauses the camera; only
+// a test picture every 2 s goes out, and the first one a viewer receives resumes the full rate.
+TEST(FramePreview, PausesCamerasNobodyWatchesAndResumesWhenAViewerComes) {
+  sentinel::testing::LogCapture cap;
+  sentinel::core::set_log_level(sentinel::core::LogLevel::kInfo);
+  Rig rig(10.0);
+  {
+    const std::lock_guard<std::mutex> lock(rig.broker.mutex);
+    rig.broker.viewer = false;
+  }
+  rig.preview->offer("cam-1", kFrame);  // t = 1000: sent, returned by the broker -> paused
+  ASSERT_TRUE(wait_for(rig.broker, 1));
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+  for (int i = 1; i <= 100; ++i) {  // 10 s at 10 fps with nobody watching
+    rig.clock = 1000.0 + 0.1 * i;
+    rig.preview->offer("cam-1", kFrame);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const std::size_t while_unwatched = rig.broker.count();
+  EXPECT_GE(while_unwatched, 5U);
+  EXPECT_LE(while_unwatched, 7U) << "1 + a test picture every 2 s, instead of 100";
+
+  {
+    const std::lock_guard<std::mutex> lock(rig.broker.mutex);
+    rig.broker.viewer = true;  // the dashboard opens the camera
+  }
+  for (int i = 101; i <= 140; ++i) {  // 4 s more
+    rig.clock = 1000.0 + 0.1 * i;
+    rig.preview->offer("cam-1", kFrame);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  EXPECT_GE(rig.broker.count() - while_unwatched, 15U) << "the next test picture resumed 10 fps";
+  EXPECT_EQ(cap.with_msg("live view paused: nobody is watching").size(), 1U);
+  EXPECT_EQ(cap.with_msg("live view resumed: a viewer is watching").size(), 1U);
+}
+
+// EDGE_PREVIEW_IDLE_PROBE_SECONDS=0: every picture is sent and no pause is reported (the log said
+// "paused" while pictures kept going out).
+TEST(FramePreview, WithPausingOffNothingIsPausedOrReported) {
+  sentinel::testing::LogCapture cap;
+  sentinel::core::set_log_level(sentinel::core::LogLevel::kInfo);
+  FakeBroker broker;
+  broker.viewer = false;
+  std::atomic<double> clock{1000.0};
+  PreviewOptions options;
+  options.fps = 10.0;
+  options.idle_probe_seconds = 0.0;
+  auto preview = make_preview(
+      [&broker] {
+        return std::unique_ptr<IMessagePublisher>(std::make_unique<FakePublisher>(broker));
+      },
+      options, [&clock] { return clock.load(); });
+  for (int i = 0; i < 20; ++i) {
+    clock = 1000.0 + 0.1 * i;
+    preview->offer("cam-1", kFrame);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  ASSERT_TRUE(wait_for(broker, 15)) << "all sent (the 8-picture queue may drop a few under load)";
+  EXPECT_TRUE(cap.with_msg("live view paused: nobody is watching").empty());
 }

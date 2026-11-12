@@ -2,6 +2,7 @@
 
 #include "GoldenConfig.h"
 #include "GoldenData.h"
+#include "PlateStatus.h"
 #include "PlateVoter.h"
 
 using namespace sentinel::alpr;
@@ -114,4 +115,39 @@ TEST(PlateVoter, TwoAgreeingWeakReadsStillNeedTheLockScore) {
   EXPECT_FALSE(voter.submit("AP33KF7999", 0.3, cfg).locked);
   EXPECT_FALSE(voter.submit("AP33KF7999", 0.3, cfg).locked) << "0.6 < 0.8";
   EXPECT_TRUE(voter.submit("AP33KF7999", 0.3, cfg).locked);
+}
+
+// The status words the logs use: nothing yet, collecting reads, locked, re-checking after a stitch.
+TEST(PlateStatus, FollowsTheVoteFromNoReadToLockedAndReverify) {
+  const auto cfg = golden_config({{"plate_lock_score", 0.8}, {"plate_min_agreeing_reads", 2}});
+  PlateVoter voter;
+  EXPECT_EQ(plate_status(voter), PlateStatus::kNone);
+  EXPECT_EQ(leading_vote(voter), nullptr);
+  (void)voter.submit(std::nullopt, 0.0, cfg);
+  EXPECT_EQ(plate_status(voter), PlateStatus::kNone) << "a rejected read is not a vote";
+
+  (void)voter.submit("AP33KF7999", 0.95, cfg);
+  EXPECT_EQ(plate_status(voter), PlateStatus::kVoting);
+  ASSERT_NE(leading_vote(voter), nullptr);
+  EXPECT_EQ(leading_vote(voter)->plate, "AP33KF7999");
+
+  (void)voter.submit("AP33KF7999", 0.6, cfg);
+  EXPECT_EQ(plate_status(voter), PlateStatus::kLocked);
+
+  voter.begin_reverify(10.0);
+  EXPECT_EQ(plate_status(voter), PlateStatus::kReverify);
+  EXPECT_EQ(plate_status_name(PlateStatus::kNone), "none");
+  EXPECT_EQ(plate_status_name(PlateStatus::kVoting), "voting");
+  EXPECT_EQ(plate_status_name(PlateStatus::kLocked), "locked");
+  EXPECT_EQ(plate_status_name(PlateStatus::kReverify), "reverify");
+}
+
+TEST(PlateStatus, TheLeaderIsTheHighestScoreAndTheFirstOnATie) {
+  const auto cfg = golden_config({{"plate_lock_score", 10.0}});
+  PlateVoter voter;
+  (void)voter.submit("AP33KF7999", 0.5, cfg);
+  (void)voter.submit("AP33KF7998", 0.5, cfg);
+  EXPECT_EQ(leading_vote(voter)->plate, "AP33KF7999") << "tie: the first candidate leads";
+  (void)voter.submit("AP33KF7998", 0.1, cfg);
+  EXPECT_EQ(leading_vote(voter)->plate, "AP33KF7998");
 }

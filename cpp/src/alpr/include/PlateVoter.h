@@ -34,6 +34,12 @@ class PlateVoter {
   Outcome submit(const std::optional<std::string>& plate, double weight,
                  const core::AppConfig& cfg);
 
+  // Locks `plate` that the character-level agreement of the reads produced (PlateConsensus) when no
+  // exact vote got there. Its candidate entry gets the supporting reads' `weight` and `reads`, so
+  // the logs and a later relock see the vote behind it. Does nothing when a plate is already
+  // locked.
+  void lock_by_consensus(const std::string& plate, double weight, int reads);
+
   // Called when a new tracker id was stitched onto this (locked) vehicle.
   void begin_reverify(double now);
   // The reads of the stitched track disagree with the lock: caller splits it off.

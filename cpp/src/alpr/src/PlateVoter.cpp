@@ -1,6 +1,7 @@
 #include "PlateVoter.h"
 
 #include <algorithm>
+#include <iterator>
 
 #include "PlateText.h"
 
@@ -90,6 +91,21 @@ PlateVoter::Outcome PlateVoter::submit(const std::optional<std::string>& plate, 
     }
   }
   return {std::nullopt, false};
+}
+
+void PlateVoter::lock_by_consensus(const std::string& plate, double weight, int reads) {
+  if (locked_) {
+    return;
+  }
+  auto it = std::find_if(candidates_.begin(), candidates_.end(),
+                         [&](const PlateVote& v) { return v.plate == plate; });
+  if (it == candidates_.end()) {
+    candidates_.push_back({plate, 0.0, 0});
+    it = std::prev(candidates_.end());
+  }
+  it->score = std::max(it->score, weight);
+  it->count = std::max(it->count, reads);
+  locked_ = plate;
 }
 
 void PlateVoter::begin_reverify(double now) {

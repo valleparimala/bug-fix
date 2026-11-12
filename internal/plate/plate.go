@@ -20,6 +20,12 @@ import (
 // maxRepairs caps how many characters may be changed to make a read fit; more than that is garbage.
 const maxRepairs = 2
 
+// oneDigitDistrictStates are the state codes that issue plates with a 1-digit district (DL1CAB1234).
+// Offered to every state, the 1-digit layout reads a misread 2-digit district with no repairs
+// (UP8OFI7571 for UP80FT7571) and wins over the right layout. Mirrors the edge's
+// PLATE_ONE_DIGIT_DISTRICT_STATES default.
+var oneDigitDistrictStates = map[string]bool{"DL": true}
+
 // letterToDigit maps a letter the OCR confuses with a digit to that digit; digitToLetter is the reverse
 // for the letter positions of a plate.
 var letterToDigit = map[byte]byte{
@@ -168,6 +174,9 @@ func standard(s string) (string, int, bool) {
 	for _, districtLen := range []int{2, 1} { // a two-digit district wins a tie
 		seriesLen := len(body) - districtLen
 		if seriesLen < 1 || seriesLen > 3 {
+			continue
+		}
+		if districtLen == 1 && !oneDigitDistrictStates[state] {
 			continue
 		}
 		district, f3, dok := asDigits(body[:districtLen])

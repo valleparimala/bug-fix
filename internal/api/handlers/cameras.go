@@ -185,6 +185,12 @@ func (h *CameraHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if cam.GateRole == "" {
 		cam.GateRole = "general"
 	}
+	role, ok := normalizeGateRole(cam.GateRole)
+	if !ok {
+		http.Error(w, gateRoleError, http.StatusBadRequest)
+		return
+	}
+	cam.GateRole = role
 	if err := h.repo.Create(r.Context(), &cam); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -218,7 +224,12 @@ func (h *CameraHandler) Update(w http.ResponseWriter, r *http.Request) {
 		existingCam.Name = updates.Name
 	}
 	if updates.GateRole != "" {
-		existingCam.GateRole = updates.GateRole
+		role, ok := normalizeGateRole(updates.GateRole)
+		if !ok {
+			http.Error(w, gateRoleError, http.StatusBadRequest)
+			return
+		}
+		existingCam.GateRole = role
 	}
 	// Save changes using the repo.Update method
 	if err := h.repo.Update(r.Context(), existingCam); err != nil {

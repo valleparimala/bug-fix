@@ -5,36 +5,12 @@
 #include <stdexcept>
 
 #include "Log.h"
+#include "LogCapture.h"
 
 using namespace sentinel::core;
+using sentinel::testing::LogCapture;
 
 namespace {
-
-// Captures log lines for the duration of a test and restores the defaults afterwards.
-class LogCapture {
- public:
-  LogCapture() {
-    previous_ = log_level();
-    previous_format_ = log_format();
-    set_log_format(LogFormat::kJson);  // these tests read the fields back as JSON
-    set_log_sink([this](const std::string& line) { lines.push_back(nlohmann::json::parse(line)); });
-  }
-  ~LogCapture() {
-    set_log_sink({});
-    set_log_level(previous_);
-    set_log_format(previous_format_);
-  }
-  LogCapture(const LogCapture&) = delete;
-  LogCapture& operator=(const LogCapture&) = delete;
-  LogCapture(LogCapture&&) = delete;
-  LogCapture& operator=(LogCapture&&) = delete;
-
-  std::vector<nlohmann::json> lines;
-
- private:
-  LogLevel previous_;
-  LogFormat previous_format_;
-};
 
 constexpr Logger kTest{"PlateReader"};
 

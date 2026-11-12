@@ -41,6 +41,15 @@ void validate(const AppConfig& c) {
   require(c.ocr_every_n_frames >= 1, "OCR_EVERY_N_FRAMES must be >= 1");
   require(c.detect_every_n_frames >= 1, "DETECT_EVERY_N_FRAMES must be >= 1");
   require(c.plate_min_agreeing_reads >= 1, "PLATE_MIN_AGREEING_READS must be >= 1");
+  require(c.plate_consensus_min_reads == 0 || c.plate_consensus_min_reads >= 2,
+          "PLATE_CONSENSUS_MIN_READS must be 0 (off) or >= 2");
+  require(c.plate_consensus_margin >= 0.0, "PLATE_CONSENSUS_MARGIN must be >= 0");
+  require(c.plate_two_line_max_aspect >= 0.0, "PLATE_TWO_LINE_MAX_ASPECT must be >= 0");
+  require(c.plate_crop_padding >= 0.0 && c.plate_crop_padding_y >= 0.0,
+          "PLATE_CROP_PADDING and PLATE_CROP_PADDING_Y must be >= 0");
+  require(c.plate_attempts_budget >= 0, "PLATE_ATTEMPTS_BUDGET must be >= 0");
+  require(c.plate_attempts_slow_every_n >= 1, "PLATE_ATTEMPTS_SLOW_EVERY_N must be >= 1");
+  require(c.plate_attempts_reset_growth > 1.0, "PLATE_ATTEMPTS_RESET_GROWTH must be > 1");
   require(c.plate_relock_ratio >= 0.0, "PLATE_RELOCK_RATIO must be >= 0");
   require(c.target_fps >= 0.0 && c.max_frame_lag_sec >= 0.0,
           "TARGET_FPS and MAX_FRAME_LAG_SEC must be >= 0");
@@ -57,6 +66,16 @@ void validate(const AppConfig& c) {
   require(c.track_grace_sec >= 0.0, "TRACK_GRACE_SEC must be >= 0");
   require(c.track_pause_credit_sec >= 0.0, "TRACK_PAUSE_CREDIT_SEC must be >= 0");
   require(unit(c.event_min_travel), "EVENT_MIN_TRAVEL must be within [0, 1]");
+  require(c.parked_after_sec >= 0.0, "PARKED_AFTER_SEC must be >= 0");
+  require(c.parked_max_move >= 0.0 && c.parked_max_move < c.parked_resume_move &&
+              c.parked_resume_move <= 1.0,
+          "PARKED_MAX_MOVE and PARKED_RESUME_MOVE must satisfy 0 <= max < resume <= 1");
+  require(c.parked_max_move_box >= 0.0 && c.parked_max_move_box < c.parked_resume_move_box &&
+              c.parked_resume_move_box <= 1.0,
+          "PARKED_MAX_MOVE_BOX and PARKED_RESUME_MOVE_BOX must satisfy 0 <= max < resume <= 1");
+  require(c.parked_ocr_interval_sec >= 0.0, "PARKED_OCR_INTERVAL_SEC must be >= 0");
+  require(c.parked_ocr_max_attempts >= 0, "PARKED_OCR_MAX_ATTEMPTS must be >= 0");
+  require(c.parked_heartbeat_seconds >= 0.0, "PARKED_HEARTBEAT_SECONDS must be >= 0");
   require(c.plate_min_aspect > 0.0 && c.plate_min_aspect <= c.plate_max_aspect,
           "PLATE_MIN_ASPECT must be > 0 and <= PLATE_MAX_ASPECT");
 }
@@ -91,6 +110,8 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("min_box_h", c.min_box_h);
   r.read("vehicle_crop_padding", c.vehicle_crop_padding);
   r.read("plate_crop_padding", c.plate_crop_padding);
+  c.plate_crop_padding_y = c.plate_crop_padding;  // one value pads both ways unless ..._Y is set
+  r.read("plate_crop_padding_y", c.plate_crop_padding_y);
   r.read("tall_vehicle_area_threshold", c.tall_vehicle_area_threshold);
   r.read("tall_vehicle_slice_ratio", c.tall_vehicle_slice_ratio);
   r.read("plate_min_aspect", c.plate_min_aspect);
@@ -113,6 +134,14 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("publish_mature_only", c.publish_mature_only);
   r.read("event_heartbeat_seconds", c.event_heartbeat_seconds);
   r.read("event_min_travel", c.event_min_travel);
+  r.read("parked_after_sec", c.parked_after_sec);
+  r.read("parked_max_move", c.parked_max_move);
+  r.read("parked_resume_move", c.parked_resume_move);
+  r.read("parked_max_move_box", c.parked_max_move_box);
+  r.read("parked_resume_move_box", c.parked_resume_move_box);
+  r.read("parked_ocr_interval_sec", c.parked_ocr_interval_sec);
+  r.read("parked_ocr_max_attempts", c.parked_ocr_max_attempts);
+  r.read("parked_heartbeat_seconds", c.parked_heartbeat_seconds);
   r.read("stage1_target_size", c.stage1_target_size);
   r.read("stage2_target_size", c.stage2_target_size);
   r.read("ocr_every_n_frames", c.ocr_every_n_frames);
@@ -121,14 +150,23 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("ocr_min_crop_w", c.ocr_min_crop_w);
   r.read("ocr_min_crop_h", c.ocr_min_crop_h);
   r.read("ocr_min_sharpness", c.ocr_min_sharpness);
+  r.read("ocr_gate_crop_padding", c.ocr_gate_crop_padding);
   r.read("ocr_cpu_threads", c.ocr_cpu_threads);
   r.read("plate_regex", c.plate_regex);
   r.read("plate_positional_fix", c.plate_positional_fix);
   r.read("plate_allow_bh", c.plate_allow_bh);
+  r.read("plate_one_digit_district", c.plate_one_digit_district);
+  r.read("plate_one_digit_district_states", c.plate_one_digit_district_states);
+  r.read("plate_two_line_max_aspect", c.plate_two_line_max_aspect);
   r.read("plate_validate_state_code", c.plate_validate_state_code);
   r.read("plate_max_trim", c.plate_max_trim);
   r.read("plate_edit_penalty", c.plate_edit_penalty);
   r.read("plate_min_agreeing_reads", c.plate_min_agreeing_reads);
+  r.read("plate_consensus_min_reads", c.plate_consensus_min_reads);
+  r.read("plate_consensus_margin", c.plate_consensus_margin);
+  r.read("plate_attempts_budget", c.plate_attempts_budget);
+  r.read("plate_attempts_slow_every_n", c.plate_attempts_slow_every_n);
+  r.read("plate_attempts_reset_growth", c.plate_attempts_reset_growth);
   r.read("plate_relock_ratio", c.plate_relock_ratio);
   r.read("stitch_min_score", c.stitch_min_score);
   r.read("stitch_exclude_live", c.stitch_exclude_live);
@@ -167,10 +205,16 @@ std::string AppConfig::describe() const {
     << "CONF_PLATE=" << conf_plate << "\n"
     << "OCR_MIN_CONF=" << ocr_min_conf << "\n"
     << "PLATE_LOCK_SCORE=" << plate_lock_score << "\n"
+    << "PLATE_CROP_PADDING=" << plate_crop_padding << "\n"
+    << "PLATE_CROP_PADDING_Y=" << plate_crop_padding_y << "\n"
+    << "OCR_GATE_CROP_PADDING=" << ocr_gate_crop_padding << "\n"
     << "TRACK_GRACE_SEC=" << track_grace_sec << "\n"
     << "NEW_TRACK_MATURITY_SEC=" << new_track_maturity_sec << "\n"
     << "PUBLISH_MATURE_ONLY=" << (publish_mature_only ? "true" : "false") << "\n"
-    << "EVENT_HEARTBEAT_SECONDS=" << event_heartbeat_seconds << "\n";
+    << "EVENT_HEARTBEAT_SECONDS=" << event_heartbeat_seconds << "\n"
+    << "PARKED_AFTER_SEC=" << parked_after_sec << "\n"
+    << "PARKED_OCR_MAX_ATTEMPTS=" << parked_ocr_max_attempts << "\n"
+    << "PARKED_HEARTBEAT_SECONDS=" << parked_heartbeat_seconds << "\n";
   return o.str();
 }
 
