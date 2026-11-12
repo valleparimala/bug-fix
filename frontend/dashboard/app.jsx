@@ -51,11 +51,13 @@ const DEFAULT_TAB = TABS[0].key;
 const isKnownTab = (key) => TABS.some(t => t.key === key);
 if (DASHBOARD_MODE === 'gate') document.documentElement.setAttribute('data-theme', 'gate');
 
-// Gate wallboard header: brand, tabs, system status, date and time. Replaces the sidebar in gate mode.
+// Gate wallboard header: brand, tabs, camera count, date and time. Replaces the sidebar in gate mode.
+// The pill states how many cameras are configured, not whether they are live: nothing in the system
+// measures that yet (see "No camera health" in the README), so the header makes no health claim.
 function GateHeader({ tab, setTab, badges, cameras }){
   const [now, setNow] = React.useState(() => new Date());
   React.useEffect(() => { const i = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(i); }, []);
-  const online = cameras.filter(c => c.status !== 'offline').length;
+  const configured = cameras.length;
   return (
     <header style={{ background:'var(--ac)', color:'#ffffff', display:'flex', alignItems:'center', gap:16, padding:'0 20px', minHeight:64, flex:'0 0 auto' }}>
       <div style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 0' }}>
@@ -77,10 +79,10 @@ function GateHeader({ tab, setTab, badges, cameras }){
       </nav>
       <div style={{ marginLeft:'auto', display:'flex', alignItems:'center', gap:18, padding:'10px 0' }}>
         <div style={{ display:'flex', alignItems:'center', gap:10, background:'var(--ac-3)', borderRadius:999, padding:'8px 16px' }}>
-          <span aria-hidden="true" style={{ width:10, height:10, borderRadius:'50%', background: online > 0 ? '#5ed38a' : '#e07b2a', boxShadow:`0 0 0 4px ${online > 0 ? 'rgba(94,211,138,.25)' : 'rgba(224,123,42,.25)'}` }} />
+          <Icon name="camera" size={16} style={{ opacity:.9 }} />
           <div style={{ display:'flex', flexDirection:'column', lineHeight:1.2 }}>
-            <span style={{ fontSize:11, opacity:.8 }}>System Status</span>
-            <span style={{ fontSize:14, fontWeight:700 }}>{online > 0 ? `All systems online · ${online} camera${online === 1 ? '' : 's'} live` : 'No camera online'}</span>
+            <span style={{ fontSize:11, opacity:.8 }}>Cameras</span>
+            <span style={{ fontSize:14, fontWeight:700 }}>{configured > 0 ? `${configured} camera${configured === 1 ? '' : 's'} configured` : 'No camera configured'}</span>
           </div>
         </div>
         <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', lineHeight:1.2 }}>

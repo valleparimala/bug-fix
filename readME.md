@@ -254,15 +254,16 @@ The edge service has no port: it only connects out (cameras, RabbitMQ, the API).
 ## Gate Security Monitor (client wallboard)
 
 `DASHBOARD_MODE=gate` in `.env.example` turns the same dashboard container into the client's wallboard: no live
-video, a teal top bar with the tabs, system status, date and time. Everything on it comes from the gate ledger
-(`vehicle_sessions`, one open visit per plate, exits never invented) and the tracks the OCR left without a plate.
+video, a teal top bar with the tabs, the number of cameras configured, date and time. Everything on it comes from the
+gate ledger (`vehicle_sessions`, one open visit per plate, exits never invented) and the tracks the OCR left without
+a plate. The bar says "3 cameras configured", not "online": nothing measures camera health yet (see Known gaps).
 
 | Tab | What it shows | Data |
 | :--- | :--- | :--- |
 | **Gate Monitor** | The last vehicle at the gate (vehicle crop, ENTRY/EXIT, plate, time at the gate, details, read automatically or by operator), today's entries, exits, vehicles inside and the review count, the last ten entry/exit vehicles, and an event log (Today / All dates, plate search, event and camera filters, CSV export). | `/api/vehicle-sessions?since=<midnight>`, `?status=OPEN`, `?status=PROLONGED`, polled every 3 s |
 | **Vehicles** | Every visit with entry/exit time and camera, status and photos; date range and status filters. | same list; the full bounded list while a date range is set |
 | **Review** | *Unidentified*: tracks with a usable photo (3+ frames) but no plate; the operator types the plate (**Identify**, which runs the normal ledger: entry opens a visit, exit closes it; the card says beforehand what the ledger will do, e.g. "already inside since 09:24") or marks it **Not a vehicle** / **Already logged**. *Prolonged* and *No entry on file*: visits to look at, **Mark as reviewed**. Every button is locked until the operator's name is set; the API refuses anonymous actions. | `/api/events?unread=true`, `POST /api/events/{id}/identify`, `/dismiss`, `POST /api/vehicle-sessions/{id}/acknowledge` |
-| **Alerts** | Only what the operator acts on: cameras offline, prolonged stays, exits without entry. Acknowledging one also clears it from Review. | built from the two lists above and `/api/cameras` |
+| **Alerts** | Only what the operator acts on: prolonged stays, exits without entry (and cameras with `status = offline`, which nothing sets today). Acknowledging one also clears it from Review. | built from the two lists above and `/api/cameras` |
 | **Settings** | Operator name (saved in this browser, sent with every review action, stored on the record as `entry_read_by` / `exit_read_by` / `reviewed_by`) and the NVR list. | — |
 
 Snapshots: the archiver keeps the frame on which the plate was first read (or the sharpest detection when no plate
@@ -399,6 +400,11 @@ the scene; measure on the target hardware.
 - **ONVIF:** discovery uses raw SOAP on port 80 and has been unit-tested, but not yet against a real Hikvision or Dahua NVR.
 - **Browser stream limit:** about 6 parallel MJPEG streams per browser (HTTP/1.1 connection limit). Move to HTTP/2, WebRTC or WebSockets to lift it.
 - **Observability:** Prometheus / Grafana configs exist but are not deployed.
+- **No camera health:** `cameras.status` is written at creation and never updated; the edge reconnects a lost
+  stream silently (`CameraReader.cpp`) and reports nothing. The wallboard header therefore shows the number of
+  cameras configured, not whether they are live, and the "camera offline" alert cannot fire. Planned as its own
+  branch: a per-camera heartbeat from the edge (last frame time, published with the detections or on its own
+  queue), stored by the archiver, shown in the header, the Alerts tab and a data-freshness indicator.
 - **Operator name is a label, not a login:** the gate wallboard records review actions as "By operator (name)"
   with the name typed in Settings and kept in that browser. Anyone at the desk can type any name. Real
   identification waits for the authentication item above.
