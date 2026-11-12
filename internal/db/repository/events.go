@@ -662,13 +662,15 @@ func (r *EventRepo) IdentifyEvent(ctx context.Context, sessionID uuid.UUID, rawP
 	return visitID, nil
 }
 
-// DismissEvent takes a track out of the review queue without a plate (not a vehicle, a duplicate,
-// nothing to read). The track itself is kept.
-func (r *EventRepo) DismissEvent(ctx context.Context, sessionID uuid.UUID, operator string) error {
+// DismissEvent takes a track out of the review queue without a plate. reason says why (the wallboard's
+// "not_a_vehicle" or "already_logged": the same vehicle is in the log from another track of the same
+// pass), so split tracks can be counted later. The track itself is kept and the visit log is not touched.
+func (r *EventRepo) DismissEvent(ctx context.Context, sessionID uuid.UUID, operator string, reason string) error {
 	meta, _ := json.Marshal(map[string]interface{}{
-		"review":       "dismissed",
-		"operator":     operator,
-		"dismissed_at": time.Now().UTC().Format(time.RFC3339),
+		"review":        "dismissed",
+		"review_reason": reason,
+		"operator":      operator,
+		"dismissed_at":  time.Now().UTC().Format(time.RFC3339),
 	})
 	tag, err := r.db.Exec(ctx, `UPDATE event_sessions SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb WHERE session_id = $2`, meta, sessionID)
 	if err != nil {

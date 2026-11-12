@@ -156,6 +156,14 @@ function App(){
   const [realNotifications, setRealNotifications] = React.useState([]);
   const [vehicleSessions, setVehicleSessions] = React.useState([]);
   const [toast, setToast] = React.useState(null);
+  // One short message bottom-right, replaced by the next one; used when a locked action is tried.
+  const toastTimer = React.useRef(null);
+  const notify = React.useCallback((title, desc) => {
+    setToast({ title, desc });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
+  }, []);
+  const requireNameInSettings = React.useCallback(() => notify('Set your name first', 'Settings → Operator. Every review is saved with it.'), [notify]);
   const ackedCache = useRef(new Set(JSON.parse(localStorage.getItem('sentinel_acks') || '[]')));
   useEffect(() => {
     window.ackedCache = ackedCache.current;
@@ -331,7 +339,8 @@ function App(){
   }, [gate, vehicleSessions, cameras]);
   const acknowledgeGateAlert = (id) => {
     if (String(id).startsWith('camera-')) return; // clears itself when the camera is back
-    const by = operator || 'operator';
+    const by = operator.trim();
+    if (!by) return; // the button is locked without a name; the API refuses an anonymous review anyway
     setVehicleSessions(prev => prev.map(s => s.id === id ? { ...s, reviewed_by: by, reviewed_at: new Date().toISOString() } : s)); // optimistic; the poll confirms
     fetch(`${API_URL}/api/vehicle-sessions/${id}/acknowledge`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operator: by }) })
       .catch(e => console.error("acknowledge failed", e));
@@ -343,7 +352,7 @@ function App(){
 
     {/* ================= TOAST ================= */}
       {toast && (
-        <div style={{ position:'fixed', bottom:24, right:24, zIndex:9999, background:'var(--panel)', border:'1px solid var(--line)', boxShadow:'var(--shadow-md)', padding:'12px 18px', borderRadius:10, display:'flex', alignItems:'center', gap:12, animation:'fadein .3s ease' }}>
+        <div style={{ position:'fixed', top:80, left:'50%', transform:'translateX(-50%)', zIndex:9999, background:'var(--panel)', border:'1px solid var(--line)', boxShadow:'var(--shadow-md)', padding:'12px 18px', borderRadius:10, display:'flex', alignItems:'center', gap:12, animation:'fadein .3s ease' }}>
           <Icon name="bell" size={17} style={{ color:'var(--ac)' }} />
           <div><div style={{ fontWeight:600, color:'var(--tx)' }}>{toast.title}</div><div style={{ color:'var(--tx-3)', fontSize:12 }}>{toast.desc}</div></div>
         </div>
@@ -361,12 +370,12 @@ function App(){
      {/* ================= PAGE CONTENT ================= */}
       <main style={{ flex:1, minWidth:0, minHeight:0, height: gate ? 'auto' : '100vh', overflow:'hidden', position:'relative', background:'var(--bg-0)' }}>
         {tab === 'gate' && <GateMonitor sessions={vehicleSessions} unreadCount={unreadTracks.length} onOpenReview={openReview} onOpenVehicles={() => setTab('vehicle')} />}
-        {tab === 'review' && <ReviewQueue unread={unreadTracks} sessions={vehicleSessions} operator={operator} onOperatorChange={setOperator} onChanged={loadUnread} initialSegment={reviewSegment} key={reviewSegment} />}
+        {tab === 'review' && <ReviewQueue unread={unreadTracks} sessions={vehicleSessions} cameras={cameras} operator={operator} onOperatorChange={setOperator} onChanged={loadUnread} notify={notify} initialSegment={reviewSegment} key={reviewSegment} />}
         {tab === 'live' && <LiveFootage cameras={cameras} gridCols={gridCols} />}
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
         {tab === 'dash' && <Dashboard notifications={realNotifications} cameras={cameras} onOpenLive={() => setTab('live')} />}
         {tab === 'vehicle' && <VehicleEntryExit sessions={vehicleSessions} />}
-        {tab === 'notif' && <Notifications list={gate ? gateAlerts : realNotifications} onAcknowledge={gate ? acknowledgeGateAlert : handleAcknowledge} />}
+        {tab === 'notif' && <Notifications list={gate ? gateAlerts : realNotifications} onAcknowledge={gate ? acknowledgeGateAlert : handleAcknowledge} operator={operator} onLocked={requireNameInSettings} />}
         {tab === 'settings' && <Settings currentCategories={activeCategories} onSaveCategories={setActiveCategories} cameras={cameras} gridCols={gridCols} setGridCols={setGridCols} operator={operator} onOperatorChange={setOperator} />}
       </main>
 

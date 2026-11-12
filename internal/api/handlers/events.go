@@ -98,11 +98,19 @@ func (h *EventHandler) Resolve(w http.ResponseWriter, r *http.Request) {
 }
 
 // Review queue bodies: the operator name comes from the wallboard's Settings (no authentication
-// exists yet, so it is a label, not an identity).
+// exists yet, so it is a label, not an identity), but it is required: every record an operator
+// touches says who touched it, and an anonymous action is refused rather than filed as "operator".
 type reviewBody struct {
 	Plate    string `json:"plate"`
 	Operator string `json:"operator"`
+	Reason   string `json:"reason"` // dismiss only: why the track needs no plate
 }
+
+// Dismiss reasons the wallboard offers; stored on the track as review_reason.
+const (
+	dismissNotAVehicle   = "not_a_vehicle"  // nothing to identify in the picture
+	dismissAlreadyLogged = "already_logged" // the same vehicle is already in the log (a second track of one pass)
+)
 
 func readReviewBody(w http.ResponseWriter, r *http.Request) (reviewBody, bool) {
 	var b reviewBody
@@ -112,7 +120,16 @@ func readReviewBody(w http.ResponseWriter, r *http.Request) (reviewBody, bool) {
 	}
 	b.Operator = strings.TrimSpace(b.Operator)
 	if b.Operator == "" {
-		b.Operator = "operator"
+		http.Error(w, "operator name required", http.StatusBadRequest)
+		return b, false
+	}
+	switch b.Reason = strings.TrimSpace(b.Reason); b.Reason {
+	case "":
+		b.Reason = dismissNotAVehicle
+	case dismissNotAVehicle, dismissAlreadyLogged:
+	default:
+		http.Error(w, "unknown reason", http.StatusBadRequest)
+		return b, false
 	}
 	return b, true
 }
@@ -159,7 +176,7 @@ func (h *EventHandler) Dismiss(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.repo.DismissEvent(r.Context(), id, b.Operator); err != nil {
+	if err := h.repo.DismissEvent(r.Context(), id, b.Operator, b.Reason); err != nil {
 		reviewError(w, err)
 		return
 	}

@@ -172,11 +172,14 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
      NOTIFICATION DETAILS
      Data remains based on the same n.inc notification object.
      ============================================================ */
-  function NotifDetail({ n, onClose, onAcknowledge }) {
+  function NotifDetail({ n, onClose, onAcknowledge, operator = '', onLocked = () => {} }) {
     if (!n) return null;
     const x = n.inc || {}, camera = getCamera(n), snapshot = getSnapshot(n);
     // A camera alert clears itself when the camera is back; everything else can be acknowledged once.
     const canAck = typeof onAcknowledge === 'function' && !n.read && !String(n.id).startsWith('camera-');
+    // The gate review is saved with the operator's name: without one the button looks locked and a
+    // click asks for the name (onLocked) instead of posting.
+    const needName = GATE && !String(operator).trim();
 
     return (
       <div style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 9, boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
@@ -228,7 +231,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
 
           {/* ACTION */}
           {canAck && (
-            <button type="button" onClick={() => onAcknowledge(n.id)} style={{ marginTop: 20, width: '100%', height: 40, borderRadius: 8, background: 'var(--ac)', color: '#ffffff', fontSize: 13, fontWeight: 600 }}>
+            <button type="button" aria-disabled={needName} onClick={() => needName ? onLocked() : onAcknowledge(n.id)} style={{ marginTop: 20, width: '100%', height: 40, borderRadius: 8, background: 'var(--ac)', color: '#ffffff', fontSize: 13, fontWeight: 600, opacity: needName ? .5 : 1, cursor: needName ? 'not-allowed' : 'pointer' }}>
               {GATE ? 'Mark as reviewed' : 'Acknowledge'}
             </button>
           )}
@@ -242,7 +245,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
      Keeps the original real: list, date filtering, active category
      filtering, camera filtering, type filtering
      ============================================================ */
-  function Notifications({ list = [], onAcknowledge }) {
+  function Notifications({ list = [], onAcknowledge, operator = '', onLocked }) {
     /* Original state behavior retained. The gate wallboard starts on every open item, whatever day
        it is from: a vehicle that came in yesterday and is still inside must be on the list. */
     const [allDays, setAllDays] = useState(GATE);
@@ -395,7 +398,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
         {/* DETAILS — ONLY AFTER CLICK */}
           {selected && (
             <div style={{ position: 'sticky', top: 30, alignSelf: 'start', maxHeight: 'calc(100vh - 60px)', overflowY: 'auto', paddingRight: 4 }}>
-              <NotifDetail n={selected} onClose={() => setSelectedId(null)} onAcknowledge={onAcknowledge} />
+              <NotifDetail n={selected} onClose={() => setSelectedId(null)} onAcknowledge={onAcknowledge} operator={operator} onLocked={onLocked} />
             </div>
           )}
         </div>

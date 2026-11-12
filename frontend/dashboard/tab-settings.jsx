@@ -178,7 +178,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
           <input id="operator-name" value={operator} onChange={e => onOperatorChange(e.target.value)} placeholder="e.g. Ravi" maxLength={60}
             style={{ width:320, height:42, padding:'0 14px', fontSize:15, color:'var(--tx)', background:'var(--panel-2)', border:`1px solid ${operator ? 'var(--line)' : 'var(--warn)'}`, borderRadius:8, outline:'none' }} />
           <div style={{ marginTop:12, fontSize:12.5, color: operator ? 'var(--ok)' : 'var(--warn)', fontWeight:600 }}>
-            {operator ? `Review actions will be recorded as "By operator (${operator})".` : 'No name yet: review actions would be recorded as "operator".'}
+            {operator ? `Review actions will be recorded as "By operator (${operator})".` : 'No name yet: Identify, Not a vehicle, Already logged and Mark as reviewed stay locked until you type one.'}
           </div>
         </div>
       </div>

@@ -513,11 +513,18 @@ func TestReviewQueueIdentifyAndDismiss(t *testing.T) {
 	if _, err := events.IdentifyEvent(ctx, uuid.New(), "KA05MJ1234", "Ravi"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("identify unknown track: err=%v, want ErrNotFound", err)
 	}
-	if err := events.DismissEvent(ctx, dismissMe, "Ravi"); err != nil {
+	if err := events.DismissEvent(ctx, dismissMe, "Ravi", "already_logged"); err != nil {
 		t.Fatalf("dismiss: %v", err)
 	}
 	if q = listed(); len(q) != 0 {
 		t.Errorf("queue after identify + dismiss = %v, want empty", q)
+	}
+	var dismissed map[string]any
+	if err := pool.QueryRow(ctx, `SELECT metadata FROM event_sessions WHERE session_id = $1`, dismissMe).Scan(&dismissed); err != nil {
+		t.Fatal(err)
+	}
+	if dismissed["review"] != "dismissed" || dismissed["review_reason"] != "already_logged" || dismissed["operator"] != "Ravi" {
+		t.Errorf("track metadata after dismiss = %v", dismissed)
 	}
 
 	plate := "KA05MJ1234"
