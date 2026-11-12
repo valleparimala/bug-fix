@@ -69,9 +69,9 @@ func TestGatePlateSessions(t *testing.T) {
 	now := time.Now()
 	read := func(cam uuid.UUID, plate string, at time.Time) (uuid.UUID, string) {
 		t.Helper()
-		id, role, err := events.ProcessLicensePlate(ctx, plate, "truck", cam, at, at, nil, nil)
+		id, role, err := events.ProcessLicensePlate(ctx, plate, "truck", cam, at, at, nil, nil, uuid.Nil)
 		if err != nil {
-			t.Fatalf("ProcessLicensePlate(%q): %v", plate, err)
+			t.Fatalf("ProcessLicensePlate(%q, uuid.Nil): %v", plate, err)
 		}
 		return id, role
 	}
@@ -175,9 +175,9 @@ func TestOneOpenVisitPerPlate(t *testing.T) {
 	// presence: when the vehicle's current presence at the camera began.
 	readDuring := func(cam uuid.UUID, plate string, at, presence time.Time) uuid.UUID {
 		t.Helper()
-		id, _, err := events.ProcessLicensePlate(ctx, plate, "car", cam, at, presence, nil, nil)
+		id, _, err := events.ProcessLicensePlate(ctx, plate, "car", cam, at, presence, nil, nil, uuid.Nil)
 		if err != nil {
-			t.Fatalf("ProcessLicensePlate(%q): %v", plate, err)
+			t.Fatalf("ProcessLicensePlate(%q, uuid.Nil): %v", plate, err)
 		}
 		return id
 	}
@@ -251,7 +251,7 @@ func TestOneOpenVisitPerPlate(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			id, _, err := events.ProcessLicensePlate(ctx, racer, "car", lane1, time.Now(), time.Now(), nil, nil)
+			id, _, err := events.ProcessLicensePlate(ctx, racer, "car", lane1, time.Now(), time.Now(), nil, nil, uuid.Nil)
 			if err != nil {
 				t.Errorf("concurrent read: %v", err)
 			}
@@ -429,15 +429,15 @@ func TestSnapshotBoxFollowsTheKeptImage(t *testing.T) {
 	plate := "KA07BX1234" // a valid Indian plate; the cleanup above removes the visit by camera
 	img, first, later := strPtr("/media/snapshots/box-test.jpg"), &models.BBox{X: 10, Y: 20, W: 30, H: 40}, &models.BBox{X: 50, Y: 50, W: 45, H: 45}
 	now := time.Now()
-	id, _, err := events.ProcessLicensePlate(ctx, plate, "truck", entry, now, now, img, first)
+	id, _, err := events.ProcessLicensePlate(ctx, plate, "truck", entry, now, now, img, first, uuid.Nil)
 	if err != nil || id == uuid.Nil {
 		t.Fatalf("entry: id=%v err=%v", id, err)
 	}
-	if _, _, err := events.ProcessLicensePlate(ctx, plate, "truck", entry, now.Add(2*time.Second), now, img, later); err != nil {
+	if _, _, err := events.ProcessLicensePlate(ctx, plate, "truck", entry, now.Add(2*time.Second), now, img, later, uuid.Nil); err != nil {
 		t.Fatal(err)
 	}
 	exitImg, exitBox := strPtr("/media/snapshots/box-test-out.jpg"), &models.BBox{X: 1, Y: 2, W: 3, H: 4}
-	if _, _, err := events.ProcessLicensePlate(ctx, plate, "truck", exit, now.Add(time.Minute), now.Add(time.Minute), exitImg, exitBox); err != nil {
+	if _, _, err := events.ProcessLicensePlate(ctx, plate, "truck", exit, now.Add(time.Minute), now.Add(time.Minute), exitImg, exitBox, uuid.Nil); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := events.ListVehicleSessions(ctx, VehicleSessionFilter{Plate: &plate})
@@ -543,5 +543,76 @@ func TestReviewQueueIdentifyAndDismiss(t *testing.T) {
 	visits, _ = events.ListVehicleSessions(ctx, VehicleSessionFilter{Plate: &plate})
 	if visits[0].ReviewedBy == nil || *visits[0].ReviewedBy != "Ravi" || visits[0].ReviewedAt == nil || visits[0].Status != "OPEN" {
 		t.Errorf("acknowledged visit = %+v; want reviewed_by Ravi with a time and the status untouched", visits[0])
+	}
+}
+
+// A visit remembers the track that recorded each side (the first one wins) and the API reports how
+// long the vehicle stood at that camera from the track: its length once it has closed, "live" before.
+func TestVisitKeepsTrackLinksAndDwell(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	cams, events := NewCameraRepo(pool), NewEventRepo(pool)
+	if _, err := events.EnsureOneOpenVisit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entry := newGateCamera(t, ctx, cams, "it-dwell-in-"+uuid.NewString()[:8], "entry")
+	exit := newGateCamera(t, ctx, cams, "it-dwell-out-"+uuid.NewString()[:8], "exit")
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM vehicle_sessions WHERE entry_camera_id = $1 OR exit_camera_id = $2`, entry, exit)
+		_, _ = pool.Exec(ctx, `DELETE FROM event_sessions WHERE camera_id IN ($1, $2)`, entry, exit)
+		_, _ = pool.Exec(ctx, `DELETE FROM cameras WHERE id IN ($1, $2)`, entry, exit)
+	})
+	plate := "TS09FT7218"
+	now := time.Now().Truncate(time.Second)
+	track := func(cam uuid.UUID, at time.Time) uuid.UUID {
+		s := models.EventSession{SessionID: uuid.New(), CameraID: cam, ClassName: "truck", Severity: models.SeverityLow,
+			Status: "active", StartedAt: at, PeakConfidence: 0.9, FrameCount: 1, Metadata: []byte(`{}`)}
+		if err := events.CreateSession(ctx, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s.SessionID
+	}
+	in1, in2, out := track(entry, now), track(entry, now.Add(5*time.Second)), track(exit, now.Add(time.Minute))
+	if id, _, err := events.ProcessLicensePlate(ctx, plate, "truck", entry, now, now, nil, nil, in1); err != nil || id == uuid.Nil {
+		t.Fatalf("entry: id=%v err=%v", id, err)
+	}
+	// a second read of the open visit from another track keeps the first link
+	if _, _, err := events.ProcessLicensePlate(ctx, plate, "truck", entry, now.Add(5*time.Second), now.Add(5*time.Second), nil, nil, in2); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := events.ProcessLicensePlate(ctx, plate, "truck", exit, now.Add(time.Minute), now.Add(time.Minute), nil, nil, out); err != nil {
+		t.Fatal(err)
+	}
+	var gotIn, gotOut *uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT entry_session_id, exit_session_id FROM vehicle_sessions WHERE plate_number = $1 AND entry_camera_id = $2`, plate, entry).Scan(&gotIn, &gotOut); err != nil {
+		t.Fatal(err)
+	}
+	if gotIn == nil || *gotIn != in1 || gotOut == nil || *gotOut != out {
+		t.Fatalf("track links = %v / %v, want %v / %v", gotIn, gotOut, in1, out)
+	}
+	// the entry track closed 14 s after it started; the exit track is still open, last seen 6 s in
+	if err := events.UpdateSession(ctx, in1, now.Add(14*time.Second), 14, 0.9, 20); err != nil {
+		t.Fatal(err)
+	}
+	if err := events.TouchSession(ctx, out, now.Add(time.Minute+6*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	// a closed track keeps its end, an older sighting never moves the count back
+	if err := events.TouchSession(ctx, in1, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := events.TouchSession(ctx, out, now.Add(time.Minute+2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := events.ListVehicleSessions(ctx, VehicleSessionFilter{Plate: &plate})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("list: %d rows, err=%v", len(rows), err)
+	}
+	got := rows[0]
+	if got.EntryDwellSeconds == nil || *got.EntryDwellSeconds != 14 || got.EntryDwellLive {
+		t.Errorf("entry dwell = %v live=%v, want 14 / false", got.EntryDwellSeconds, got.EntryDwellLive)
+	}
+	if got.ExitDwellSeconds == nil || *got.ExitDwellSeconds != 6 || !got.ExitDwellLive {
+		t.Errorf("exit dwell = %v live=%v, want 6 / true", got.ExitDwellSeconds, got.ExitDwellLive)
 	}
 }

@@ -64,6 +64,14 @@
       const text = hours > 0 ? `${hours}h ${minutes}m` : minutes > 0 ? `${minutes}m ${secs}s` : `${secs}s`;
       return (item.status === "OPEN" || item.status === "PROLONGED") ? `${text} so far` : text;
     };
+    // How long the vehicle stood at the camera (its track's first to last sighting). "live" means it
+    // is still in front of the camera and the count is still running.
+    const atGateText = (seconds, live) => {
+      if (seconds == null) return "—";
+      const s = Math.round(seconds), m = Math.floor(s / 60);
+      const text = s < 60 ? `${s}s` : m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+      return live ? `${text} so far` : text;
+    };
 
     /* ==========================================================
        STRICT FILTERING
@@ -266,6 +274,8 @@
                 <VehicleDetailRow label="Entry Time" value={formatDateTime(selected.entry_time)} />
                 <VehicleDetailRow label="Exit Time" value={formatDateTime(selected.exit_time)} />
                 <VehicleDetailRow label="Duration" value={formatDuration(selected)} />
+                <VehicleDetailRow label="At entry gate" value={atGateText(selected.entry_dwell_seconds, selected.entry_dwell_live)} />
+                <VehicleDetailRow label="At exit gate" value={atGateText(selected.exit_dwell_seconds, selected.exit_dwell_live)} />
               </div>
             </div>
           )}

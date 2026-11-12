@@ -41,12 +41,29 @@
     return fmtDate(date);
   };
 
+  // "14 s", "2 min 05 s", "1 h 02 min": how long the vehicle stood in front of the camera.
+  const fmtDwell = (sec) => {
+    const s = Math.max(0, Math.round(sec)), m = Math.floor(s / 60);
+    if (s < 60) return `${s} s`;
+    if (m < 60) return `${m} min ${String(s % 60).padStart(2, "0")} s`;
+    return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+  };
+  // While the vehicle's track is open the count runs (the archiver records the last sighting every
+  // few seconds, so it never runs on after the vehicle has left); once the track has closed it is final.
+  const atGate = (e) => e.dwell == null ? null : e.live ? `At the gate for ${fmtDwell(e.dwell)} so far` : `Stayed at the gate for ${fmtDwell(e.dwell)}`;
+  const atGateShort = (e) => e.dwell == null ? "—" : e.live ? `${fmtDwell(e.dwell)} so far` : fmtDwell(e.dwell);
+  const insideFor = (session, now) => {
+    if (!session.entry_time || !["OPEN", "PROLONGED"].includes(session.status)) return null;
+    const m = Math.floor((now - new Date(session.entry_time)) / 60000);
+    return m < 1 ? "Inside < 1 min" : m < 60 ? `Inside ${m} min` : `Inside ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+  };
+
   // One session -> its ENTRY and/or EXIT events, newest first across all sessions.
   const toGateEvents = (sessions) => {
     const events = [];
     for (const s of sessions) {
-      if (s.entry_time) events.push({ key: `${s.id}:entry`, type: "ENTRY", at: new Date(s.entry_time), camera: s.entry_camera_name, image: s.entry_image, box: s.entry_box, session: s });
-      if (s.exit_time) events.push({ key: `${s.id}:exit`, type: "EXIT", at: new Date(s.exit_time), camera: s.exit_camera_name, image: s.exit_image, box: s.exit_box, session: s });
+      if (s.entry_time) events.push({ key: `${s.id}:entry`, type: "ENTRY", at: new Date(s.entry_time), camera: s.entry_camera_name, image: s.entry_image, box: s.entry_box, dwell: s.entry_dwell_seconds, live: !!s.entry_dwell_live, session: s });
+      if (s.exit_time) events.push({ key: `${s.id}:exit`, type: "EXIT", at: new Date(s.exit_time), camera: s.exit_camera_name, image: s.exit_image, box: s.exit_box, dwell: s.exit_dwell_seconds, live: !!s.exit_dwell_live, session: s });
     }
     return events.filter(e => !Number.isNaN(e.at.getTime())).sort((a, b) => b.at - a.at);
   };
@@ -78,7 +95,7 @@
     </div>
   );
 
-  const LastVehicleCard = ({ event }) => {
+  const LastVehicleCard = ({ event, now }) => {
     if (!event) {
       return (
         <div style={{ aspectRatio: "16 / 9", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--tx-3)", fontSize: 14, background: "var(--panel-2)", borderRadius: 8 }}>
@@ -87,6 +104,8 @@
       );
     }
     const ev = EVENT_META[event.type];
+    const gate = atGate(event), inside = event.type === "ENTRY" ? insideFor(event.session, now) : null;
+    const chip = { background: "rgba(0,0,0,.65)", color: "#ffffff", fontSize: 13, padding: "5px 10px", borderRadius: 4 };
     return (
       <div style={{ position: "relative", flex: 1, aspectRatio: "16 / 9", background: "var(--panel-3)", borderRadius: 8, overflow: "hidden" }}>
         {event.image
@@ -94,7 +113,11 @@
           : <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--tx-3)", fontSize: 13 }}>No snapshot</div>}
         <div className="mono" style={{ position: "absolute", left: 16, top: 16, background: ev.bg, color: ev.color, fontWeight: 700, fontSize: 18, letterSpacing: ".12em", padding: "7px 16px", borderRadius: 6 }}>{ev.label}</div>
         <div className="mono" style={{ position: "absolute", left: 16, bottom: 16, background: "#ffffff", color: "#111111", border: "3px solid #111111", borderRadius: 6, padding: "5px 16px", fontWeight: 700, fontSize: 28, letterSpacing: ".1em" }}>{spacedPlate(event.session.license_plate)}</div>
-        <div className="mono" style={{ position: "absolute", right: 16, bottom: 16, background: "rgba(0,0,0,.65)", color: "#ffffff", fontSize: 13, padding: "5px 10px", borderRadius: 4 }}>{fmtDate(event.at)} {fmtTimeS(event.at)}</div>
+        <div style={{ position: "absolute", right: 16, bottom: 16, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+          {inside && <span style={{ ...chip, background: "var(--ac)", fontWeight: 600 }}>{inside}</span>}
+          {gate && <span style={{ ...chip, fontWeight: 600 }}>{gate}</span>}
+          <span className="mono" style={chip}>{fmtDate(event.at)} {fmtTimeS(event.at)}</span>
+        </div>
       </div>
     );
   };
@@ -194,7 +217,7 @@
                 {last.camera || "Gate"} · {ago(last.at, now)}
                 {pinned && <button type="button" onClick={() => setPinnedKey(null)} style={{ fontSize: 12, fontWeight: 600, color: "var(--ac)", padding: "3px 9px", border: "1px solid var(--line)", borderRadius: 6, background: "var(--panel-2)" }}>Back to latest</button>}
               </span>)}>
-            <LastVehicleCard event={last} />
+            <LastVehicleCard event={last} now={now} />
           </Panel>
 
           <Panel title="Details" pad={16} bodyStyle={{ display: "flex", flexDirection: "column" }}>
@@ -207,6 +230,8 @@
                 <DetailRow label="Date">{fmtDate(last.at)}</DetailRow>
                 <DetailRow label="Time"><span className="mono">{fmtTimeS(last.at)}</span></DetailRow>
                 <DetailRow label="Visit">{status ? <span style={{ color: status.color }}>{status.label}</span> : last.session.status}</DetailRow>
+                <DetailRow label="Time at gate">{atGateShort(last)}</DetailRow>
+                {last.type === "ENTRY" && insideFor(last.session, now) && <DetailRow label="Inside for">{insideFor(last.session, now).replace("Inside ", "")}</DetailRow>}
                 <DetailRow label="Read" last>{(() => { const by = last.type === "ENTRY" ? last.session.entry_read_by : last.session.exit_read_by; return by ? `By operator (${by})` : "Automatic"; })()}</DetailRow>
               </div>
             ) : <div style={{ fontSize: 13, color: "var(--tx-3)" }}>Details of the last vehicle appear here.</div>}

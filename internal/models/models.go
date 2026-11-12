@@ -104,6 +104,7 @@ type EventSession struct {
 	Severity        Severity    `json:"severity" db:"severity"`
 	Status          string      `json:"status" db:"status"` // active | cooling_down | closed
 	StartedAt       time.Time   `json:"started_at" db:"started_at"`
+	LastSeenAt      *time.Time  `json:"last_seen_at,omitempty" db:"last_seen_at"` // last sighting while open (touched every few seconds)
 	EndedAt         *time.Time  `json:"ended_at,omitempty" db:"ended_at"`
 	DurationSeconds float64     `json:"duration_seconds,omitempty" db:"duration_seconds"`
 	PeakConfidence  float64     `json:"peak_confidence" db:"peak_confidence"`
@@ -137,6 +138,13 @@ type VehicleSession struct {
 	ExitReadBy      *string    `json:"exit_read_by,omitempty"`
 	ReviewedBy      *string    `json:"reviewed_by,omitempty"` // prolonged / orphan visit seen by an operator
 	ReviewedAt      *time.Time `json:"reviewed_at,omitempty"`
+	// How long the vehicle stood in front of the camera: its track's first sighting to its last one.
+	// While the track is open (`*_dwell_live` true, the vehicle is still at the camera) this is the count
+	// so far, a few seconds behind; once the track has closed it is final. Nil when the track is unknown.
+	EntryDwellSeconds *int64 `json:"entry_dwell_seconds,omitempty"`
+	EntryDwellLive    bool   `json:"entry_dwell_live,omitempty"`
+	ExitDwellSeconds  *int64 `json:"exit_dwell_seconds,omitempty"`
+	ExitDwellLive     bool   `json:"exit_dwell_live,omitempty"`
 	DurationSeconds int64      `json:"duration_seconds"`
 	Status          string     `json:"status"`
 }

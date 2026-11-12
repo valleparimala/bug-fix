@@ -175,19 +175,30 @@ func (r *EventRepo) CreateSession(ctx context.Context, s *models.EventSession) e
 	return r.db.QueryRow(ctx, `
 		INSERT INTO event_sessions (
 			session_id, camera_id, class_name, severity,
-			status, started_at, peak_confidence, frame_count,
+			status, started_at, last_seen_at, peak_confidence, frame_count,
 			thumbnail_key, metadata
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (session_id) DO UPDATE SET
 			metadata = EXCLUDED.metadata,
 			peak_confidence = GREATEST(event_sessions.peak_confidence, EXCLUDED.peak_confidence),
 			frame_count = EXCLUDED.frame_count
 		RETURNING created_at`,
 		s.SessionID, s.CameraID, s.ClassName, s.Severity,
-		s.Status, s.StartedAt, s.PeakConfidence, s.FrameCount,
+		s.Status, s.StartedAt, s.LastSeenAt, s.PeakConfidence, s.FrameCount,
 		s.ThumbnailKey, s.Metadata).
 		Scan(&s.CreatedAt)
+}
+
+// TouchSession records that an open session's vehicle was still in view at lastSeen. The archiver calls
+// it a few seconds apart per track (not per frame), so the dashboard can count the time at the gate
+// while the track is open. A closed session keeps its ended_at.
+func (r *EventRepo) TouchSession(ctx context.Context, sessionID uuid.UUID, lastSeen time.Time) error {
+	_, err := r.db.Exec(ctx, `
+		UPDATE event_sessions SET last_seen_at = $1
+		WHERE session_id = $2 AND status <> 'closed' AND (last_seen_at IS NULL OR last_seen_at < $1)`,
+		lastSeen, sessionID)
+	return err
 }
 
 // UpdateSession closes a session, calculating its final duration on expiration
@@ -257,8 +268,9 @@ func (r *EventRepo) EnsureOneOpenVisit(ctx context.Context) (int64, error) {
 // ProcessLicensePlate records a plate read at a gate camera in the vehicle sessions. presenceStart is when
 // the vehicle's current presence at this camera began (the incident's start): it tells a vehicle that has
 // been standing at an entry camera since before its visit became PROLONGED from one that came back.
-// EnsureGateColumns adds the columns of migrations 003 and 004 (snapshot boxes, review fields) to
-// databases created before they existed. Idempotent; the archiver calls it at start-up.
+// EnsureGateColumns adds the columns of migrations 003, 004 and 005 (snapshot boxes, review fields,
+// track links, last sighting) to databases created before they existed. Idempotent; the archiver calls
+// it at start-up.
 func (r *EventRepo) EnsureGateColumns(ctx context.Context) error {
 	_, err := r.db.Exec(ctx, `ALTER TABLE vehicle_sessions
 		ADD COLUMN IF NOT EXISTS entry_box JSONB,
@@ -266,21 +278,32 @@ func (r *EventRepo) EnsureGateColumns(ctx context.Context) error {
 		ADD COLUMN IF NOT EXISTS entry_read_by TEXT,
 		ADD COLUMN IF NOT EXISTS exit_read_by TEXT,
 		ADD COLUMN IF NOT EXISTS reviewed_by TEXT,
-		ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ`)
+		ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ,
+		ADD COLUMN IF NOT EXISTS entry_session_id UUID,
+		ADD COLUMN IF NOT EXISTS exit_session_id UUID`)
 	if err != nil {
+		return fmt.Errorf("gate columns: %w", err)
+	}
+	if _, err := r.db.Exec(ctx, `ALTER TABLE event_sessions ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ`); err != nil {
 		return fmt.Errorf("gate columns: %w", err)
 	}
 	return nil
 }
 
 // imageBox is where the vehicle is in imageURL (percent of the frame); nil when unknown.
-func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time, presenceStart time.Time, imageURL *string, imageBox *models.BBox) (uuid.UUID, string, error) {
+// trackID is the track (event_sessions.session_id) this read came from, uuid.Nil when unknown; the
+// visit keeps the first track of each side, so the dashboard can show how long the vehicle stood there.
+func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, vehicleType string, cameraID uuid.UUID, capturedAt time.Time, presenceStart time.Time, imageURL *string, imageBox *models.BBox, trackID uuid.UUID) (uuid.UUID, string, error) {
 	// 1. Repair OCR look-alikes by position and reject anything that is not an Indian plate
 	plate, ok := platefmt.Normalize(rawPlate)
 	if !ok {
 		return uuid.Nil, "ignored", nil
 	}
 	plateCanon := platefmt.Canon(plate)
+	var track *uuid.UUID
+	if trackID != uuid.Nil {
+		track = &trackID
+	}
 	// 2. Determine Gate Role
 	// Legacy rows hold 'none' (the column default) or a differently written role ("Entry"): read them as the
 	// role they mean instead of failing every plate of that camera. The API only accepts the three roles.
@@ -302,7 +325,7 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 	case "exit":
 		err = tx.QueryRow(ctx, withCanon(`
 			UPDATE vehicle_sessions
-			SET session_status = 'CLOSED', exit_time = $1, exit_camera_id = $2,  exit_image = $3, updated_at = NOW()
+			SET session_status = 'CLOSED', exit_time = $1, exit_camera_id = $2,  exit_image = $3, exit_session_id = $6, updated_at = NOW()
 			WHERE id = (
 				SELECT id FROM vehicle_sessions
 				WHERE session_status IN ('OPEN', 'PROLONGED')
@@ -310,7 +333,7 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 				ORDER BY (plate_number = $4::text) DESC, entry_time DESC LIMIT 1
 				FOR UPDATE SKIP LOCKED
 			)
-			RETURNING id`), capturedAt, cameraID, imageURL, plate, plateCanon).Scan(&sessionID)
+			RETURNING id`), capturedAt, cameraID, imageURL, plate, plateCanon, track).Scan(&sessionID)
 		if err == nil {
 			slog.Info("exit recorded", "plate", plate, "visit", sessionID, "camera", cameraID)
 		}
@@ -347,15 +370,15 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 				// 2. Already logged! Just refresh timestamp, DO NOT insert duplicate row
 				_, err = tx.Exec(ctx, `
 					UPDATE vehicle_sessions
-					SET exit_time = $1, exit_image = COALESCE(exit_image, $2), updated_at = NOW()
+					SET exit_time = $1, exit_image = COALESCE(exit_image, $2), exit_session_id = COALESCE(exit_session_id, $4), updated_at = NOW()
 					WHERE id = $3`,
-					capturedAt, imageURL, sessionID)
+					capturedAt, imageURL, sessionID, track)
 			} else if errors.Is(err, pgx.ErrNoRows) {
 				// 3. Brand new orphan: INSERT once with entry_time = NULL
 				err = tx.QueryRow(ctx, `
-					INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, exit_camera_id, exit_time, entry_time, session_status, exit_image, updated_at)
-					VALUES ($1, $2, 'unregistered_exit', $3, $4, NULL, 'ORPHAN_EXIT', $5, NOW())
-					RETURNING id`, vehicleType, plate, cameraID, capturedAt, imageURL).Scan(&sessionID)
+					INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, exit_camera_id, exit_time, entry_time, session_status, exit_image, exit_session_id, updated_at)
+					VALUES ($1, $2, 'unregistered_exit', $3, $4, NULL, 'ORPHAN_EXIT', $5, $6, NOW())
+					RETURNING id`, vehicleType, plate, cameraID, capturedAt, imageURL, track).Scan(&sessionID)
 				if err == nil {
 					slog.Info("orphan exit recorded", "plate", plate, "visit", sessionID, "camera", cameraID)
 				}
@@ -385,9 +408,9 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 		case err == nil:
 			_, err = tx.Exec(ctx, `
 				UPDATE vehicle_sessions
-				SET entry_image = COALESCE(entry_image, $2), updated_at = NOW()
+				SET entry_image = COALESCE(entry_image, $2), entry_session_id = COALESCE(entry_session_id, $3), updated_at = NOW()
 				WHERE id = $1`,
-				sessionID, imageURL)
+				sessionID, imageURL, track)
 			if err == nil {
 				slog.Info("entry already open", "plate", plate, "stored_plate", existingPlate, "visit", sessionID, "camera", cameraID)
 			}
@@ -396,11 +419,11 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 			// the same plate into a refresh of the visit the first one created.
 			var inserted bool
 			err = tx.QueryRow(ctx, withCanon(`
-				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, entry_image, updated_at)
-				VALUES ($1, $2, 'authorized', $3, $4, 'OPEN', $5, NOW())
+				INSERT INTO vehicle_sessions (vehicle_type, plate_number, authorization_status, entry_camera_id, entry_time, session_status, entry_image, entry_session_id, updated_at)
+				VALUES ($1, $2, 'authorized', $3, $4, 'OPEN', $5, $6, NOW())
 				ON CONFLICT (({canon})) WHERE `+openVisit+`
 				DO UPDATE SET updated_at = NOW()
-				RETURNING id, (xmax = 0)`), vehicleType, plate, cameraID, capturedAt, imageURL).Scan(&sessionID, &inserted)
+				RETURNING id, (xmax = 0)`), vehicleType, plate, cameraID, capturedAt, imageURL, track).Scan(&sessionID, &inserted)
 			if err == nil && inserted {
 				slog.Info("entry recorded", "plate", plate, "visit", sessionID, "camera", cameraID)
 			} else if err == nil {
@@ -520,10 +543,18 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context, f VehicleSessionFil
 					WHEN v.entry_time IS NOT NULL THEN EXTRACT(EPOCH FROM (NOW() - v.entry_time))::bigint
 					ELSE 0
 				END, 0
-			) AS duration_seconds
+			) AS duration_seconds,
+			-- how long the vehicle stood at each camera: its track's first sighting to its last one so far
+			-- (the archiver touches last_seen_at while the track is open) or to its end once it closed
+			EXTRACT(EPOCH FROM (COALESCE(t1.ended_at, t1.last_seen_at, t1.started_at) - t1.started_at))::bigint AS entry_dwell_seconds,
+			(t1.session_id IS NOT NULL AND t1.ended_at IS NULL) AS entry_dwell_live,
+			EXTRACT(EPOCH FROM (COALESCE(t2.ended_at, t2.last_seen_at, t2.started_at) - t2.started_at))::bigint AS exit_dwell_seconds,
+			(t2.session_id IS NOT NULL AND t2.ended_at IS NULL) AS exit_dwell_live
 		FROM vehicle_sessions v
 		LEFT JOIN cameras c1 ON c1.id = v.entry_camera_id
 		LEFT JOIN cameras c2 ON c2.id = v.exit_camera_id
+		LEFT JOIN event_sessions t1 ON t1.session_id = v.entry_session_id
+		LEFT JOIN event_sessions t2 ON t2.session_id = v.exit_session_id
 		WHERE v.session_status <> 'DUPLICATE' -- copies cleaned up by EnsureOneOpenVisit
 		  AND ($1::timestamptz IS NULL OR v.entry_time >= $1 OR v.exit_time >= $1)
 		  AND ($2::text IS NULL OR v.session_status = $2)
@@ -543,6 +574,7 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context, f VehicleSessionFil
 			&s.EntryCameraID, &s.ExitCameraID, &s.EntryCameraName, &s.ExitCameraName,
 			&s.Status, &s.EntryImage, &s.ExitImage, &s.EntryBox, &s.ExitBox,
 			&s.EntryReadBy, &s.ExitReadBy, &s.ReviewedBy, &s.ReviewedAt, &s.DurationSeconds,
+			&s.EntryDwellSeconds, &s.EntryDwellLive, &s.ExitDwellSeconds, &s.ExitDwellLive,
 		)
 		if err == nil { sessions = append(sessions, s) }
 	}
@@ -603,7 +635,7 @@ func (r *EventRepo) IdentifyEvent(ctx context.Context, sessionID uuid.UUID, rawP
 			box = &b
 		}
 	}
-	visitID, gateRole, err := r.ProcessLicensePlate(ctx, plate, className, cameraID, startedAt, startedAt, snapshot, box)
+	visitID, gateRole, err := r.ProcessLicensePlate(ctx, plate, className, cameraID, startedAt, startedAt, snapshot, box, sessionID)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("identify: ledger: %w", err)
 	}

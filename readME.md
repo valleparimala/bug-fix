@@ -259,7 +259,7 @@ video, a teal top bar with the tabs, system status, date and time. Everything on
 
 | Tab | What it shows | Data |
 | :--- | :--- | :--- |
-| **Gate Monitor** | The last vehicle at the gate (vehicle crop, ENTRY/EXIT, plate, details, read automatically or by operator), today's entries, exits, vehicles inside and the review count, the last ten entry/exit vehicles, and an event log (Today / All dates, plate search, event and camera filters, CSV export). | `/api/vehicle-sessions?since=<midnight>`, `?status=OPEN`, `?status=PROLONGED`, polled every 3 s |
+| **Gate Monitor** | The last vehicle at the gate (vehicle crop, ENTRY/EXIT, plate, time at the gate, details, read automatically or by operator), today's entries, exits, vehicles inside and the review count, the last ten entry/exit vehicles, and an event log (Today / All dates, plate search, event and camera filters, CSV export). | `/api/vehicle-sessions?since=<midnight>`, `?status=OPEN`, `?status=PROLONGED`, polled every 3 s |
 | **Vehicles** | Every visit with entry/exit time and camera, status and photos; date range and status filters. | same list; the full bounded list while a date range is set |
 | **Review** | *Unidentified*: tracks with a usable photo (3+ frames) but no plate; the operator types the plate (**Identify**, which runs the normal ledger: entry opens a visit, exit closes it) or marks it **Not a vehicle**. *Prolonged* and *No entry on file*: visits to look at, **Mark as reviewed**. | `/api/events?unread=true`, `POST /api/events/{id}/identify`, `/dismiss`, `POST /api/vehicle-sessions/{id}/acknowledge` |
 | **Alerts** | Only what the operator acts on: cameras offline, prolonged stays, exits without entry. Acknowledging one also clears it from Review. | built from the two lists above and `/api/cameras` |
@@ -270,7 +270,7 @@ is read) and its vehicle box (`entry_box` / `exit_box`, `metadata.snapshot_box`)
 the vehicle, not the whole scene. On the clips this gave 7 better / 8 equal / 0 worse photos out of 15; the unread
 share was 3 of 17 tracks on the Gate IN clip (about 12 % of vehicles with a usable photo).
 
-Schema: `migrations/003_snapshot_boxes.sql` and `004_review_columns.sql` for fresh installs; the archiver also
+Schema: `migrations/003_snapshot_boxes.sql`, `004_review_columns.sql` and `005_track_links.sql` for fresh installs; the archiver also
 adds the columns at start-up (`ADD COLUMN IF NOT EXISTS`) so an existing database needs no manual step.
 
 Test footage note: a looping clip camera replays the same vehicles every loop, so the review queue and the alerts

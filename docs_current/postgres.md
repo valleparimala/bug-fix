@@ -25,11 +25,11 @@ The schema is created by `migrations/001_initial.sql` (tables) and `migrations/0
 
 ### `event_sessions`
 One row per tracked occurrence (a vehicle or object seen over time).
-`session_id`, `camera_id`, `class_name`, `severity` (`low`/`warning`/`critical`), `status` (`active`/`cooling_down`/`closed`), `started_at`, `ended_at`, `duration_seconds`, `peak_confidence`, `frame_count`, `metadata` (JSONB: plate, situations), `created_at`.
+`session_id`, `camera_id`, `class_name`, `severity` (`low`/`warning`/`critical`), `status` (`active`/`cooling_down`/`closed`), `started_at`, `last_seen_at` (005; last sighting while open, written by the archiver every few seconds), `ended_at`, `duration_seconds`, `peak_confidence`, `frame_count`, `metadata` (JSONB: plate, situations), `created_at`.
 `thumbnail_key` holds the local path of the cover JPEG (`/media/snapshots/<camera>_<session>.jpg`). The API returns it as `snapshot_url`. The file is deleted after `SNAPSHOT_RETENTION_DAYS`; the row stays.
 
 ### `vehicle_sessions`
-Gate access and plate log: `plate_number`, `vehicle_type`, `authorization_status`, `entry_camera_id` / `exit_camera_id`, `entry_time` / `exit_time`, `session_status` (`OPEN`/closed), `entry_image` / `exit_image` (snapshot paths).
+Gate access and plate log: `plate_number`, `vehicle_type`, `authorization_status`, `entry_camera_id` / `exit_camera_id`, `entry_time` / `exit_time`, `session_status` (`OPEN`/closed), `entry_image` / `exit_image` (snapshot paths). `entry_session_id` / `exit_session_id` (005) point at the track (`event_sessions.session_id`) that recorded each side; the API derives from it how long the vehicle stood at the camera (so far while the track is open, final once it closed).
 
 ## 2. Indexes (`002_indexes.sql`)
 * `event_sessions (camera_id, started_at DESC)` for the event list
