@@ -652,4 +652,38 @@ func TestVisitKeepsTrackLinksAndDwell(t *testing.T) {
 	if got.ExitDwellSeconds == nil || *got.ExitDwellSeconds != 6 || !got.ExitDwellLive {
 		t.Errorf("exit dwell = %v live=%v, want 6 / true", got.ExitDwellSeconds, got.ExitDwellLive)
 	}
+
+	// An open track outlives its vehicle (SESSION_IDLE_SECONDS of grace): once the last sighting is older than 10 s the
+	// dwell stays where it stopped but is no longer "so far"; a sighting a moment ago is live again.
+	seenAgo := func(ago time.Duration) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `UPDATE event_sessions SET started_at = NOW() - INTERVAL '40 seconds', last_seen_at = NOW() - $1 * INTERVAL '1 second' WHERE session_id = $2`, ago.Seconds(), out); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := events.ListVehicleSessions(ctx, VehicleSessionFilter{Plate: &plate})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("list: %d rows, err=%v", len(rows), err)
+		}
+		got = rows[0]
+	}
+	seenAgo(30 * time.Second)
+	if got.ExitDwellSeconds == nil || *got.ExitDwellSeconds != 10 || got.ExitDwellLive {
+		t.Errorf("exit track last seen 30 s ago: dwell = %v live=%v, want 10 / false", got.ExitDwellSeconds, got.ExitDwellLive)
+	}
+	seenAgo(3 * time.Second)
+	if got.ExitDwellSeconds == nil || *got.ExitDwellSeconds != 37 || !got.ExitDwellLive {
+		t.Errorf("exit track last seen 3 s ago: dwell = %v live=%v, want 37 / true", got.ExitDwellSeconds, got.ExitDwellLive)
+	}
+	// A track that never recorded a sighting (written before last_seen_at existed) is not live, and its
+	// visit must still be listed: a NULL flag would fail the row scan and hide the visit.
+	if _, err := pool.Exec(ctx, `UPDATE event_sessions SET last_seen_at = NULL WHERE session_id = $1`, out); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = events.ListVehicleSessions(ctx, VehicleSessionFilter{Plate: &plate})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("a track without last_seen_at hides its visit: %d rows, err=%v", len(rows), err)
+	}
+	if rows[0].ExitDwellLive || rows[0].ExitDwellSeconds == nil || *rows[0].ExitDwellSeconds != 0 {
+		t.Errorf("track without last_seen_at: dwell = %v live=%v, want 0 / false", rows[0].ExitDwellSeconds, rows[0].ExitDwellLive)
+	}
 }

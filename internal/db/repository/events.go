@@ -550,11 +550,12 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context, f VehicleSessionFil
 				END, 0
 			) AS duration_seconds,
 			-- how long the vehicle stood at each camera: its track's first sighting to its last one so far
-			-- (the archiver touches last_seen_at while the track is open) or to its end once it closed
+			-- (the archiver touches last_seen_at while the track is open) or to its end once it closed.
+			-- "Live" means the vehicle was seen in the last 10 s: an open track outlives the vehicle by SESSION_IDLE_SECONDS (90 s as shipped).
 			EXTRACT(EPOCH FROM (COALESCE(t1.ended_at, t1.last_seen_at, t1.started_at) - t1.started_at))::bigint AS entry_dwell_seconds,
-			(t1.session_id IS NOT NULL AND t1.ended_at IS NULL) AS entry_dwell_live,
+			(t1.session_id IS NOT NULL AND t1.ended_at IS NULL AND t1.last_seen_at IS NOT NULL AND t1.last_seen_at > NOW() - INTERVAL '10 seconds') AS entry_dwell_live,
 			EXTRACT(EPOCH FROM (COALESCE(t2.ended_at, t2.last_seen_at, t2.started_at) - t2.started_at))::bigint AS exit_dwell_seconds,
-			(t2.session_id IS NOT NULL AND t2.ended_at IS NULL) AS exit_dwell_live
+			(t2.session_id IS NOT NULL AND t2.ended_at IS NULL AND t2.last_seen_at IS NOT NULL AND t2.last_seen_at > NOW() - INTERVAL '10 seconds') AS exit_dwell_live
 		FROM vehicle_sessions v
 		LEFT JOIN cameras c1 ON c1.id = v.entry_camera_id
 		LEFT JOIN cameras c2 ON c2.id = v.exit_camera_id
