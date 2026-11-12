@@ -2,14 +2,25 @@
 # Build context must be the cpp/ directory:  docker build -f cpp/docker/Dockerfile.dev cpp
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
+# Optional Ubuntu mirror (e.g. http://azure.archive.ubuntu.com/ubuntu/). CI sets it: archive.ubuntu.com
+# served GitHub's runners at ~80 kB/s, too slow for these ~500 MB of packages. Empty = Ubuntu's default.
+ARG UBUNTU_MIRROR=""
 # Mirrors occasionally return partial files; retry instead of failing the whole build.
+# Not version-pinned: the toolchain follows the Ubuntu 24.04 archive (pinning exact versions breaks as
+# soon as the archive moves on); the OpenVINO runtime below is pinned + checksummed.
+# hadolint ignore=DL3008
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
+    && if [ -n "$UBUNTU_MIRROR" ]; then \
+         sed -i -E "s#http://(archive|security)\.ubuntu\.com/ubuntu/?#${UBUNTU_MIRROR}#g" \
+           /etc/apt/sources.list.d/ubuntu.sources; \
+       fi \
     && apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build clang-format clang-tidy \
         libgtest-dev nlohmann-json3-dev libopencv-dev librabbitmq-dev pkg-config \
         libavformat-dev libavcodec-dev libswscale-dev libavutil-dev ffmpeg \
         libcurl4-openssl-dev libpaho-mqttpp-dev libpaho-mqtt-dev \
         curl ca-certificates git \
+        ccache cppcheck gcovr python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # OpenVINO runtime (pinned + checksummed in the script, shared with CI).

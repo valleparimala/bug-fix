@@ -1,13 +1,23 @@
+# syntax=docker/dockerfile:1
 # Production image of the C++ edge service (libav ingestion + motion gate + inference + events).
 # Build context: the repository's cpp/ directory.
 #
 #   docker build -f cpp/docker/Dockerfile.dev  -t sentinel-cpp-dev cpp   (once; toolchain image)
 #   docker build -f cpp/docker/Dockerfile.edge -t sentinel-edge   cpp
+#   (or both in one go, as CI does: docker buildx bake -f cpp/docker/docker-bake.hcl edge)
 #
 # Models are NOT baked in (private weights): mount cpp/models at /app/models (see dev.ps1 export).
-
-# syntax=docker/dockerfile:1
+#
+# Three stages: build (the dev toolchain image) -> closure (collects exactly the shared libraries the
+# binary and the OpenVINO CPU plugin load) -> runtime (plain ubuntu:24.04 + that closure). The runtime
+# libraries are byte-for-byte the build stage's, but without the packages' unused transitive files
+# (docs, data, CLI tools, unused codecs' data), which roughly halves the image size compared with
+# apt-installing the runtime packages.
 ARG BUILDER=sentinel-cpp-dev
+ARG RUNTIME_BASE=ubuntu:24.04
+
+FROM ${RUNTIME_BASE} AS base
+
 FROM ${BUILDER} AS build
 WORKDIR /src/cpp
 COPY CMakeLists.txt ./
@@ -21,29 +31,63 @@ RUN --mount=type=cache,target=/build,id=sentinel-edge-amd64 \
     && cmake --build /build --target sentinel_edge \
     && strip -o /sentinel_edge /build/sentinel_edge
 
-FROM ubuntu:24.04 AS runtime
-ENV DEBIAN_FRONTEND=noninteractive
+FROM build AS closure
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# Only what the CPU backend needs from the OpenVINO runtime (plugins and frontends are dlopen()ed, so
+# they are listed explicitly and their own dependencies are resolved below).
+RUN mkdir -p /out/openvino \
+    && cp -a /opt/openvino/runtime/lib/intel64/libopenvino.so.* \
+             /opt/openvino/runtime/lib/intel64/libopenvino_intel_cpu_plugin.so \
+             /opt/openvino/runtime/lib/intel64/libopenvino_onnx_frontend.so.* \
+             /opt/openvino/runtime/lib/intel64/libopenvino_ir_frontend.so.* \
+             /opt/openvino/runtime/3rdparty/tbb/lib/libtbb.so.* \
+             /opt/openvino/runtime/3rdparty/tbb/lib/libtbbbind_2_5.so.* \
+             /opt/openvino/runtime/3rdparty/tbb/lib/libhwloc.so.* \
+             /out/openvino/
+# Every shared library the binary and the OpenVINO libraries need, except the ones the runtime base
+# image already ships (glibc, libstdc++, zlib, ...: those stay the base image's own, consistent copies).
+COPY --from=base /usr/lib/x86_64-linux-gnu/ /tmp/base-libs/
+RUN mkdir -p /out/lib \
+    && ldd /sentinel_edge /out/openvino/*.so* \
+       | awk '/=> \// { print $3 }' | sort -u \
+       | while read -r lib; do \
+           name="$(basename "$lib")"; \
+           if [ -e "/tmp/base-libs/$name" ] || [ -e "/out/openvino/$name" ]; then continue; fi; \
+           cp -L "$lib" "/out/lib/$name"; \
+         done \
+    && LD_LIBRARY_PATH=/out/openvino:/out/lib ldd /sentinel_edge /out/openvino/*.so* \
+       | { ! grep 'not found'; } \
+    && echo "runtime closure: $(find /out -type f | wc -l) files, $(du -sh /out | cut -f1)"
+
+FROM base AS runtime
+ARG VERSION=dev
+ARG REVISION=unknown
+# Optional Ubuntu mirror for this build only (CI: see Dockerfile.dev); the image keeps Ubuntu's sources.
+ARG UBUNTU_MIRROR=""
+LABEL org.opencontainers.image.title="sentinel-edge" \
+      org.opencontainers.image.description="Sentinel C++ edge service: camera ingestion, motion gate, ALPR inference, events" \
+      org.opencontainers.image.source="https://github.com/Hanyaa-Technologies/EDGE-SENTINEL-AI" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+# ca-certificates: the camera directory API and MQTT may use TLS.
+# hadolint ignore=DL3008
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
-    && apt-get update && apt-get install -y --no-install-recommends \
-        libavformat60 libavcodec60 libswscale7 libavutil58 \
-        libcurl4t64 libpaho-mqttpp3-1 libpaho-mqtt1.3 librabbitmq4 \
-        libopencv-core406t64 libopencv-imgproc406t64 libopencv-imgcodecs406t64 \
-        ca-certificates \
+    && cp /etc/apt/sources.list.d/ubuntu.sources /tmp/ubuntu.sources \
+    && if [ -n "$UBUNTU_MIRROR" ]; then \
+         sed -i -E "s#http://(archive|security)\.ubuntu\.com/ubuntu/?#${UBUNTU_MIRROR}#g" \
+           /etc/apt/sources.list.d/ubuntu.sources; \
+       fi \
+    && apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && mv /tmp/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --no-create-home --uid 10001 sentinel
-
-# Only what the CPU backend needs from the OpenVINO runtime.
-COPY --from=build /opt/openvino/runtime/lib/intel64/libopenvino.so.* /opt/openvino/lib/
-COPY --from=build /opt/openvino/runtime/lib/intel64/libopenvino_intel_cpu_plugin.so /opt/openvino/lib/
-COPY --from=build /opt/openvino/runtime/lib/intel64/libopenvino_onnx_frontend.so.* /opt/openvino/lib/
-COPY --from=build /opt/openvino/runtime/lib/intel64/libopenvino_ir_frontend.so.* /opt/openvino/lib/
-COPY --from=build /opt/openvino/runtime/3rdparty/tbb/lib/libtbb.so.* /opt/openvino/lib/
-COPY --from=build /opt/openvino/runtime/3rdparty/tbb/lib/libtbbbind_2_5.so.* /opt/openvino/lib/
-COPY --from=build /opt/openvino/runtime/3rdparty/tbb/lib/libhwloc.so.* /opt/openvino/lib/
+COPY --from=closure /out/openvino/ /opt/openvino/lib/
+COPY --from=closure /out/lib/ /opt/sentinel/lib/
 COPY --from=build /sentinel_edge /usr/local/bin/sentinel_edge
 
-ENV LD_LIBRARY_PATH=/opt/openvino/lib \
+ENV LD_LIBRARY_PATH=/opt/openvino/lib:/opt/sentinel/lib \
     SENTINEL_MODELS_DIR=/app/models
-USER sentinel
+# Numeric, so runtimes that enforce runAsNonRoot can verify it (10001 = the sentinel user).
+USER 10001
 WORKDIR /app
 ENTRYPOINT ["/usr/local/bin/sentinel_edge"]

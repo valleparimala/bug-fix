@@ -134,8 +134,8 @@ for MQTT) in infra/docker, after `dev.ps1 image` and `dev.ps1 export`.
   third-party libraries only (`tsan.supp`: libgdal, libtbb). Our own code is not suppressed.
 
 ## CI
-`.github/workflows/cpp-build.yml` builds and runs the tests on `ubuntu-24.04` (build purpose
-only). Sanitizer, clang-tidy and golden regeneration stay local (`cpp/scripts/dev.ps1`).
+`.github/workflows/pr-check.yml` gates pull requests to `main` (build, tests, sanitizers, clang-tidy,
+cppcheck, coverage, Windows core build; see BUILDING.md section 5). Golden regeneration stays local.
 
 ## Sync with `pi_optimization` (branch `cpp-on-pi-optimization`)
 
