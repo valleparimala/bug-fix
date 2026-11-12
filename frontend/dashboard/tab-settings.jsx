@@ -11,7 +11,7 @@ const SETTINGS_MENU = [
   // { id: 'cats', icon: 'filter', label: 'Categories' }
 ];
 
-const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCols, setGridCols  }) => {
+const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxActive = 0, gridCols, setGridCols  }) => {
   const [activeMenu, setActiveMenu] = useState(() => {
      const saved = localStorage.getItem('sentinel_settings_tab');
   return ['appearance', 'nvr', 'grid'].includes(saved)
@@ -45,7 +45,33 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
   const [errors, setErrors] = useState({ ip: '', auth: '', general: '' });
   const [successMsg, setSuccessMsg] = useState('');
   const [isTableOpen, setIsTableOpen] = useState(true);
+  const [switchingId, setSwitchingId] = useState(null); // camera whose Monitor switch is being saved
   const isMounted = React.useRef(false);
+
+  // Monitored = switched on: the edge reads and analyses it. At most maxActive (0 = no limit); the API
+  // refuses more with 409 and says why.
+  const activeCount = cameras.filter(c => c.status === 'active').length;
+  const atLimit = maxActive > 0 && activeCount >= maxActive;
+  const setMonitored = async (cam, on) => {
+    setErrors(prev => ({ ...prev, general: '' }));
+    setSwitchingId(cam.id);
+    try {
+      const res = await fetch(`${API_URL}/api/cameras/${cam.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: on ? 'active' : 'inactive' })
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setErrors(prev => ({ ...prev, general: body.error || `Could not switch ${cam.name} ${on ? 'on' : 'off'}.` }));
+      }
+      if (window.loadDBCameras) window.loadDBCameras();
+    } catch (err) {
+      setErrors(prev => ({ ...prev, general: "API Connection Error. Verify Go API is online." }));
+    } finally {
+      setSwitchingId(null);
+    }
+  };
   const [nvrHardware, setNvrHardware] = useState(() => {
   const saved = localStorage.getItem('sentinel_nvr_hardware');
     return saved ? JSON.parse(saved) : null;
@@ -115,7 +141,9 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
         // Display smart alert about success AND duplicates
         let msg = "";
         if (data.cameras_found > 0) {
-          msg = `Successfully added ${data.cameras_found} new camera(s).`;
+          // Discovered cameras start switched off: the operator picks the ones to monitor below.
+          const limit = data.max_active > 0 ? ` (up to ${data.max_active})` : '';
+          msg = `Found ${data.cameras_found} new camera(s), all switched off. Switch on the ones to monitor${limit} below.`;
           if (data.duplicates && data.duplicates.length > 0) {
             msg += ` (${data.duplicates.length} existing streams skipped.)`;
           }
@@ -230,8 +258,13 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
               </div>
               {isTableOpen && (
                 <div style={{ maxHeight: '350px', overflowY: 'auto', background: 'var(--bg-1)' }}>
+                  <div style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13px', color: 'var(--tx-2)' }}>
+                    <Icon name="camera" size={15} style={{ color: atLimit ? 'var(--fire)' : 'var(--ok)' }} />
+                    <span style={{ fontWeight: 600, color: 'var(--tx)' }}>{activeCount}{maxActive > 0 ? ` of ${maxActive}` : ''} monitored</span>
+                    <span style={{ color: 'var(--tx-3)' }}>Only monitored cameras are analysed and recorded. {atLimit ? 'Limit reached: switch one off to monitor another.' : ''}</span>
+                  </div>
                   <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                    <thead><tr><th style={tableHeaderStyle}>S.No</th><th style={tableHeaderStyle}>Location</th><th style={tableHeaderStyle}>Camera Name</th><th style={tableHeaderStyle}>Channel</th><th style={tableHeaderStyle}>Gate Role</th></tr></thead>
+                    <thead><tr><th style={tableHeaderStyle}>S.No</th><th style={tableHeaderStyle}>Location</th><th style={tableHeaderStyle}>Camera Name</th><th style={tableHeaderStyle}>Channel</th><th style={tableHeaderStyle}>Gate Role</th><th style={tableHeaderStyle}>Monitor</th></tr></thead>
                     <tbody>
                       {cameras.map((cam, idx) => (
                         <tr key={cam.id} style={{ background: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
@@ -268,6 +301,25 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], gridCo
                                 <option value="exit" style={{ background: 'var(--panel)', color: 'var(--fire)' }}>Exit Gate</option>
                               </select>
                             </td>
+                          <td style={tableCellStyle}>
+                            {(() => {
+                              const on = cam.status === 'active';
+                              const busy = switchingId === cam.id;
+                              const blocked = !on && atLimit;
+                              const gateOff = !on && (cam.gate_role === 'entry' || cam.gate_role === 'exit');
+                              return (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                  <button type="button" role="switch" aria-checked={on} disabled={busy || blocked}
+                                    title={blocked ? `Limit of ${maxActive} monitored cameras reached` : (on ? 'Stop analysing this camera' : 'Analyse this camera')}
+                                    onClick={() => setMonitored(cam, !on)}
+                                    style={{ width: '38px', height: '22px', borderRadius: '11px', border: 'none', padding: '2px', background: on ? 'var(--ok)' : 'var(--tx-4)', opacity: (busy || blocked) ? 0.5 : 1, cursor: (busy || blocked) ? 'not-allowed' : 'pointer', display: 'flex', justifyContent: on ? 'flex-end' : 'flex-start', transition: 'background 0.2s' }}>
+                                    <span style={{ width: '18px', height: '18px', borderRadius: '50%', background: '#fff' }} />
+                                  </button>
+                                  {gateOff && <span style={{ fontSize: '11px', color: 'var(--fire)' }}>Gate camera off: nothing recorded</span>}
+                                </div>
+                              );
+                            })()}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
