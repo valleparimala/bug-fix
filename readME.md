@@ -258,9 +258,9 @@ The edge service has no port: it only connects out (cameras, RabbitMQ, the API).
 ## Gate Security Monitor (client wallboard)
 
 `DASHBOARD_MODE=gate` in `.env.example` turns the same dashboard container into the client's wallboard: no live
-video, a teal top bar with the tabs, the number of cameras configured, date and time. Everything on it comes from the
+video, a teal top bar with the tabs, the number of cameras monitored, date and time. Everything on it comes from the
 gate ledger (`vehicle_sessions`, one open visit per plate, exits never invented) and the tracks the OCR left without
-a plate. The bar says "3 cameras configured", not "online": nothing measures camera health yet (see Known gaps).
+a plate. The bar says "3 cameras monitored" (switched on in Settings), not "online": nothing measures camera health yet (see Known gaps).
 
 Deployment: `gate` is the committed default, so the client's device needs no change. The control-room layout
 stays in the same image and is chosen by the same variable (`DASHBOARD_MODE=control-room` in `.env.example`,
@@ -417,7 +417,7 @@ the scene; measure on the target hardware.
 - **Observability:** Prometheus / Grafana configs exist but are not deployed.
 - **No camera health:** `cameras.status` is written at creation and never updated; the edge reconnects a lost
   stream silently (`CameraReader.cpp`) and reports nothing. The wallboard header therefore shows the number of
-  cameras configured, not whether they are live, and the "camera offline" alert cannot fire. Planned as its own
+  cameras monitored, not whether they are live, and the "camera offline" alert cannot fire. Planned as its own
   branch: a per-camera heartbeat from the edge (last frame time, published with the detections or on its own
   queue), stored by the archiver, shown in the header, the Alerts tab and a data-freshness indicator.
 - **Operator name is a label, not a login:** the gate wallboard records review actions as "By operator (name)"

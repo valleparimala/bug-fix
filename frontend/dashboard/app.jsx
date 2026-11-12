@@ -52,12 +52,12 @@ const isKnownTab = (key) => TABS.some(t => t.key === key);
 if (DASHBOARD_MODE === 'gate') document.documentElement.setAttribute('data-theme', 'gate');
 
 // Gate wallboard header: brand, tabs, camera count, date and time. Replaces the sidebar in gate mode.
-// The pill states how many cameras are configured, not whether they are live: nothing in the system
+// The pill states how many cameras are monitored (switched on in Settings), not whether they are live: nothing in the system
 // measures that yet (see "No camera health" in the README), so the header makes no health claim.
 function GateHeader({ tab, setTab, badges, cameras }){
   const [now, setNow] = React.useState(() => new Date());
   React.useEffect(() => { const i = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(i); }, []);
-  const configured = cameras.length;
+  const monitored = cameras.length; // the list holds only switched-on cameras
   return (
     <header style={{ background:'var(--ac)', color:'#ffffff', display:'flex', alignItems:'center', gap:16, padding:'0 20px', minHeight:64, flex:'0 0 auto' }}>
       <div style={{ display:'flex', alignItems:'center', gap:12, padding:'12px 0' }}>
@@ -82,7 +82,7 @@ function GateHeader({ tab, setTab, badges, cameras }){
           <Icon name="camera" size={16} style={{ opacity:.9 }} />
           <div style={{ display:'flex', flexDirection:'column', lineHeight:1.2 }}>
             <span style={{ fontSize:11, opacity:.8 }}>Cameras</span>
-            <span style={{ fontSize:14, fontWeight:700 }}>{configured > 0 ? `${configured} camera${configured === 1 ? '' : 's'} configured` : 'No camera configured'}</span>
+            <span style={{ fontSize:14, fontWeight:700 }}>{monitored > 0 ? `${monitored} camera${monitored === 1 ? '' : 's'} monitored` : 'No camera monitored'}</span>
           </div>
         </div>
         <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', lineHeight:1.2 }}>
