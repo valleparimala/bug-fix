@@ -1,6 +1,6 @@
 /* ============================================================
    Sentinel-AI — Gate Monitor (client wallboard, DASHBOARD_MODE=gate)
-   Shows the last vehicle at the gate and today's counts. Everything is
+   Shows the last identified vehicle and today's counts. Everything is
    derived from /api/vehicle-sessions (polled by app.jsx): one session
    gives an ENTRY event, an EXIT event, or both.
    ============================================================ */
@@ -125,12 +125,15 @@
   /* ==========================================================
      MAIN COMPONENT
      ========================================================== */
-  const GateMonitor = ({ sessions = [], unreadCount = 0, onOpenReview, onOpenVehicles }) => {
+  const GateMonitor = ({ sessions = [], unreadCount = 0, unreadTracks = [], onOpenReview, onOpenVehicles }) => {
     const [now, setNow] = useState(() => new Date());
     useEffect(() => { const i = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(i); }, []);
 
     const events = useMemo(() => toGateEvents(sessions), [sessions]);
     const newest = events[0] || null;
+    // Vehicles the cameras saw after the newest identified one but could not read: they are in Review, not
+    // in the ledger, so the hero says so instead of letting the older vehicle pass for the latest one.
+    const unseen = unreadTracks.filter(t => !newest || new Date(t.occurred_at) > newest.at).length;
 
     // The operator can pin an older event in the hero; it goes back to the newest one on its own
     // after PIN_SECONDS so an unattended wallboard never shows stale data.
@@ -211,12 +214,18 @@
         {/* ---- last vehicle · details · today ---- */}
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.9fr) minmax(280px, .8fr) minmax(200px, .5fr)", gap: 16, alignItems: "stretch" }}>
 
-          <Panel title={pinned ? "Selected vehicle" : "Last vehicle at the gate"} pad={12} bodyStyle={{ display: "flex", flexDirection: "column" }}
+          <Panel title={pinned ? "Selected vehicle" : "Last identified vehicle"} pad={12} bodyStyle={{ display: "flex", flexDirection: "column" }}
             right={last && (
               <span style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5, color: "var(--tx-3)" }}>
                 {last.camera || "Gate"} · {ago(last.at, now)}
                 {pinned && <button type="button" onClick={() => setPinnedKey(null)} style={{ fontSize: 12, fontWeight: 600, color: "var(--ac)", padding: "3px 9px", border: "1px solid var(--line)", borderRadius: 6, background: "var(--panel-2)" }}>Back to latest</button>}
               </span>)}>
+            {!pinned && unseen > 0 && (
+              <button type="button" onClick={() => onOpenReview("unread")} style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", boxSizing: "border-box", marginBottom: 10, padding: "8px 12px", textAlign: "left", fontSize: 13, color: "var(--tx-2)", background: "var(--panel-2)", border: "1px solid var(--line)", borderLeft: "4px solid var(--warn)", borderRadius: 8 }}>
+                <span style={{ flex: 1 }}><strong style={{ color: "var(--tx)" }}>{unseen} vehicle{unseen === 1 ? "" : "s"}</strong> passed {newest ? "since" : "at the gate"} without a plate read</span>
+                <span style={{ color: "var(--ac)", fontWeight: 600, textDecoration: "underline" }}>Open review queue</span>
+              </button>
+            )}
             <LastVehicleCard event={last} now={now} />
           </Panel>
 

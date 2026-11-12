@@ -371,7 +371,7 @@ function App(){
 
      {/* ================= PAGE CONTENT ================= */}
       <main style={{ flex:1, minWidth:0, minHeight:0, height: gate ? 'auto' : '100vh', overflow:'hidden', position:'relative', background:'var(--bg-0)' }}>
-        {tab === 'gate' && <GateMonitor sessions={vehicleSessions} unreadCount={unreadTracks.length} onOpenReview={openReview} onOpenVehicles={() => setTab('vehicle')} />}
+        {tab === 'gate' && <GateMonitor sessions={vehicleSessions} unreadCount={unreadTracks.length} unreadTracks={unreadTracks} onOpenReview={openReview} onOpenVehicles={() => setTab('vehicle')} />}
         {tab === 'review' && <ReviewQueue unread={unreadTracks} sessions={vehicleSessions} cameras={cameras} operator={operator} onOperatorChange={setOperator} onChanged={loadUnread} notify={notify} initialSegment={reviewSegment} key={reviewSegment} />}
         {tab === 'live' && <LiveFootage cameras={cameras} gridCols={gridCols} />}
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
