@@ -64,7 +64,7 @@ The API has no authentication (the JWT middleware was removed). Run it only on a
 | **GET** | `/api/cameras/{id}` | `cameraH.Get` | Public | Fetches detailed parameters for a designated camera |
 | **DELETE**| `/api/cameras/{id}` | `cameraH.Delete` | Public | Deletes a camera and removes associated local video files |
 | **GET** | `/api/cameras/{id}/stream` | `cameraH.Stream` | Public | Direct low-latency MJPEG video streaming |
-| **GET** | `/api/events` | `eventH.List` | Bypassed | Lists and filters historical event sessions (supports limit/offset). `unread=true` returns the review queue: closed vehicle tracks with no plate, at least 3 frames, not dismissed |
+| **GET** | `/api/events` | `eventH.List` | Bypassed | Lists and filters historical event sessions (supports limit/offset). `unread=true` returns the review queue: closed vehicle tracks with no plate, at least 3 frames, not dismissed, from cameras whose `gate_role` is `entry` or `exit` (a `general` camera writes no visit, so its tracks are not queued; switching it to a gate role lists its earlier unread tracks) |
 | **GET** | `/api/events/stats/total_count` | `eventH.GetTotalCount`| Bypassed | Fetches aggregated counts for KPI widgets on the dashboard |
 | **POST**| `/api/events/{id}/acknowledge`| `eventH.Acknowledge`| Bypassed | Optimistically acknowledges and closes an active event session |
 | **POST**| `/api/events/{id}/resolve` | `eventH.Resolve` | Bypassed | Resolves an event session, updating database fields |

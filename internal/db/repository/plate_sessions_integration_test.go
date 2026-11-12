@@ -504,6 +504,36 @@ func TestReviewQueueIdentifyAndDismiss(t *testing.T) {
 		t.Fatalf("unread queue = %v; want only the 7-frame and 5-frame tracks without a plate", q)
 	}
 
+	// A camera that is not a gate camera never feeds the queue; switching it to a gate role does.
+	general := newGateCamera(t, ctx, cams, "it-general-"+uuid.NewString()[:8], "general")
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM event_sessions WHERE camera_id = $1`, general)
+		_, _ = pool.Exec(ctx, `DELETE FROM cameras WHERE id = $1`, general)
+	})
+	gs := models.EventSession{SessionID: uuid.New(), CameraID: general, ClassName: "motorcycle", Severity: models.SeverityLow,
+		Status: "closed", StartedAt: time.Now().Add(-time.Minute), PeakConfidence: 0.9, FrameCount: 8,
+		ThumbnailKey: &img, Metadata: json.RawMessage(`{}`)}
+	if err := events.CreateSession(ctx, &gs); err != nil {
+		t.Fatal(err)
+	}
+	listedFor := func(camID uuid.UUID) int {
+		t.Helper()
+		rows, err := events.List(ctx, EventFilter{CameraID: &camID, Unread: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rows)
+	}
+	if n := listedFor(general); n != 0 {
+		t.Fatalf("a no-plate track on a general camera is queued (%d rows); want 0", n)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE cameras SET gate_role = 'exit' WHERE id = $1`, general); err != nil {
+		t.Fatal(err)
+	}
+	if n := listedFor(general); n != 1 {
+		t.Fatalf("after switching the camera to exit the track is not queued (%d rows); want 1", n)
+	}
+
 	if _, err := events.IdentifyEvent(ctx, unread, "ka 05 mj 1234", "Ravi"); err != nil {
 		t.Fatalf("identify: %v", err)
 	}

@@ -32,6 +32,11 @@ func NewEventRepo(db *pgxpool.Pool) *EventRepo {
 // an operator has to identify; measured on the gate clips (fragments had 1-2 frames).
 const unreadMinFrames = 3
 
+// Only a gate camera's tracks reach the review queue, as only a gate camera writes the ledger
+// (a `general` camera has no visit to open). The condition is read when the queue is listed, so a
+// camera switched to entry/exit shows its earlier unread tracks from then on.
+const unreadGateCamera = `c.gate_role IN ('entry', 'exit')`
+
 type EventFilter struct {
 	CameraID  *uuid.UUID
 	ClassName *string
@@ -58,7 +63,7 @@ func (r *EventRepo) List(ctx context.Context, f EventFilter) ([]models.Event, er
 		  AND ($3::text IS NULL OR e.status = $3)
 		  AND ($4::text IS NULL OR e.severity = $4)
 		  AND ($5::timestamptz IS NULL OR e.started_at >= $5)
-		  AND (NOT $8::boolean OR (e.status = 'closed' AND e.frame_count >= `+fmt.Sprint(unreadMinFrames)+`
+		  AND (NOT $8::boolean OR (`+unreadGateCamera+` AND e.status = 'closed' AND e.frame_count >= `+fmt.Sprint(unreadMinFrames)+`
 		       AND NOT (COALESCE(e.metadata, '{}'::jsonb) ? 'license_plate')
 		       AND COALESCE(e.metadata->>'review', '') <> 'dismissed'))
 		ORDER BY e.started_at DESC
