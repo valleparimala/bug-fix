@@ -89,6 +89,19 @@ TEST(EdgeConfig, InvalidValuesAreRejected) {
                ConfigError);
 }
 
+TEST(EdgeConfig, AtMostFourCamerasByDefaultAndTheLimitCanBeChanged) {
+  EXPECT_EQ(EdgeConfig::from_env(from_map({})).options.max_cameras, 4U)
+      << "an NVR may offer 60 channels; one board analyses a few";
+  EXPECT_EQ(EdgeConfig::from_env(from_map({{"MAX_ACTIVE_CAMERAS", "10"}})).options.max_cameras,
+            10U);
+  EXPECT_EQ(EdgeConfig::from_env(from_map({{"MAX_ACTIVE_CAMERAS", "0"}})).options.max_cameras, 0U)
+      << "0 = no limit";
+  EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(from_map({{"MAX_ACTIVE_CAMERAS", "-1"}}))),
+               ConfigError);
+  EXPECT_THROW(static_cast<void>(EdgeConfig::from_env(from_map({{"MAX_ACTIVE_CAMERAS", "all"}}))),
+               ConfigError);
+}
+
 TEST(EdgeConfig, TheDetailPictureCanBeCappedOrSwitchedOff) {
   EXPECT_EQ(EdgeConfig::from_env(from_map({{"EDGE_DETAIL_MAX_WIDTH", "1920"}}))
                 .options.source.detail_max_width,

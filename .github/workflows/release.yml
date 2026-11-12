@@ -1,0 +1,184 @@
+# Release of the C++ edge service from RELEASE_BRANCH, started by hand (Actions -> release -> Run
+# workflow) when a tested state of it should go to site. Not scheduled: a release is a decision, not a
+# time of day. RELEASE_BRANCH is cpp-migration (the working base) until that is merged into main.
+#
+#   1. plan     skip when the branch has no commits since the last release tag (unless `force`); take the tag
+#               from `version` (e.g. v1.4.0) or, when it is empty, vYYYY.MM.DD (.1, .2, ... for further
+#               releases the same day); write the change list
+#   2. image    build cpp/docker/Dockerfile.edge (multi-stage: toolchain -> library closure -> slim
+#               ubuntu runtime) and push ghcr.io/<owner>/sentinel-edge:<tag> and :latest
+#   3. release  create the tag and the GitHub release with the change list and the image reference
+#
+# The release is created only after the image is pushed, so a release always has its image.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag, e.g. v1.4.0 (must not exist yet). Empty = vYYYY.MM.DD
+        type: string
+        required: false
+        default: ""
+      force:
+        description: Release even when the branch has no new commits since the last release
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  # The branch releases are built from; set to main once cpp-migration is merged into it.
+  RELEASE_BRANCH: cpp-migration
+  # apt mirror for the image build (see pr-check.yml; same value, so the toolchain cache is shared).
+  UBUNTU_MIRROR: http://azure.archive.ubuntu.com/ubuntu/
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      tag: ${{ steps.plan.outputs.tag }}
+      previous: ${{ steps.plan.outputs.previous }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_BRANCH }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Decide, tag and change list
+        id: plan
+        env:
+          FORCE: ${{ inputs.force || 'false' }}
+          VERSION: ${{ inputs.version }}
+        # Explicit bash = -eo pipefail: a rejected version must fail the run, not vanish behind tee.
+        shell: bash
+        run: |
+          bash .github/scripts/release-plan.sh "$FORCE" release-notes.md "$VERSION" | tee -a "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        env:
+          RELEASE: ${{ steps.plan.outputs.release }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: |
+          if [ "$RELEASE" = "true" ]; then
+            { echo "## Releasing $TAG"; echo; cat release-notes.md; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## No release: no commits on $RELEASE_BRANCH since ${PREVIOUS:-the beginning} (run with force to release anyway)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the change list for the release job
+        if: steps.plan.outputs.release == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 7
+
+  image:
+    name: Build and push edge image
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - name: Image name (GHCR needs lower case)
+        id: name
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: echo "image=ghcr.io/${OWNER,,}/sentinel-edge" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push (toolchain stage from the Actions cache)
+        id: bake
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          VERSION: ${{ needs.plan.outputs.tag }}
+          REVISION: ${{ needs.plan.outputs.sha }}
+          EDGE_TAGS: ${{ steps.name.outputs.image }}:${{ needs.plan.outputs.tag }},${{ steps.name.outputs.image }}:latest
+        with:
+          source: .
+          files: cpp/docker/docker-bake.hcl
+          targets: edge
+          push: true
+          provenance: mode=max
+          sbom: true
+          set: |
+            dev.cache-from=type=gha,scope=cpp-dev
+            dev.cache-to=type=gha,mode=max,scope=cpp-dev
+            edge.cache-from=type=gha,scope=edge
+            edge.cache-to=type=gha,mode=max,scope=edge
+
+      - name: Image digest
+        id: digest
+        env:
+          METADATA: ${{ steps.bake.outputs.metadata }}
+        run: |
+          digest="$(jq -r '.edge."containerimage.digest" // empty' <<<"$METADATA")"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed ${{ steps.name.outputs.image }}@$digest" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Create GitHub release
+    needs: [plan, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          IMAGE: ${{ needs.image.outputs.image }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          {
+            echo "## Container image"
+            echo
+            echo '```'
+            echo "docker pull $IMAGE:$TAG"
+            echo '```'
+            if [ -n "$DIGEST" ]; then echo; echo "Digest: \`$DIGEST\`"; fi
+            echo
+            cat release-notes.md
+          } > notes.md
+          gh release create "$TAG" --target "$SHA" --title "$TAG" --notes-file notes.md --latest
+          echo "Released [$TAG](https://github.com/$GH_REPO/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"

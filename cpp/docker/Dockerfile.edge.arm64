@@ -7,13 +7,15 @@
 # On an x86 machine this runs under QEMU emulation (slow but exact). By default only the production
 # binary is compiled: the tests do not belong on the device and roughly double the build time. The same
 # ARM configuration is tested on developer machines (`dev.sh rknn` / `dev.ps1 rknn`) and in CI
-# (cpp-build.yml, build-rknn). To also build and run the tests here, against the runtime test double,
+# (pr-check.yml, "C++ Linux (rknn)"). To also build and run the tests here, against the runtime test double,
 # before the production binary is linked: add --build-arg RUN_TESTS=ON.
 # Models are NOT baked in: mount cpp/models (*.rknn from scripts/export_rknn.py) at /app/models.
 # The container needs the NPU device: --device /dev/dri --device /dev/rknpu (driver >= 0.9.x).
 
 FROM ubuntu:24.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive
+# Ubuntu 24.04 packages: the base image tag pins the release; apt does not keep old versions to pin to.
+# hadolint ignore=DL3008
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake ninja-build pkg-config ca-certificates \
@@ -49,6 +51,8 @@ RUN --mount=type=cache,target=/build,id=sentinel-edge-arm64 \
 
 FROM ubuntu:24.04 AS runtime
 ENV DEBIAN_FRONTEND=noninteractive
+# Ubuntu 24.04 packages: the base image tag pins the release; apt does not keep old versions to pin to.
+# hadolint ignore=DL3008
 RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update && apt-get install -y --no-install-recommends \
         libavformat60 libavcodec60 libswscale7 libavutil58 \

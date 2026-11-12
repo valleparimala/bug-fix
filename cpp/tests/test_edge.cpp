@@ -13,6 +13,7 @@
 
 #include "Base64.h"
 #include "CameraDirectory.h"
+#include "CameraSelection.h"
 #include "EdgeService.h"
 #include "FakePipeline.h"
 #include "sinks/CompositeSink.h"
@@ -235,6 +236,82 @@ TEST(EdgeService, CamerasStartAndStopWithTheDirectory) {
   ASSERT_TRUE(wait_until([&] { return opened.load() == 3; }));
 }
 
+TEST(EdgeService, AtMostMaxCamerasRunAndTheRunningOnesKeepTheirPlace) {
+  std::mutex m;
+  std::vector<std::string> opened_ids;
+  edge::EdgeOptions options = fast_options();
+  options.max_cameras = 2;
+  Harness h(options, [&](const edge::CameraConfig& c, const ingest::SourceOptions&) {
+    {
+      const std::lock_guard<std::mutex> lock(m);
+      opened_ids.push_back(c.id);
+    }
+    return std::make_unique<FakeSource>(true, 5ms, -1, std::make_shared<std::atomic<bool>>(false));
+  });
+  h.directory.set({cam("C"), cam("D")});
+  h.start();
+  ASSERT_TRUE(wait_until([&] { return h.service->stats().cameras_running == 2; }));
+
+  // Two more are switched on, one of them a gate camera: the running ones stay, the new ones wait.
+  edge::CameraConfig gate = cam("A");
+  gate.gate = true;
+  h.directory.set({gate, cam("B"), cam("C"), cam("D")});
+  ASSERT_TRUE(wait_until([&] { return h.service->stats().cameras_left_out == 2; }));
+  EXPECT_EQ(h.service->stats().cameras_running, 2U);
+  {
+    const std::lock_guard<std::mutex> lock(m);
+    EXPECT_EQ(opened_ids, (std::vector<std::string>{"C", "D"}));
+  }
+
+  // C is switched off: its place goes to the gate camera, not to B.
+  h.directory.set({gate, cam("B"), cam("D")});
+  ASSERT_TRUE(wait_until([&] {
+    const std::lock_guard<std::mutex> lock(m);
+    return opened_ids.size() == 3U;
+  }));
+  ASSERT_TRUE(wait_until([&] { return h.service->stats().cameras_left_out == 1; }));
+  EXPECT_EQ(h.service->stats().cameras_running, 2U);
+  const std::lock_guard<std::mutex> lock(m);
+  EXPECT_EQ(opened_ids.back(), "A");
+}
+
+TEST(CameraSelection, WithoutALimitOrUnderItEveryCameraRuns) {
+  const std::vector<edge::CameraConfig> wanted{cam("A"), cam("B"), cam("C")};
+  for (const std::size_t max : {std::size_t{0}, std::size_t{3}, std::size_t{10}}) {
+    const edge::CameraSelection s = edge::select_cameras(wanted, {}, max);
+    EXPECT_EQ(s.run, wanted) << "max " << max;
+    EXPECT_TRUE(s.left_out.empty()) << "max " << max;
+  }
+}
+
+TEST(CameraSelection, GateCamerasComeFirstThenByName) {
+  // A database from before the limit: every NVR channel switched on, nothing running yet.
+  edge::CameraConfig entry = cam("Y-entry");
+  entry.gate = true;
+  edge::CameraConfig exit = cam("B-exit");
+  exit.gate = true;
+  const edge::CameraSelection s =
+      edge::select_cameras({cam("Z"), entry, cam("A"), exit, cam("M")}, {}, 3);
+  ASSERT_EQ(s.run.size(), 3U);
+  EXPECT_EQ(s.run[0].id, "B-exit");
+  EXPECT_EQ(s.run[1].id, "Y-entry");
+  EXPECT_EQ(s.run[2].id, "A");
+  ASSERT_EQ(s.left_out.size(), 2U);
+  EXPECT_EQ(s.left_out[0].id, "M");
+  EXPECT_EQ(s.left_out[1].id, "Z");
+}
+
+TEST(CameraSelection, RunningCamerasAreNeverDisplacedByNewOnes) {
+  edge::CameraConfig gate = cam("A");
+  gate.gate = true;
+  const edge::CameraSelection s = edge::select_cameras({gate, cam("B"), cam("X")}, {"X", "B"}, 2);
+  ASSERT_EQ(s.run.size(), 2U);
+  EXPECT_EQ(s.run[0].id, "B");
+  EXPECT_EQ(s.run[1].id, "X");
+  ASSERT_EQ(s.left_out.size(), 1U);
+  EXPECT_EQ(s.left_out[0].id, "A") << "a gate camera switched on later waits for a free place";
+}
+
 TEST(EdgeService, ReconnectsAfterSourceErrors) {
   std::atomic<int> attempts{0};
   Harness h(fast_options(),
@@ -370,6 +447,21 @@ TEST(CameraDirectory, ParsesTheGoApiResponseAndFiltersInactiveCameras) {
   EXPECT_THROW(static_cast<void>(edge::parse_cameras_json("not json")), edge::DirectoryError);
   EXPECT_THROW(static_cast<void>(edge::parse_cameras_json(R"({"cameras":1})")),
                edge::DirectoryError);
+}
+
+TEST(CameraDirectory, EntryAndExitCamerasAreMarkedAsGateCameras) {
+  const auto cams = edge::parse_cameras_json(R"({"items":[
+      {"id":"a","rtsp_url":"rtsp://x/1","gate_role":"entry"},
+      {"id":"b","rtsp_url":"rtsp://x/2","gate_role":"exit"},
+      {"id":"c","rtsp_url":"rtsp://x/3","gate_role":"general"},
+      {"id":"d","rtsp_url":"rtsp://x/4","gate_role":null},
+      {"id":"e","rtsp_url":"rtsp://x/5"}]})");
+  ASSERT_EQ(cams.size(), 5U);
+  EXPECT_TRUE(cams[0].gate);
+  EXPECT_TRUE(cams[1].gate);
+  EXPECT_FALSE(cams[2].gate);
+  EXPECT_FALSE(cams[3].gate) << "a null role is not an error";
+  EXPECT_FALSE(cams[4].gate);
 }
 
 TEST(CameraDirectory, ANullItemsListMeansNoCamerasButANullBodyIsStillAnError) {

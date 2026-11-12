@@ -1,0 +1,395 @@
+# Pull-request gate for the base branches (also runs on pushes to them, which keeps their caches warm).
+# cpp-migration is the working base until it is merged into main; then drop it from both lists.
+#
+# C++ jobs run cpp/scripts/dev.sh inside the toolchain image cpp/docker/Dockerfile.dev, exactly as on a
+# developer machine (the image is rebuilt from the Actions cache, so CI and local runs use one toolchain).
+#
+#   cpp-format             clang-format check
+#   cpp-linux (task)       test (Release, -Werror, all tests), rknn (RKNN backend vs its runtime test
+#                          double), sanitize (ASan + UBSan), tsan (ThreadSanitizer)
+#   cpp-windows            MinGW-w64 GCC on Windows: the platform-independent core + its logic tests
+#                          (see the job for why not the whole service)
+#   cpp-analysis (task)    clang-tidy (tidy), the MISRA-oriented clang-tidy profile + forbidden constructs
+#                          (sca), cppcheck (cppcheck), cppcheck MISRA addon (misra)
+#   coverage               gcov line + branch coverage; changed-line coverage (diff-cover) against the
+#                          base branch, gated by vars.COVERAGE_THRESHOLD (default 80); sticky PR comment,
+#                          job summary and HTML artifact
+#   go                     go vet + go test -race for cmd/ and internal/
+#   edge-image             the release image builds (not pushed)
+#   sonarqube              optional: only when SONAR_HOST_URL and SONAR_TOKEN are configured
+#   pr-checks-passed       one status that is green only when every job above is (branch protection)
+name: pr-check
+
+on:
+  pull_request:
+    branches: [main, cpp-migration]
+  push:
+    branches: [main, cpp-migration]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  SENTINEL_DEV_IMAGE: sentinel-cpp-dev:ci
+  # The ccache directory lives in the workspace, which dev.sh mounts at /src.
+  SENTINEL_DOCKER_RUN_ARGS: -e GITHUB_ACTIONS -e CCACHE_DIR=/src/.ccache -e CCACHE_MAXSIZE=400M -e CMAKE_CXX_COMPILER_LAUNCHER=ccache
+  # apt mirror for the image builds: GitHub's runners are on Azure, and archive.ubuntu.com served them at
+  # ~80 kB/s (the first run timed out). The same value everywhere, or the image cache misses.
+  UBUNTU_MIRROR: http://azure.archive.ubuntu.com/ubuntu/
+
+jobs:
+  dev-image:
+    name: Toolchain image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cpp-dev-image
+        with:
+          write-cache: "true"
+
+  cpp-format:
+    name: C++ format
+    needs: dev-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cpp-dev-image
+      - name: clang-format --dry-run --Werror
+        run: bash cpp/scripts/dev.sh format
+
+  cpp-linux:
+    name: C++ Linux (${{ matrix.task }})
+    needs: dev-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [test, rknn, sanitize, tsan]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cpp-dev-image
+      - name: Fetch the RKNN SDK header (pinned + checksummed)
+        if: matrix.task == 'rknn'
+        run: bash cpp/scripts/fetch_rknn_sdk.sh
+      - name: ccache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-${{ matrix.task }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.task }}-
+      # The ModelParity tests need the private converted models and skip themselves here.
+      - name: dev.sh ${{ matrix.task }}
+        run: bash cpp/scripts/dev.sh "${{ matrix.task }}"
+
+  # Windows: the edge service only ships as a Linux image, and five of its dependencies (OpenVINO, libav,
+  # rabbitmq-c, paho-mqtt-cpp, OpenCV) would have to be built from source with vcpkg on every cold cache
+  # (well over an hour) to compile the Linux-only parts (POSIX signals, V4L2/VAAPI paths) that cannot run
+  # on Windows anyway. What can drift on Windows is the platform-independent core (config, tracking,
+  # NMS, plate logic, events, logging): it is built with MSYS2's MinGW-w64 GCC, which takes the same
+  # warning flags as Linux (-Werror included), and its logic tests are run.
+  cpp-windows:
+    name: C++ Windows (core)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        with:
+          msystem: UCRT64
+          update: false
+          cache: true
+          pacboy: >-
+            gcc:p cmake:p ninja:p gtest:p nlohmann-json:p
+      - name: Configure (core only, warnings are errors)
+        run: cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_CORE_ONLY=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  cpp-analysis:
+    name: C++ analysis (${{ matrix.task }})
+    needs: dev-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [tidy, sca, cppcheck, misra]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/cpp-dev-image
+      - name: Fetch the RKNN SDK header (pinned + checksummed)
+        run: bash cpp/scripts/fetch_rknn_sdk.sh
+      # The MISRA rule texts are copyrighted: never committed, only read from a secret into a temporary
+      # file outside the workspace. Without the secret the addon reports rule numbers only.
+      - name: MISRA rule texts (optional secret)
+        if: matrix.task == 'misra'
+        env:
+          MISRA_RULE_TEXTS: ${{ secrets.MISRA_RULE_TEXTS }}
+        run: |
+          if [ -n "$MISRA_RULE_TEXTS" ]; then
+            mkdir -p "$RUNNER_TEMP/misra"
+            printf '%s\n' "$MISRA_RULE_TEXTS" > "$RUNNER_TEMP/misra/rules.txt"
+            echo "SENTINEL_DOCKER_RUN_ARGS=$SENTINEL_DOCKER_RUN_ARGS -v $RUNNER_TEMP/misra:/misra:ro -e MISRA_RULE_TEXTS_FILE=/misra/rules.txt" >> "$GITHUB_ENV"
+          else
+            echo "::notice title=MISRA rule texts::secret MISRA_RULE_TEXTS is not set; the MISRA addon reports rule numbers only"
+          fi
+      - name: dev.sh ${{ matrix.task }}
+        run: |
+          mkdir -p cpp/reports
+          bash cpp/scripts/dev.sh "${{ matrix.task }}" 2>&1 | tee "cpp/reports/${{ matrix.task }}.log"
+      - name: Remove the rule texts
+        if: always() && matrix.task == 'misra'
+        run: rm -rf "$RUNNER_TEMP/misra"
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: analysis-${{ matrix.task }}
+          path: cpp/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  coverage:
+    name: C++ coverage
+    needs: dev-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      THRESHOLD: ${{ vars.COVERAGE_THRESHOLD || '80' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/cpp-dev-image
+      - name: Fetch the RKNN SDK header (pinned + checksummed)
+        run: bash cpp/scripts/fetch_rknn_sdk.sh
+      - name: ccache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-coverage-${{ github.sha }}
+          restore-keys: ccache-coverage-
+      - name: Instrumented build + all tests + gcovr (line + branch)
+        run: bash cpp/scripts/dev.sh coverage
+      # The container runs as root, so its reports are root's; diff-cover (on the runner, as the runner
+      # user) writes its own reports into the same directory.
+      - name: Hand the reports to the runner user
+        run: sudo chown -R "$(id -u):$(id -g)" cpp/reports
+      - name: Overall coverage to the job summary
+        run: |
+          {
+            echo "## C++ coverage (whole code base)"
+            echo
+            echo '```'
+            cat cpp/reports/coverage/totals.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Install diff-cover
+        run: pipx install diff-cover==9.7.2
+      # Coverage of the lines this PR adds or changes, per changed file with the uncovered line numbers.
+      - name: Changed-line coverage (diff-cover)
+        id: diff
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set +e
+          diff-cover cpp/reports/coverage/coverage.xml \
+            --compare-branch "origin/$BASE_REF" \
+            --fail-under "$THRESHOLD" \
+            --format "markdown:cpp/reports/coverage/diff-coverage.md,html:cpp/reports/coverage/diff-coverage.html"
+          status=$?
+          set -e
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" -eq 0 ]; then verdict="passed"; else verdict="FAILED"; fi
+          {
+            echo "<!-- sentinel-coverage -->"
+            echo "## C++ coverage: changed lines $verdict (threshold ${THRESHOLD}%)"
+            echo
+            cat cpp/reports/coverage/diff-coverage.md
+            echo
+            echo "<details><summary>Whole code base</summary>"
+            echo
+            echo '```'
+            cat cpp/reports/coverage/totals.txt
+            echo '```'
+            echo "</details>"
+            echo
+            echo "HTML reports: the \`coverage-report\` artifact of [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          } > cpp/reports/coverage/pr-comment.md
+          cat cpp/reports/coverage/pr-comment.md >> "$GITHUB_STEP_SUMMARY"
+          # GitHub rejects comments over 65536 characters (the report quotes the uncovered code).
+          if [ "$(wc -c < cpp/reports/coverage/pr-comment.md)" -gt 60000 ]; then
+            head -c 60000 cpp/reports/coverage/pr-comment.md > cpp/reports/coverage/pr-comment.tmp
+            printf '\n\n... truncated: the full report is in the job summary and the coverage-report artifact.\n' \
+              >> cpp/reports/coverage/pr-comment.tmp
+            mv cpp/reports/coverage/pr-comment.tmp cpp/reports/coverage/pr-comment.md
+          fi
+      - name: Sticky PR comment
+        # Fork PRs get a read-only token: the summary and the artifact still carry the report.
+        # Only when the report was written: a failure before it is already reported by its own step.
+        if: >-
+          always() && steps.diff.outcome != 'skipped'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && hashFiles('cpp/reports/coverage/pr-comment.md') != ''
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        with:
+          header: sentinel-coverage
+          path: cpp/reports/coverage/pr-comment.md
+      - name: Upload the HTML reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: cpp/reports/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Enforce the changed-line threshold
+        if: steps.diff.outcome == 'success' && steps.diff.outputs.status != '0'
+        run: |
+          echo "::error title=Coverage::coverage of the changed C++ lines is below ${THRESHOLD}% (see the job summary / PR comment)"
+          exit 1
+
+  go:
+    name: Go vet + test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: go mod verify
+        run: go mod verify
+      - name: go vet
+        run: go vet ./...
+      # The Postgres integration test skips itself without TEST_DATABASE_URL.
+      - name: go test -race
+        run: go test -race -count=1 ./...
+
+  edge-image:
+    name: Edge image builds
+    needs: dev-image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build cpp/docker/Dockerfile.edge (not pushed)
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: cpp/docker/docker-bake.hcl
+          targets: edge
+          push: false
+          set: |
+            dev.cache-from=type=gha,scope=cpp-dev
+            edge.cache-from=type=gha,scope=edge
+            edge.cache-to=type=gha,mode=max,scope=edge
+
+  # Optional SonarQube (with the sonar-cxx plugin): runs only when the server is configured, and then
+  # imports the reports the jobs above produced (coverage, cppcheck, clang-tidy).
+  sonarqube:
+    name: SonarQube (optional)
+    needs: [coverage, cpp-analysis]
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL || vars.SONAR_HOST_URL }}
+    steps:
+      - name: Configured?
+        id: gate
+        run: |
+          if [ -n "$SONAR_TOKEN" ] && [ -n "$SONAR_HOST_URL" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "SonarQube is not configured (SONAR_HOST_URL / SONAR_TOKEN); skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          path: sonar-reports
+      - name: Report paths relative to the repository
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          mkdir -p cpp/reports
+          cp sonar-reports/coverage-report/coverage.xml cpp/reports/coverage.xml || true
+          cp sonar-reports/analysis-cppcheck/cppcheck/general.xml cpp/reports/cppcheck.xml || true
+          sed 's#^/src/##' sonar-reports/analysis-tidy/tidy.log > cpp/reports/clang-tidy.txt || true
+      - uses: SonarSource/sonarqube-scan-action@e805d875275f728fac1885b413934be6d7c63f65 # v8.4.1
+        if: steps.gate.outputs.enabled == 'true'
+
+  pr-checks-passed:
+    name: PR checks passed
+    needs: [dev-image, cpp-format, cpp-linux, cpp-windows, cpp-analysis, coverage, go, edge-image, sonarqube]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every required job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<<"$RESULTS")"
+          if [ -n "$failed" ]; then
+            echo "::error title=PR checks::not all checks passed"
+            echo "$failed"
+            exit 1
+          fi
+          echo "all checks passed"

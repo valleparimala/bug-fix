@@ -12,6 +12,9 @@
 #   cpp/scripts/dev.sh tidy         clang-tidy over src/
 #   cpp/scripts/dev.sh format       check clang-format (format-fix rewrites)
 #   cpp/scripts/dev.sh sca          static analysis: MISRA-oriented clang-tidy profile + forbidden constructs
+#   cpp/scripts/dev.sh cppcheck     cppcheck warning/style/performance/portability checks (reports in cpp/reports)
+#   cpp/scripts/dev.sh misra        cppcheck MISRA addon (MISRA C:2012 rules: an approximation, not compliance)
+#   cpp/scripts/dev.sh coverage     line + branch coverage of the test suite (cpp/reports/coverage)
 #   cpp/scripts/dev.sh golden | golden-infer | golden-e2e [generator args] | golden-e2e-pi   regenerate test data
 #
 # Environment: SENTINEL_PLATFORM=linux/amd64|linux/arm64|"" overrides the image platform (see below).
@@ -23,7 +26,7 @@ task="${1:-}"
 shift || true
 
 repo="${SENTINEL_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-dev_image=sentinel-cpp-dev
+dev_image="${SENTINEL_DEV_IMAGE:-sentinel-cpp-dev}"
 tools_image=sentinel-cpp-tools
 owner="$(id -u):$(id -g)"
 
@@ -41,7 +44,8 @@ PLATFORM=""  # kept as a plain string: an empty array is an error under `set -u`
 [ -z "$platform" ] || PLATFORM="--platform $platform"
 
 build() { docker build ${PLATFORM} "$@"; }
-run() { docker run --rm ${PLATFORM} "$@"; }
+# SENTINEL_DOCKER_RUN_ARGS: extra `docker run` arguments (CI: the ccache volume, MISRA rule texts).
+run() { docker run --rm ${PLATFORM} ${SENTINEL_DOCKER_RUN_ARGS:-} "$@"; }
 
 # Containers run as root (pip installs, the build volume); files they write into the repo are
 # handed back to the calling user afterwards.
@@ -111,13 +115,16 @@ case "$task" in
     # Static analysis: the MISRA-oriented clang-tidy profile plus the forbidden-construct scan.
     container 'cmake -S . -B /build/rknn -G Ninja -DCMAKE_BUILD_TYPE=Release -DSENTINEL_WITH_RKNN=ON -DSENTINEL_RKNN_FAKE=ON >/dev/null && clang-tidy -p /build/rknn --quiet --config-file=/src/cpp/.clang-tidy-misra $(find src -name "*.cpp") && bash scripts/forbidden_constructs.sh'
     ;;
+  cppcheck)   container 'bash scripts/ci/cppcheck.sh general' ;;
+  misra)      container 'bash scripts/ci/cppcheck.sh misra' ;;
+  coverage)   container 'bash scripts/ci/coverage.sh' ;;
   format)     container 'clang-format --dry-run --Werror $(find src tests -name "*.cpp" -o -name "*.h")' ;;
   format-fix)
     container 'clang-format -i $(find src tests -name "*.cpp" -o -name "*.h")'
     chown_back /src/cpp/src /src/cpp/tests
     ;;
   *)
-    sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

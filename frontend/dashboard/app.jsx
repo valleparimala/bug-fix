@@ -154,7 +154,9 @@ function App(){
   React.useEffect(() => { loadUnread(); const i = setInterval(loadUnread, 5000); return () => clearInterval(i); }, [loadUnread]);
   const openReview = (segment) => { setReviewSegment(segment || 'unread'); setTab('review'); };
 
-  const [cameras, setCameras] = React.useState([]);
+  const [cameras, setCameras] = React.useState([]);        // switched on (analysed)
+  const [allCameras, setAllCameras] = React.useState([]);  // on and off, for Settings
+  const [maxActive, setMaxActive] = React.useState(0);     // MAX_ACTIVE_CAMERAS (0 = no limit)
   const [realNotifications, setRealNotifications] = React.useState([]);
   const [vehicleSessions, setVehicleSessions] = React.useState([]);
   const [toast, setToast] = React.useState(null);
@@ -308,7 +310,14 @@ function App(){
   // Cameras feed both modes; the event history (every detection, for Notifications and the Dashboard
   // charts) is a control-room list, so the gate wallboard does not pull it.
   React.useEffect(() => {
-    const load = () => { fetch(`${API_URL}/api/cameras`).then(r => r.json()).then(d => { window.CAMERAS = d.items || []; setCameras(d.items || []); window.dispatchEvent(new Event('videosLoaded')); }); };
+    // Only switched-on cameras are analysed and have a live picture, so only they appear in the views;
+    // Settings gets every camera (an NVR's switched-off channels too) to choose from.
+    const load = () => { fetch(`${API_URL}/api/cameras`).then(r => r.json()).then(d => {
+      const items = d.items || [];
+      const on = items.filter(c => (c.status || 'active') === 'active');
+      window.CAMERAS = on; setCameras(on); setAllCameras(items); setMaxActive(d.max_active || 0);
+      window.dispatchEvent(new Event('videosLoaded'));
+    }); };
     window.loadDBCameras = load;
     const tick = () => { load(); if (DASHBOARD_MODE !== 'gate') loadHistory({}); };
     tick();
@@ -378,7 +387,7 @@ function App(){
         {tab === 'dash' && <Dashboard notifications={realNotifications} cameras={cameras} onOpenLive={() => setTab('live')} />}
         {tab === 'vehicle' && <VehicleEntryExit sessions={vehicleSessions} />}
         {tab === 'notif' && <Notifications list={gate ? gateAlerts : realNotifications} onAcknowledge={gate ? acknowledgeGateAlert : handleAcknowledge} operator={operator} onLocked={requireNameInSettings} />}
-        {tab === 'settings' && <Settings currentCategories={activeCategories} onSaveCategories={setActiveCategories} cameras={cameras} gridCols={gridCols} setGridCols={setGridCols} operator={operator} onOperatorChange={setOperator} />}
+        {tab === 'settings' && <Settings currentCategories={activeCategories} onSaveCategories={setActiveCategories} cameras={allCameras} maxActive={maxActive} gridCols={gridCols} setGridCols={setGridCols} operator={operator} onOperatorChange={setOperator} />}
       </main>
 
     </div>

@@ -7,6 +7,9 @@ namespace {
 
 // The AI frame is 1280x720; plates are read from the camera's own picture, up to this wide.
 constexpr int kDefaultDetailWidth = 2560;
+// Cameras read at once unless MAX_ACTIVE_CAMERAS says otherwise: what one board can analyse (the
+// API applies the same default when cameras are switched on).
+constexpr int kDefaultMaxCameras = 4;
 
 void require(bool ok, const char* message) {
   if (!ok) {
@@ -45,6 +48,11 @@ EdgeConfig EdgeConfig::from_env(const core::EnvLookup& lookup) {
   r.read("edge_queue_capacity", queue);
   require(queue >= 1, "EDGE_QUEUE_CAPACITY must be >= 1");
   o.queue_capacity = static_cast<std::size_t>(queue);
+
+  int max_cameras = kDefaultMaxCameras;
+  r.read("max_active_cameras", max_cameras);
+  require(max_cameras >= 0, "MAX_ACTIVE_CAMERAS must be >= 0 (0 = no limit)");
+  o.max_cameras = static_cast<std::size_t>(max_cameras);
 
   int stats_seconds = static_cast<int>(o.stats_interval.count() / 1000);
   r.read("edge_stats_interval_seconds", stats_seconds);

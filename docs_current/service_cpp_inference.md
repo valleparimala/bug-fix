@@ -23,6 +23,8 @@ and the JPEG-over-RabbitMQ frame path.
 * **OCR budget:** locks are permanent, so after a lock the vehicle is neither re-detected nor re-read
   (`OCR_AFTER_LOCK_EVERY_N=0`). A plate crop below `OCR_MIN_CROP_W` x `OCR_MIN_CROP_H` camera pixels or `OCR_MIN_SHARPNESS`
   (Laplacian variance at the OCR's 48 px height) is not read; `skip(lock= small= blur=)` in the `[STATS]` line counts them.
+  With `OCR_GATE_CROP_PADDING` set (e.g. `0.15`, the padding the gates were calibrated on) the gates judge the plate box
+  padded that much each way instead of the OCR's own, tighter crop; unset, they judge the OCR crop.
 * **Backends:** OpenVINO (Intel CPU/iGPU, ONNX models) or RKNN (Rockchip NPU, `.rknn` models), chosen with
   `INFERENCE_BACKEND=auto|openvino|rknn`.
 * **Events:** identical to the former worker (`events.detection`, same JSON), so the archiver, API and

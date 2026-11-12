@@ -120,6 +120,16 @@ TEST(Config, ThePlateCropPaddingHasAVerticalOverride) {
   EXPECT_THROW((void)with({{"PLATE_CROP_PADDING_Y", "-0.1"}}), ConfigError);
 }
 
+// The OCR gates judge the OCR's own crop unless OCR_GATE_CROP_PADDING is set.
+TEST(Config, TheOcrGatesJudgeTheOcrCropByDefault) {
+  const auto with = [](std::map<std::string, std::string> vars) {
+    vars["RABBITMQ_URL"] = "amqp://x";
+    return AppConfig::from_env(from_map(std::move(vars)));
+  };
+  EXPECT_LT(with({}).ocr_gate_crop_padding, 0.0);
+  EXPECT_DOUBLE_EQ(with({{"OCR_GATE_CROP_PADDING", "0.15"}}).ocr_gate_crop_padding, 0.15);
+}
+
 TEST(Config, EnvironmentOverridesDefaults) {
   const AppConfig c = AppConfig::from_env(from_map({{"RABBITMQ_URL", "amqp://x"},
                                                     {"USE_GPU", "true"},

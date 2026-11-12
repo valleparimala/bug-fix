@@ -150,6 +150,7 @@ AppConfig AppConfig::from_env(const EnvLookup& lookup) {
   r.read("ocr_min_crop_w", c.ocr_min_crop_w);
   r.read("ocr_min_crop_h", c.ocr_min_crop_h);
   r.read("ocr_min_sharpness", c.ocr_min_sharpness);
+  r.read("ocr_gate_crop_padding", c.ocr_gate_crop_padding);
   r.read("ocr_cpu_threads", c.ocr_cpu_threads);
   r.read("plate_regex", c.plate_regex);
   r.read("plate_positional_fix", c.plate_positional_fix);
@@ -206,6 +207,7 @@ std::string AppConfig::describe() const {
     << "PLATE_LOCK_SCORE=" << plate_lock_score << "\n"
     << "PLATE_CROP_PADDING=" << plate_crop_padding << "\n"
     << "PLATE_CROP_PADDING_Y=" << plate_crop_padding_y << "\n"
+    << "OCR_GATE_CROP_PADDING=" << ocr_gate_crop_padding << "\n"
     << "TRACK_GRACE_SEC=" << track_grace_sec << "\n"
     << "NEW_TRACK_MATURITY_SEC=" << new_track_maturity_sec << "\n"
     << "PUBLISH_MATURE_ONLY=" << (publish_mature_only ? "true" : "false") << "\n"
