@@ -38,7 +38,15 @@ func main() {
 
 	hub := websocket.NewHub()
 
-	cameraRepo := repository.NewCameraRepo(pool)
+	cameraRepo := repository.NewCameraRepo(pool).WithActiveLimit(cfg.MaxActiveCameras)
+	// A database from before the limit (NVR discovery switched every channel on) keeps its cameras;
+	// the edge runs only MAX_ACTIVE_CAMERAS of them until the operator switches the rest off.
+	if n, err := cameraRepo.CountActive(ctx); err != nil {
+		slog.Error("count active cameras", "err", err)
+	} else if cfg.MaxActiveCameras > 0 && n > cfg.MaxActiveCameras {
+		slog.Warn("more cameras are switched on than MAX_ACTIVE_CAMERAS: the edge analyses only the limit, switch the others off in Settings",
+			"active", n, "max_active", cfg.MaxActiveCameras)
+	}
 	if n, err := cameraRepo.ClearAIStreams(ctx); err != nil {
 		slog.Error("clear ai_rtsp_url", "err", err)
 	} else if n > 0 {

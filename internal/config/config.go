@@ -15,6 +15,9 @@ type Config struct {
 
 	// API
 	APIPort string
+	// At most this many cameras are switched on (analysed by the edge); 0 = no limit. The edge reads
+	// the same variable and never runs more, whatever the database says.
+	MaxActiveCameras int
 
 	// Database
 	DatabaseURL string
@@ -51,7 +54,8 @@ func Load() *Config {
 		AppEnv:   getEnv("APP_ENV", "development"),
 		LogLevel: getEnv("LOG_LEVEL", "info"),
 
-		APIPort: getEnv("API_PORT", "8000"),
+		APIPort:          getEnv("API_PORT", "8000"),
+		MaxActiveCameras: getInt("MAX_ACTIVE_CAMERAS", 4),
 
 		DatabaseURL: getEnv("DATABASE_URL", "postgres://sentinel:sentinel_dev_password@localhost:5432/sentinel?sslmode=disable"),
 		DBMaxConns:  getInt("DB_MAX_CONNS", 10),
