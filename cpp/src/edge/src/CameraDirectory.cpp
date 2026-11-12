@@ -65,6 +65,11 @@ std::vector<CameraConfig> parse_cameras_json(const std::string& text, bool ai_su
     cam.id = c.value("id", std::string());
     cam.name = c.value("name", std::string());
     cam.url = c.value("rtsp_url", c.value("url", std::string()));
+    const auto role = c.find("gate_role");
+    if ((role != c.end()) && role->is_string()) {
+      const auto& r = role->get_ref<const std::string&>();
+      cam.gate = (r == "entry") || (r == "exit");
+    }
     const std::string explicit_ai = c.value("ai_rtsp_url", std::string());
     if (!explicit_ai.empty()) {
       cam.url = explicit_ai;

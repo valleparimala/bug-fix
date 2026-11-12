@@ -16,6 +16,9 @@
 //                             EDGE_PREVIEW_WIDTH (default 1280 = 720p, 0 = AI frame size), EDGE_PREVIEW_JPEG_QUALITY (default 80).
 //                             Replaces the Go ingestion service. EDGE_PREVIEW_IDLE_PROBE_SECONDS (default 2,
 //                             0 = off): a camera nobody watches is paused and sends one test picture this often
+//   MAX_ACTIVE_CAMERAS        cameras read at once (default 4, 0 = no limit); extra switched-on cameras are
+//                             left out, running and entry/exit cameras first (CameraSelection.h). The API
+//                             reads the same variable and refuses switching on more.
 //   EDGE_QUEUE_CAPACITY       frames buffered for inference (default 8, oldest dropped)
 //   EDGE_HWACCEL              "" (default) = software; auto, or vaapi, qsv, cuda, drm ...; EDGE_HWACCEL_DEVICE e.g. /dev/dri/renderD128
 //   EDGE_DECODE_THREADS       software decoder threads per camera (default 2)
