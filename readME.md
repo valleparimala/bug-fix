@@ -187,6 +187,7 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `PLATE_CROP_PADDING` / `PLATE_CROP_PADDING_Y` | `0.05` / `0` | Picture kept around the plate box for the OCR, as a fraction of the box's width (each side) and height (above and below). Rows above and below the plate (bumper, grille) made the OCR misread and lock wrong plates; `PLATE_CROP_PADDING` alone sets both |
 | `OCR_AFTER_LOCK_EVERY_N` | `0` | After a plate is locked, read it again every N frames (0 = never; locks are permanent) |
 | `OCR_MIN_CROP_W` / `OCR_MIN_CROP_H` / `OCR_MIN_SHARPNESS` | `64` / `20` / `300` | A plate crop smaller or blurrier than this is not sent to the OCR (0 = off). Watch `skip(small=, blur=)` in the `[STATS]` line |
+| `MAX_ACTIVE_CAMERAS` | `4` | Cameras switched on (analysed) at once; the API refuses more and the edge never reads more. `left_out=` in the stats line; `0` = no limit |
 | `SENTINEL_CAMERAS` | empty | Fixed camera list (JSON) instead of the API |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `text` | Log detail (`debug` for per-frame detail) and line format (`json` for log tools) |
 | `CONF_VEHICLE`, `CONF_PLATE`, `OCR_MIN_CONF`, `PLATE_LOCK_SCORE` | see `.env.example` | Detection and plate thresholds |
@@ -250,6 +251,8 @@ The edge service has no port: it only connects out (cameras, RabbitMQ, the API).
 ## Cameras: Hikvision and Dahua (ONVIF)
 
 ONVIF discovery returns one profile per stream. The API groups profiles by channel (Dahua `channel=N&subtype=S`, Hikvision `/Streaming/Channels/<N><SS>`), keeps only the highest-resolution stream as `rtsp_url`; the AI and the live view both read it. The sub-stream is dropped, and the API clears any `ai_rtsp_url` left by an earlier import when it starts. When resolution is not reported, the Hikvision `101` / `102` convention is used.
+
+Discovered cameras are registered **switched off**: an NVR can offer 60 channels and one board analyses a few. In Settings > NVR, switch on the cameras to monitor with the **Monitor** switch (up to `MAX_ACTIVE_CAMERAS`, default 4) and give the gate cameras their Entry / Exit role. Switched-off cameras are not read at all (no decoding, no events, no live view); the edge picks up a change within 5 s. `PUT /api/cameras/{id}` with `{"status":"active"}` or `{"status":"inactive"}` does the same; over the limit it answers `409`. Running discovery again keeps the existing cameras and their choice.
 
 ## Snapshot Storage
 

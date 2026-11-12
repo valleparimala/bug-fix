@@ -21,6 +21,9 @@ struct EdgeOptions {
   ingest::MotionGateParams motion;
   ingest::SourceOptions source;
   std::chrono::milliseconds directory_poll{5000};
+  // At most this many cameras are read at once (MAX_ACTIVE_CAMERAS; 0 = no limit). See
+  // CameraSelection.h for which ones.
+  std::size_t max_cameras{0};
   std::chrono::milliseconds reconnect_delay{5000};
   std::chrono::milliseconds stats_interval{30000};
   int jpeg_quality{85};      // of the frame attached to published events
@@ -43,7 +46,8 @@ struct EdgeStats {
   std::uint64_t source_errors{0};
   std::uint64_t inference_errors{0};
   std::size_t cameras_running{0};
-  std::int64_t stream_lag_ms{0};  // latest camera: how far behind real time (0 = live)
+  std::size_t cameras_left_out{0};  // switched on but not read: over max_cameras
+  std::int64_t stream_lag_ms{0};    // latest camera: how far behind real time (0 = live)
 };
 
 // The live counters behind EdgeStats, written by several threads.

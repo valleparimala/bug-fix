@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -113,11 +114,13 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 			camName = fmt.Sprintf("Camera %s", pair.Channel)
 		}
 
+		// Registered switched off: an NVR may offer 60 channels and the edge cannot analyse them
+		// all. The operator switches on the ones that matter (PUT status), up to MAX_ACTIVE_CAMERAS.
 		cam := models.Camera{
 			Name:      camName,
 			RTSPURL:   pair.Main,
 			Location:  req.IPAddress,
-			Status:    "active",
+			Status:    repository.CameraInactive,
 			FPSTarget: 5,
 		}
 
@@ -144,16 +147,49 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		"items":         registered,
 		"duplicates":    duplicates,
 		"hardware":      hardwareMap,
+		"max_active":    h.repo.ActiveLimit(),
 	})
 }
 
+// List returns every camera, on or off (the edge keeps the active ones), with the limit on active
+// cameras so the dashboard can show "2 of 4 monitored".
 func (h *CameraHandler) List(w http.ResponseWriter, r *http.Request) {
 	cams, err := h.repo.List(r.Context())
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	respond(w, map[string]any{"items": cams, "total": len(cams)})
+	active := 0
+	for _, c := range cams {
+		if c.Status == repository.CameraActive {
+			active++
+		}
+	}
+	respond(w, map[string]any{"items": cams, "total": len(cams), "active": active, "max_active": h.repo.ActiveLimit()})
+}
+
+// limitReached refuses switching on one more camera, with the limit so the dashboard can say why.
+func (h *CameraHandler) limitReached(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	json.NewEncoder(w).Encode(map[string]any{
+		"error":      fmt.Sprintf("At most %d cameras can be monitored. Switch one off first.", h.repo.ActiveLimit()),
+		"max_active": h.repo.ActiveLimit(),
+	})
+}
+
+// cameraStatusError is the answer to a camera request with an unknown status.
+const cameraStatusError = "status must be active or inactive"
+
+// normalizeCameraStatus returns the stored form of a requested status ("active" or "inactive", any
+// case and surrounding spaces accepted) and whether it is one of them.
+func normalizeCameraStatus(status string) (string, bool) {
+	switch s := strings.ToLower(strings.TrimSpace(status)); s {
+	case repository.CameraActive, repository.CameraInactive:
+		return s, true
+	default:
+		return "", false
+	}
 }
 
 func (h *CameraHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -176,7 +212,16 @@ func (h *CameraHandler) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	cam.Status = "active"
+	// A camera added by hand is switched on unless the request says otherwise, within the limit.
+	if cam.Status == "" {
+		cam.Status = repository.CameraActive
+	}
+	status, ok := normalizeCameraStatus(cam.Status)
+	if !ok {
+		http.Error(w, cameraStatusError, http.StatusBadRequest)
+		return
+	}
+	cam.Status = status
 	cam.AIRTSPURL = "" // the AI always reads the main stream (rtsp_url)
 	if cam.FPSTarget == 0 {
 		cam.FPSTarget = 5
@@ -192,6 +237,10 @@ func (h *CameraHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	cam.GateRole = role
 	if err := h.repo.Create(r.Context(), &cam); err != nil {
+		if errors.Is(err, repository.ErrActiveLimit) {
+			h.limitReached(w)
+			return
+		}
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -230,6 +279,28 @@ func (h *CameraHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		existingCam.GateRole = role
+	}
+	// Switching on or off first: a refused switch-on (limit reached) leaves the camera untouched.
+	if updates.Status != "" {
+		status, ok := normalizeCameraStatus(updates.Status)
+		if !ok {
+			http.Error(w, cameraStatusError, http.StatusBadRequest)
+			return
+		}
+		if err := h.repo.SetActive(r.Context(), id, status == repository.CameraActive); err != nil {
+			switch {
+			case errors.Is(err, repository.ErrActiveLimit):
+				h.limitReached(w)
+			case errors.Is(err, repository.ErrCameraNotFound):
+				http.Error(w, "camera not found", http.StatusNotFound)
+			default:
+				slog.Error("failed to switch camera", "id", id, "status", status, "err", err)
+				http.Error(w, "internal error", http.StatusInternalServerError)
+			}
+			return
+		}
+		existingCam.Status = status
+		slog.Info("camera switched", "id", id, "name", existingCam.Name, "status", status)
 	}
 	// Save changes using the repo.Update method
 	if err := h.repo.Update(r.Context(), existingCam); err != nil {
@@ -465,7 +536,13 @@ func (h *CameraHandler) Upload(w http.ResponseWriter, r *http.Request) {
 			FPSTarget: 5,
 		}
 
-		if err := h.repo.Create(r.Context(), &cam); err != nil {
+		err = h.repo.Create(r.Context(), &cam)
+		if errors.Is(err, repository.ErrActiveLimit) {
+			// Over the limit: kept, switched off, for the operator to swap in.
+			cam.Status = repository.CameraInactive
+			err = h.repo.Create(r.Context(), &cam)
+		}
+		if err != nil {
 			slog.Error("failed to insert camera into DB", "name", camName, "err", err)
 			continue
 		}

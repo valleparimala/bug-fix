@@ -150,6 +150,7 @@ find_package(PahoMqttCpp REQUIRED)
 add_library(sentinel_edge_lib STATIC
   src/ingest/src/FfmpegSource.cpp
   src/edge/src/CameraDirectory.cpp
+  src/edge/src/CameraSelection.cpp
   src/edge/src/directory/ApiDirectory.cpp
   src/edge/src/directory/StaticDirectory.cpp
   src/edge/src/EdgeConfig.cpp

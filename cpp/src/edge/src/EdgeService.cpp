@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 
+#include "CameraSelection.h"
 #include "EventPublisher.h"
 #include "Log.h"
 
@@ -62,7 +64,15 @@ struct EdgeService::Impl {
   }
 
   // --- supervisor ----------------------------------------------------------------------------
-  void reconcile(const std::vector<CameraConfig>& wanted) {
+  void reconcile(const std::vector<CameraConfig>& listed) {
+    std::vector<std::string> running;
+    running.reserve(readers.size());
+    for (const auto& r : readers) {
+      running.push_back(r.first);
+    }
+    const CameraSelection selection = select_cameras(listed, running, options.max_cameras);
+    note_left_out(selection.left_out);
+    const std::vector<CameraConfig>& wanted = selection.run;
     for (auto it = readers.begin(); it != readers.end();) {
       const auto cfg = std::find_if(wanted.begin(), wanted.end(),
                                     [&](const CameraConfig& c) { return c.id == it->first; });
@@ -85,12 +95,28 @@ struct EdgeService::Impl {
     }
   }
 
+  // Warns once when a camera starts being left out (over max_cameras), not on every poll.
+  void note_left_out(const std::vector<CameraConfig>& left_out) {
+    std::set<std::string> now;
+    for (const CameraConfig& c : left_out) {
+      static_cast<void>(now.insert(c.id));
+      if (left_out_ids.count(c.id) == 0U) {
+        kLog.warn(
+            "camera not started: MAX_ACTIVE_CAMERAS reached, switch another camera off",
+            {{"camera", c.id}, {"name", c.name}, {"limit", std::to_string(options.max_cameras)}});
+      }
+    }
+    left_out_ids = std::move(now);
+    cameras_left_out.store(left_out_ids.size());
+  }
+
   void log_stats() const {
     const EdgeStats s = snapshot();
-    kLog.info("stats: cameras=" + std::to_string(s.cameras_running) + " read=" +
-              std::to_string(s.frames_read) + " gated=" + std::to_string(s.frames_gated) +
-              " queued=" + std::to_string(s.frames_queued) + " dropped=" +
-              std::to_string(s.frames_dropped) + " inferred=" + std::to_string(s.frames_inferred) +
+    kLog.info("stats: cameras=" + std::to_string(s.cameras_running) + " left_out=" +
+              std::to_string(s.cameras_left_out) + " read=" + std::to_string(s.frames_read) +
+              " gated=" + std::to_string(s.frames_gated) + " queued=" +
+              std::to_string(s.frames_queued) + " dropped=" + std::to_string(s.frames_dropped) +
+              " inferred=" + std::to_string(s.frames_inferred) +
               " events=" + std::to_string(s.events_published) +
               " event_failures=" + std::to_string(s.event_failures) +
               " source_errors=" + std::to_string(s.source_errors) +
@@ -110,6 +136,7 @@ struct EdgeService::Impl {
     s.inference_errors = counters.inference_errors.load();
     s.stream_lag_ms = counters.stream_lag_ms.load();
     s.cameras_running = cameras_running.load();
+    s.cameras_left_out = cameras_left_out.load();
     return s;
   }
 
@@ -181,6 +208,8 @@ struct EdgeService::Impl {
   EdgeCounters counters;
   IFramePreview* preview;  // may be null
   std::atomic<std::size_t> cameras_running{0};
+  std::atomic<std::size_t> cameras_left_out{0};
+  std::set<std::string> left_out_ids;  // supervisor thread only
   std::atomic<bool> inference_stop{false};
   // Declared last so it is destroyed first: readers hold references to the members above.
   std::map<std::string, std::unique_ptr<CameraReader>> readers;  // supervisor thread only
