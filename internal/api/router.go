@@ -67,8 +67,11 @@ func NewRouter(
 			er.Get("/stats/total_count", eventH.GetTotalCount)
 			er.Post("/{id}/acknowledge", eventH.Acknowledge)
 			er.Post("/{id}/resolve", eventH.Resolve)
+			er.Post("/{id}/identify", eventH.Identify)
+			er.Post("/{id}/dismiss", eventH.Dismiss)
 		})
 		api.Get("/api/vehicle-sessions", eventH.ListVehicleSessions)
+		api.Post("/api/vehicle-sessions/{id}/acknowledge", eventH.AcknowledgeVehicleSession)
 	})
 
 	return r

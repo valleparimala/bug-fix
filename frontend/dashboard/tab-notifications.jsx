@@ -1,6 +1,9 @@
 const API_URL = window.BACKEND_URL || "http://localhost:8000";
 (() => {
   const { useState, useEffect, useMemo, useRef } = React;
+  // The gate wallboard lists what the operator acts on (app.jsx builds that list); confidence, event
+  // ids and the control room's category filter mean nothing there.
+  const GATE = window.DASHBOARD_MODE === 'gate';
 
   function getCamera(notification) {
     const x = notification?.inc || {};
@@ -33,14 +36,15 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
     if (!value) return '—';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '—';
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    // Same 24 h clock as the header and the other tabs (data.jsx).
+    return typeof fmtTimeS === 'function' ? fmtTimeS(date) : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   }
 
   function formatDateTime(value) {
     if (!value) return '—';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return '—';
-    return date.toLocaleString([], { month: 'short', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return typeof fmtDate === 'function' ? `${fmtDate(date)} ${fmtTimeS(date)}` : date.toLocaleString([], { month: 'short', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   }
 
   function relativeTime(value) {
@@ -126,19 +130,23 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
   function NotifRow({ n, active, onClick }) {
     const x = n?.inc || {}, camera = getCamera(n), confidence = getConfidence(n), unread = !n.read;
     return (
-      <button type="button" onClick={onClick} style={{ width: '100%', display: 'grid', gridTemplateColumns: '8px 36px 58px minmax(190px,1.4fr) minmax(150px,.9fr) 100px 96px 18px', gap: 12, alignItems: 'center', padding: '14px 16px', background: active ? 'rgba(49,95,145,.055)' : 'var(--panel)', border: active ? '1px solid var(--ac)' : '1px solid var(--line)', borderRadius: 9, textAlign: 'left', cursor: 'pointer', transition: 'background .15s ease, border-color .15s ease' }}>
+      <button type="button" className="hoverable" onClick={onClick} style={{ width: '100%', display: 'grid', gridTemplateColumns: GATE ? '8px 36px 110px minmax(190px,1.4fr) minmax(150px,.9fr) 100px 96px 18px' : '8px 36px 58px minmax(190px,1.4fr) minmax(150px,.9fr) 100px 96px 18px', gap: 12, alignItems: 'center', padding: '14px 16px', background: active ? 'rgba(49,95,145,.055)' : 'var(--panel)', border: active ? '1px solid var(--ac)' : '1px solid var(--line)', borderRadius: 9, textAlign: 'left', cursor: 'pointer', transition: 'background .15s ease, border-color .15s ease' }}>
         {/* UNREAD INDICATOR */}
         <span style={{ width: 7, height: 7, borderRadius: '50%', background: unread ? 'var(--fire)' : 'transparent' }} />
         {/* DETECTION ICON */}
         <div style={{ width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><TypeBadge type={x.type} size="m" withLabel={false} /></div>
-        {/* CONFIDENCE */}
-        <span className="mono" style={{ justifySelf: 'start', padding: '4px 6px', borderRadius: 5, background: 'rgba(49,95,145,.08)', border: '1px solid rgba(49,95,145,.14)', color: 'var(--ac)', fontSize: 11, fontWeight: 700 }}>{confidence !== null ? `${confidence}%` : '—'}</span>
+        {/* CONFIDENCE (control room) / PLATE (gate) */}
+        {GATE
+          ? <span className="mono" style={{ justifySelf: 'start', color: 'var(--tx)', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}>{x.plate || ''}</span>
+          : <span className="mono" style={{ justifySelf: 'start', padding: '4px 6px', borderRadius: 5, background: 'rgba(49,95,145,.08)', border: '1px solid rgba(49,95,145,.14)', color: 'var(--ac)', fontSize: 11, fontWeight: 700 }}>{confidence !== null ? `${confidence}%` : '—'}</span>}
 
         {/* DETECTION NAME */}
         <div style={{ minWidth: 0 }}>
           <div style={{ color: 'var(--tx)', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textTransform: 'uppercase' }}>{getNotificationTitle(n)}</div>
-          {/* EXISTING EVENT ID */}
-          <div className="mono" style={{ marginTop: 3, color: 'var(--tx-4)', fontSize: 10.5 }}>{safeText(n.id).substring(0, 8)}</div>
+          {/* EVENT ID (control room) / WHAT TO DO (gate) */}
+          {GATE
+            ? <div style={{ marginTop: 3, color: n.read ? 'var(--tx-4)' : 'var(--tx-3)', fontSize: 11.5 }}>{n.read ? `Reviewed by ${x.reviewedBy || 'operator'}` : (x.action || '')}</div>
+            : <div className="mono" style={{ marginTop: 3, color: 'var(--tx-4)', fontSize: 10.5 }}>{safeText(n.id).substring(0, 8)}</div>}
         </div>
 
         {/* CAMERA / VIDEO SOURCE */}
@@ -164,15 +172,20 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
      NOTIFICATION DETAILS
      Data remains based on the same n.inc notification object.
      ============================================================ */
-  function NotifDetail({ n, onClose }) {
+  function NotifDetail({ n, onClose, onAcknowledge, operator = '', onLocked = () => {} }) {
     if (!n) return null;
     const x = n.inc || {}, camera = getCamera(n), snapshot = getSnapshot(n);
+    // A camera alert clears itself when the camera is back; everything else can be acknowledged once.
+    const canAck = typeof onAcknowledge === 'function' && !n.read && !String(n.id).startsWith('camera-');
+    // The gate review is saved with the operator's name: without one the button looks locked and a
+    // click asks for the name (onLocked) instead of posting.
+    const needName = GATE && !String(operator).trim();
 
     return (
       <div style={{ background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 9, boxShadow: 'var(--shadow-sm)', overflow: 'hidden' }}>
         {/* HEADER */}
         <div style={{ minHeight: 58, display: 'flex', alignItems: 'center', padding: '0 18px', borderBottom: '1px solid var(--line-soft)' }}>
-          <span style={{ color: 'var(--tx)', fontSize: 15, fontWeight: 650 }}>Notification Details</span>
+          <span style={{ color: 'var(--tx)', fontSize: 15, fontWeight: 650 }}>{GATE ? 'Alert details' : 'Notification Details'}</span>
           <button type="button" onClick={onClose} style={{ marginLeft: 'auto', width: 30, height: 30, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0, background: 'transparent', border: 'none', color: 'var(--tx-3)', cursor: 'pointer' }}><Icon name="x" size={17} /></button>
         </div>
 
@@ -183,6 +196,8 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
             <span style={{ color: 'var(--tx-3)', fontSize: 11.5 }}>Alert Type</span>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}><NotificationSeverity severity={x.sev} /></div>
           </div>
+          {/* PLATE (gate alerts carry one) */}
+          {x.plate && <NotificationDetailRow label="Plate" value={<span className="mono" style={{ fontWeight: 700 }}>{x.plate}</span>} />}
           {/* CAMERA */}
           <NotificationDetailRow label="Camera" value={camera.name} />
           {/* LOCATION ONLY IF REAL LOCATION EXISTS */}
@@ -208,8 +223,17 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
           {snapshot && (
             <div style={{ marginTop: 22 }}>
               <div style={{ marginBottom: 9, color: 'var(--tx-3)', fontSize: 11.5 }}>Snapshot</div>
-              <SnapshotImage src={snapshot} alt="Detection snapshot" style={{ width: '100%', display: 'block', maxHeight: 280, objectFit: 'contain', background: 'var(--panel-2)', border: '1px solid var(--line)', borderRadius: 8 }} />
+              {GATE && x.box
+                ? <VehicleShot src={snapshot} box={x.box} zoomable alt="Vehicle snapshot" style={{ width: '100%', aspectRatio: '16 / 9', borderRadius: 8, border: '1px solid var(--line)' }} />
+                : <SnapshotImage src={snapshot} alt="Detection snapshot" style={{ width: '100%', display: 'block', maxHeight: 280, objectFit: 'contain', background: 'var(--panel-2)', border: '1px solid var(--line)', borderRadius: 8 }} />}
             </div>
+          )}
+
+          {/* ACTION */}
+          {canAck && (
+            <button type="button" aria-disabled={needName} onClick={() => needName ? onLocked() : onAcknowledge(n.id)} style={{ marginTop: 20, width: '100%', height: 40, borderRadius: 8, background: 'var(--ac)', color: '#ffffff', fontSize: 13, fontWeight: 600, opacity: needName ? .5 : 1, cursor: needName ? 'not-allowed' : 'pointer' }}>
+              {GATE ? 'Mark as reviewed' : 'Acknowledge'}
+            </button>
           )}
         </div>
       </div>
@@ -221,9 +245,10 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
      Keeps the original real: list, date filtering, active category
      filtering, camera filtering, type filtering
      ============================================================ */
-  function Notifications({ list = [] }) {
-    /* Original state behavior retained. */
-    const [allDays, setAllDays] = useState(false);
+  function Notifications({ list = [], onAcknowledge, operator = '', onLocked }) {
+    /* Original state behavior retained. The gate wallboard starts on every open item, whatever day
+       it is from: a vehicle that came in yesterday and is still inside must be on the list. */
+    const [allDays, setAllDays] = useState(GATE);
     const [day, setDay] = useState(typeof NOW !== 'undefined' ? NOW : new Date());
     const [types, setTypes] = useState(window.INCIDENT_TYPES ? window.INCIDENT_TYPES.map(type => type.key) : []);
     const [camId, setCamId] = useState('all');
@@ -247,11 +272,13 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
         /* ORIGINAL DATE LOGIC */
         if (!allDays && typeof sameDay === 'function' && !sameDay(x.ts, day)) return false;
 
-        /* ORIGINAL INCIDENT TYPE LOGIC */
-        const resolvedType = typeof window.resolveIncidentKey === 'function' ? window.resolveIncidentKey(x.type) : x.type;
-        const activeCategories = window.ACTIVE_CATEGORIES || [];
-        if (activeCategories.length > 0 && !activeCategories.includes(resolvedType)) return false;
-        if (types.length > 0 && !types.includes(resolvedType)) return false;
+        /* ORIGINAL INCIDENT TYPE LOGIC (control room only: the gate list is already what the operator acts on) */
+        if (!GATE) {
+          const resolvedType = typeof window.resolveIncidentKey === 'function' ? window.resolveIncidentKey(x.type) : x.type;
+          const activeCategories = window.ACTIVE_CATEGORIES || [];
+          if (activeCategories.length > 0 && !activeCategories.includes(resolvedType)) return false;
+          if (types.length > 0 && !types.includes(resolvedType)) return false;
+        }
 
         /* ORIGINAL CAMERA FILTER */
         if (camId !== 'all' && x.camId !== camId) return false;
@@ -305,8 +332,8 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
             HEADER
             ==================================================== */}
         <div style={{ flexShrink: 0, marginBottom: 24 }}>
-          <h1 style={{ margin: 0, color: 'var(--tx)', fontSize: 27, fontWeight: 700 }}>Notifications</h1>
-          {/* <p style={{ margin: '6px 0 0', color: 'var(--tx-3)', fontSize: 13 }}>Review and manage important alerts.</p> */}
+          <h1 style={{ margin: 0, color: 'var(--tx)', fontSize: GATE ? 22 : 27, fontWeight: 700 }}>{GATE ? 'Alerts' : 'Notifications'}</h1>
+          {GATE && <p style={{ margin: '4px 0 0', color: 'var(--tx-3)', fontSize: 13 }}>Offline cameras, prolonged visits and exits without an entry on file. Click an alert for its photo and to mark it reviewed.</p>}
         </div>
 
         {/* ====================================================
@@ -344,7 +371,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
               {/* SEARCH */}
               <div style={{ height: 42, display: 'flex', alignItems: 'center', gap: 9, padding: '0 13px', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 7 }}>
                 <Icon name="search" size={16} style={{ color: 'var(--tx-3)' }} />
-                <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search notifications..." style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--tx)', fontSize: 12.5 }} />
+                <input value={search} onChange={event => setSearch(event.target.value)} placeholder={GATE ? "Search alerts…" : "Search notifications..."} style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--tx)', fontSize: 12.5 }} />
               </div>
             </div>
 
@@ -360,7 +387,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
               {filtered.length === 0 ? (
                 <div style={{ minHeight: 420, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 9, background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 9, color: 'var(--tx-3)' }}>
                   <Icon name="bell" size={27} />
-                  <span style={{ fontSize: 12 }}>No notifications found.</span>
+                  <span style={{ fontSize: 12 }}>{GATE ? 'No alerts. Every camera is online and every visit is in order.' : 'No notifications found.'}</span>
                 </div>
               ) : filtered.map(notification => (
                 <NotifRow key={notification.id} n={notification} active={selectedId === notification.id} onClick={() => setSelectedId(notification.id)} />
@@ -371,7 +398,7 @@ const API_URL = window.BACKEND_URL || "http://localhost:8000";
         {/* DETAILS — ONLY AFTER CLICK */}
           {selected && (
             <div style={{ position: 'sticky', top: 30, alignSelf: 'start', maxHeight: 'calc(100vh - 60px)', overflowY: 'auto', paddingRight: 4 }}>
-              <NotifDetail n={selected} onClose={() => setSelectedId(null)} />
+              <NotifDetail n={selected} onClose={() => setSelectedId(null)} onAcknowledge={onAcknowledge} operator={operator} onLocked={onLocked} />
             </div>
           )}
         </div>

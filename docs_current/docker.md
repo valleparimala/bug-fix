@@ -18,7 +18,7 @@ Everything runs from `infra/docker/docker-compose.yml` (project `sentinel-ai`). 
 | `api` | `cmd/api/Dockerfile` | 8000. Mounts `./videos` at `/videos` (read-write, for uploads). |
 | `archiver` | `cmd/archiver/Dockerfile` | Mounts `./media` at `/media` and writes snapshots to `/media/snapshots`. |
 | `edge` | `cpp/docker/Dockerfile.edge` | `sentinel_edge`. Mounts `cpp/models` and `./videos` (read-only). Reads cameras from the API. |
-| `dashboard` | `frontend/dashboard/Dockerfile` | nginx on 5173. Serves the React app and `/media/` (read-only). |
+| `dashboard` | `frontend/dashboard/Dockerfile` | nginx on 5173. Serves the React app and `/media/` (read-only). `DASHBOARD_MODE` (`gate`, the default, for the client wallboard; `control-room` for the live camera grids) picks the layout when the container starts. |
 
 MinIO, the Go ingestion service, the alerting service and the Python inference worker no longer exist.
 

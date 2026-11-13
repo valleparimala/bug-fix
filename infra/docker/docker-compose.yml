@@ -34,6 +34,8 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ../../migrations/001_initial.sql:/docker-entrypoint-initdb.d/001_initial.sql:ro
       - ../../migrations/002_indexes.sql:/docker-entrypoint-initdb.d/002_indexes.sql:ro
+      - ../../migrations/003_snapshot_boxes.sql:/docker-entrypoint-initdb.d/003_snapshot_boxes.sql:ro
+      - ../../migrations/004_review_columns.sql:/docker-entrypoint-initdb.d/004_review_columns.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sentinel -d sentinel"]
       interval: 5s
@@ -126,6 +128,7 @@ services:
     build:
       context: ../..
       dockerfile: frontend/dashboard/Dockerfile
+    env_file: ../../.env.example
     environment:
       - Backend_Url=${Backend_Url:-http://localhost:8000}
     volumes:

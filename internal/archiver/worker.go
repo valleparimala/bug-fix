@@ -37,6 +37,10 @@ type Worker struct {
 	idle      time.Duration // how long a vehicle's incident stays open without an event
 }
 
+// lastSeenWriteSeconds is how often, per open track, the archiver writes the last sighting to Postgres
+// (event_sessions.last_seen_at). The dashboards poll every 3 s, so a shorter interval would not show.
+const lastSeenWriteSeconds = 3.0
+
 // In-Memory Representation of the Session State for Redis
 type SessionState struct {
 	SessionID      uuid.UUID `json:"session_id"`
@@ -44,9 +48,11 @@ type SessionState struct {
 	ClassName      string    `json:"class_name"`
 	StartedAt      float64   `json:"started_at"`
 	LastSeenAt     float64   `json:"last_seen_at"`
+	DBSeenAt       float64   `json:"db_seen_at"` // LastSeenAt as last written to event_sessions.last_seen_at
 	FrameCount     int       `json:"frame_count"`
 	PeakConfidence float64   `json:"peak_confidence"`
 	SnapshotURL    *string   `json:"snapshot_url"`
+	SnapshotBox    *models.BBox `json:"snapshot_box"` // where the vehicle is in the snapshot, % of frame
 	HasPlate       bool      `json:"has_plate"`
 }
 
@@ -216,6 +222,15 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			state.FrameCount++
 			state.LastSeenAt = event.Timestamp
 			state.ClassName = det.ClassName
+			// Let the dashboard count the time at the gate while the track is open: one small write every
+			// few seconds per track, not one per frame.
+			if event.Timestamp-state.DBSeenAt >= lastSeenWriteSeconds {
+				if err := w.eventRepo.TouchSession(ctx, state.SessionID, unixToTime(event.Timestamp)); err != nil {
+					slog.Warn("failed to record last sighting", "session", state.SessionID, "err", err)
+				} else {
+					state.DBSeenAt = event.Timestamp
+				}
+			}
 		}
 		// Only a read that fits an Indian plate counts: garbage text neither picks the snapshot nor opens a session.
 		var plateStr string
@@ -227,14 +242,18 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			}
 		}
 		hasPlate := plateStr != ""
-		shouldSave := wasNew || 
-              (hasPlate && !state.HasPlate) || 
-              (hasPlate == state.HasPlate && det.Confidence > state.PeakConfidence)
+		// Which frame becomes the snapshot (the file is rewritten in place, so this decides what the
+		// dashboard shows): the first frame, then better detector confidence while no plate has been
+		// read, then the first frame with a plate. That frame is the one the OCR locked on, so the plate
+		// is legible in it; a later, closer frame with higher detector confidence (often cut off or
+		// blurred by motion) no longer replaces it.
+		shouldSave := wasNew ||
+			(hasPlate && !state.HasPlate) ||
+			(!hasPlate && !state.HasPlate && det.Confidence > state.PeakConfidence)
 		if shouldSave {
-			
-				state.PeakConfidence = det.Confidence
-				state.ClassName = det.ClassName 
-				
+			state.PeakConfidence = det.Confidence
+			state.ClassName = det.ClassName
+
 			if event.FrameData != "" {
 				if imgBytes, decErr := base64.StdEncoding.DecodeString(event.FrameData); decErr == nil {
 					_ = os.MkdirAll("/media/snapshots", 0755)
@@ -242,6 +261,8 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 					if err := os.WriteFile(fileName, imgBytes, 0644); err == nil {
 						state.SnapshotURL = &fileName
 						state.HasPlate = hasPlate
+						box := det.BBox
+						state.SnapshotBox = &box
 					} else {
 						slog.Error("failed to write snapshot", "err", err)
 					}
@@ -270,7 +291,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			var err error
 
 			// PASS state.SnapshotURL! It exists safely whether this is Frame 1 or Frame 50!
-			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp, unixToTime(state.StartedAt), state.SnapshotURL)
+			vehicleSessionID, gateRole, err = w.eventRepo.ProcessLicensePlate(ctx, plateStr, det.ClassName, camUUID, eventTimestamp, unixToTime(state.StartedAt), state.SnapshotURL, state.SnapshotBox, state.SessionID)
 
 			if err != nil {
 				slog.Error("DB Error processing plate", "plate", plateStr, "err", err)
@@ -285,6 +306,9 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 
 		if wasNew {
 			metadataMap := map[string]interface{}{}
+			if state.SnapshotBox != nil {
+				metadataMap["snapshot_box"] = state.SnapshotBox
+			}
 			if plateStr != "" {
 				metadataMap["license_plate"] = plateStr
 				metadataMap["auth_status"] = authStatus
@@ -294,6 +318,8 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				}
 			}
 			metadataJSON, _ := json.Marshal(metadataMap)
+			lastSeen := unixToTime(state.LastSeenAt)
+			state.DBSeenAt = state.LastSeenAt
 
 			dbSession := models.EventSession{
 				SessionID:      state.SessionID,
@@ -302,6 +328,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				Severity:       classifySeverity([]models.SituationLabel{models.SituationLabel(state.ClassName)}),
 				Status:         "active",
 				StartedAt:      unixToTime(state.StartedAt),
+				LastSeenAt:     &lastSeen,
 				PeakConfidence: state.PeakConfidence,
 				FrameCount:     1,
 				ThumbnailKey:   state.SnapshotURL, // Attach image to AI Event
@@ -312,7 +339,7 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 				slog.Error("create session DB failed", "err", err)
 			}
 		} else if !wasNew && plateStr != "" {
-			_ = w.eventRepo.UpdateSessionMetadata(ctx, state.SessionID, plateStr, authStatus, vehicleSessionID)
+			_ = w.eventRepo.UpdateSessionMetadata(ctx, state.SessionID, plateStr, authStatus, vehicleSessionID, state.SnapshotBox)
 		}
 	}
 	return nil

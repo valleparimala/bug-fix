@@ -59,6 +59,7 @@
   --fall:#796a93;
   --fight:#a05f73;
   --ok:#438563;
+  --warn:#b47814;
 
   /* Scrollbar */
   --scroll-thumb:#c9cfd5;
@@ -119,6 +120,7 @@
   --fall:#9183a8;
   --fight:#aa7484;
   --ok:#65997b;
+  --warn:#c48a3a;
 
   /* Scrollbar */
   --scroll-thumb:#414a53;
@@ -132,6 +134,59 @@
   --shadow-md:0 10px 32px rgba(0,0,0,.28);
 
   /* Fonts */
+  --font-display:'Inter',sans-serif;
+  --font-ui:'Inter',sans-serif;
+  --font-mono:'JetBrains Mono',monospace;
+}
+
+/* ============================================================
+   GATE THEME (DASHBOARD_MODE=gate): the client wallboard. Light, teal
+   header and accent, orange for EXIT and review. app.jsx applies it.
+   ============================================================ */
+
+[data-theme="gate"] {
+  --bg-0:#e8eff1;
+  --bg-1:#ffffff;
+  --bg-2:#eef3f4;
+
+  --panel:#ffffff;
+  --panel-2:#f4f8f9;
+  --panel-3:#e3eaec;
+  --hover:#eef3f4;
+
+  --line:#e3eaec;
+  --line-soft:#edf1f2;
+  --line-strong:#cbd6d9;
+
+  --tx:#1f2f33;
+  --tx-2:#3f5257;
+  --tx-3:#5b6f74;
+  --tx-4:#8a9ba0;
+
+  --ac:#0f5c63;
+  --ac-2:#167a84;
+  --ac-3:#0a4047;
+  --ac-glow:rgba(15,92,99,.08);
+
+  --live:#2a9d6a;
+  --ok:#2a9d6a;
+  --warn:#e07b2a;
+
+  --ppe:#a87934;
+  --fire:#b43232;
+  --fall:#796a93;
+  --fight:#a05f73;
+
+  --scroll-thumb:#c3ced2;
+  --scroll-thumb-hover:#a8b6bb;
+
+  --radius:12px;
+  --radius-sm:8px;
+  --shadow:0 8px 30px rgba(15,40,45,.08);
+  --shadow-md:0 10px 30px rgba(15,40,45,.12);
+  /* lifts every Panel off the page; the control-room themes leave it unset (no shadow) */
+  --panel-shadow:0 1px 2px rgba(15,40,45,.04), 0 6px 18px rgba(15,40,45,.06);
+
   --font-display:'Inter',sans-serif;
   --font-ui:'Inter',sans-serif;
   --font-mono:'JetBrains Mono',monospace;
@@ -154,7 +209,7 @@
   /* ::-webkit-scrollbar-thumb{background:#22324e;border-radius:6px;border:2px solid transparent;background-clip:padding-box;}
   ::-webkit-scrollbar-thumb:hover{background:#33486c;} */
   ::-webkit-scrollbar-thumb{background:var(--scroll-thumb);border-radius:6px; border:2px solid transparent;background-clip:padding-box;}
-  ::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover)d;}
+  ::-webkit-scrollbar-thumb:hover{background:var(--scroll-thumb-hover);}
 
   button{font-family:inherit;color:inherit;cursor:pointer;border:none;background:none;}
   .mono{font-family:var(--font-mono);}
@@ -182,6 +237,9 @@
   image-slot::part(empty){color:rgba(190,212,250,.62);}
   image-slot[data-compact]::part(empty){display:none;}
   .cam-tile:hover .tile-expand{opacity:1 !important;}
+  /* rows and cards the operator can click (gate wallboard) */
+  .hoverable{transition:background-color .15s ease,border-color .15s ease;}
+  .hoverable:hover{background-color:var(--hover) !important;}
   header span{white-space:nowrap;}
   nav button{white-space:nowrap;}
   h2{white-space:nowrap;}
@@ -201,6 +259,8 @@
   <script type="text/babel" src="tab-sentinel.jsx"></script>
   <script type="text/babel" src="tab-dashboard.jsx"></script>
   <script type="text/babel" src="tab-vehicle.jsx"></script>
+  <script type="text/babel" src="tab-gate.jsx"></script>
+  <script type="text/babel" src="tab-review.jsx"></script>
   <script type="text/babel" src="tab-notifications.jsx"></script>
   <script type="text/babel" src="tab-settings.jsx"></script>
   <script type="text/babel" src="app.jsx"></script>

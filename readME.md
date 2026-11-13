@@ -79,6 +79,11 @@ cd EDGE-SENTINEL-AI
 cp .env.example .env
 ```
 
+`DASHBOARD_MODE` in `.env.example` (the file the containers read) picks the dashboard layout: `gate` (default,
+the client wallboard: Gate Monitor, Vehicles, Alerts, Settings, no live video) or `control-room` (live camera
+grids, for development). The dashboard container reads it at start, so changing it needs only a restart of that
+container; both run on 5173.
+
 ### Step 2: Build the C++ toolchain and the models (once)
 1. Download the model weights from **GitHub Releases** into `cpp/weights/stage1_vehicle` and
    `cpp/weights/stage2_plate` (see `cpp/docs/BUILDING.md`).
@@ -174,6 +179,8 @@ Set `LOG_LEVEL=debug` on the `edge` service for per-frame detail.
 | `EDGE_PREVIEW_JPEG_QUALITY` | `80` | Live-view JPEG quality |
 | `EDGE_AI_SUBSTREAM` | on (the compose file sets `off`) | Derive the camera's low-resolution sub-stream from `rtsp_url` for the AI. Keep it off: the sub-stream is too small to read plates |
 | `EDGE_MOTION_GATE` | on | Skip frames where nothing moves |
+| `EDGE_LOOP_FILES` / `EDGE_REALTIME_FILES` | on / on | A camera whose `rtsp_url` is a video file plays like a live camera: at its own speed, and again from the start when it ends |
+| `EDGE_FILES_ONCE` | off | With `EDGE_LOOP_FILES=off`, stop the camera when the file ends (log: `camera finished: end of the video file`). Without it the end of the file counts as a dropped stream and the file is reopened after 5 s |
 | `EDGE_HWACCEL` | empty (software) | `auto`, `cuda`, `vaapi`, `qsv` for GPU decoding. Do not write `false` |
 | `CPU_THREADS` | `4` | CPU threads used by the models |
 | `FRAME_WIDTH` / `FRAME_HEIGHT` | `1280` / `720` | Size of the frames the vehicle detector analyses |
@@ -248,6 +255,43 @@ The edge service has no port: it only connects out (cameras, RabbitMQ, the API).
 
 ---
 
+## Gate Security Monitor (client wallboard)
+
+`DASHBOARD_MODE=gate` in `.env.example` turns the same dashboard container into the client's wallboard: no live
+video, a teal top bar with the tabs, the number of cameras monitored, date and time. Everything on it comes from the
+gate ledger (`vehicle_sessions`, one open visit per plate, exits never invented) and the tracks the OCR left without
+a plate. The bar says "3 cameras monitored" (switched on in Settings), not "online": nothing measures camera health yet (see Known gaps).
+
+Deployment: `gate` is the committed default, so the client's device needs no change. The control-room layout
+stays in the same image and is chosen by the same variable (`DASHBOARD_MODE=control-room` in `.env.example`,
+then restart the `dashboard` container), so one build serves both. To look at both on a dev machine, run a
+second container from the same image next to the compose one, e.g. with the compose stack on `control-room`:
+`docker run -d -p 5174:80 -e DASHBOARD_MODE=gate -e Backend_Url=http://localhost:8000 -v $PWD/media:/media:ro sentinel-ai-dashboard:latest`
+(control room on 5173, wallboard on 5174).
+
+| Tab | What it shows | Data |
+| :--- | :--- | :--- |
+| **Gate Monitor** | The last identified vehicle (vehicle crop, ENTRY/EXIT, plate, time at the gate, details, read automatically or by operator; the newest ledger event, so a vehicle whose plate was not read waits in Review instead, and a strip above the photo counts those that passed since and opens Review), today's entries, exits, vehicles inside and the review count, the last ten entry/exit vehicles, and an event log (Today / All dates, plate search, event and camera filters, CSV export). | `/api/vehicle-sessions?since=<midnight>`, `?status=OPEN`, `?status=PROLONGED`, polled every 3 s |
+| **Vehicles** | Every visit with entry/exit time and camera, status and photos; date range and status filters. | same list; the full bounded list while a date range is set |
+| **Review** | *Unidentified*: tracks of the entry and exit cameras (not `general` ones) with a usable photo (3+ frames) but no plate; the operator types the plate (**Identify**, which runs the normal ledger: entry opens a visit, exit closes it; the card says beforehand what the ledger will do, e.g. "already inside since 09:24") or marks it **Not a vehicle** / **Already logged**. *Prolonged* and *No entry on file*: visits to look at, **Mark as reviewed**. Every button is locked until the operator's name is set; the API refuses anonymous actions. | `/api/events?unread=true`, `POST /api/events/{id}/identify`, `/dismiss`, `POST /api/vehicle-sessions/{id}/acknowledge` |
+| **Alerts** | Only what the operator acts on: prolonged stays, exits without entry (and cameras with `status = offline`, which nothing sets today). Acknowledging one also clears it from Review. | built from the two lists above and `/api/cameras` |
+| **Settings** | Operator name (saved in this browser, sent with every review action, stored on the record as `entry_read_by` / `exit_read_by` / `reviewed_by`) and the NVR list. | — |
+
+Snapshots: the archiver keeps the frame on which the plate was first read (or the sharpest detection when no plate
+is read) and its vehicle box (`entry_box` / `exit_box`, `metadata.snapshot_box`), so every photo on the wallboard is
+the vehicle, not the whole scene. On the clips this gave 7 better / 8 equal / 0 worse photos out of 15; the unread
+share was 3 of 17 tracks on the Gate IN clip (about 12 % of vehicles with a usable photo).
+
+Schema: `migrations/003_snapshot_boxes.sql`, `004_review_columns.sql` and `005_track_links.sql` for fresh installs; the archiver also
+adds the columns at start-up (`ADD COLUMN IF NOT EXISTS`) so an existing database needs no manual step.
+
+Test footage note: a looping clip camera replays the same vehicles every loop, so the review queue and the alerts
+fill with repeats of the same truck. Run clips with `EDGE_LOOP_FILES=off EDGE_FILES_ONCE=on` when checking the
+wallboard: with `off` alone the edge treats the end of the file like a dropped stream and reopens it after 5 s
+(`stream ended, reconnecting` in the log), so the clip still repeats.
+
+---
+
 ## Cameras: Hikvision and Dahua (ONVIF)
 
 ONVIF discovery returns one profile per stream. The API groups profiles by channel (Dahua `channel=N&subtype=S`, Hikvision `/Streaming/Channels/<N><SS>`), keeps only the highest-resolution stream as `rtsp_url`; the AI and the live view both read it. The sub-stream is dropped, and the API clears any `ai_rtsp_url` left by an earlier import when it starts. When resolution is not reported, the Hikvision `101` / `102` convention is used.
@@ -260,7 +304,7 @@ The archiver writes `/media/snapshots/<camera>_<session>.jpg` and stores the pat
 
 ## Database
 
-Fresh installs create four tables: `cameras`, `event_sessions`, `vehicle_sessions` and the indexes in `migrations/002_indexes.sql`. Init scripts run only on an empty volume; for a schema change run `docker compose down -v`.
+Fresh installs create four tables: `cameras`, `event_sessions`, `vehicle_sessions` and the indexes in `migrations/002_indexes.sql`, plus the gate wallboard columns in `003_snapshot_boxes.sql`, `004_review_columns.sql` and `005_track_links.sql` (track links on visits, `last_seen_at` on tracks). Init scripts run only on an empty volume; for a schema change run `docker compose down -v` (the 003/004/005 columns are the exception: the archiver adds them to an existing database at start-up).
 
 ---
 
@@ -371,6 +415,32 @@ the scene; measure on the target hardware.
 - **ONVIF:** discovery uses raw SOAP on port 80 and has been unit-tested, but not yet against a real Hikvision or Dahua NVR.
 - **Browser stream limit:** about 6 parallel MJPEG streams per browser (HTTP/1.1 connection limit). Move to HTTP/2, WebRTC or WebSockets to lift it.
 - **Observability:** Prometheus / Grafana configs exist but are not deployed.
+- **No camera health:** `cameras.status` is written at creation and never updated; the edge reconnects a lost
+  stream silently (`CameraReader.cpp`) and reports nothing. The wallboard header therefore shows the number of
+  cameras monitored, not whether they are live, and the "camera offline" alert cannot fire. Planned as its own
+  branch: a per-camera heartbeat from the edge (last frame time, published with the detections or on its own
+  queue), stored by the archiver, shown in the header, the Alerts tab and a data-freshness indicator.
+- **Operator name is a label, not a login:** the gate wallboard records review actions as "By operator (name)"
+  with the name typed in Settings and kept in that browser. Anyone at the desk can type any name. Real
+  identification waits for the authentication item above.
+- **Live plate correction (planned as its own PR):** a misread that locks while the vehicle is still at the gate
+  can only be fixed after the fact today (the Review tab sees tracks with no plate, not tracks with a wrong one),
+  which is how the one-letter orphan exit below happens. Agreed design, from a review of how ALPR vendors and
+  tolling back offices handle it: the OCR may only fill an empty plate; the operator may replace any plate but
+  sends the version they saw (`WHERE plate_version = $n`), a stale version gets a 409 with the competing value
+  and the screen shows OCR vs typed with Keep / Override; a late OCR read never overwrites an operator value;
+  every replacement appends a `plate_corrections` row (who, when, old → new, reason, evidence frame) and re-keys
+  the visit (void the wrong-plate visit, open the right one at the original time, never an invented exit). Not
+  first-writer-wins: the OCR locks within frames and would beat the operator almost every time.
+- **Visit class keeps the first sighting:** `vehicle_sessions.vehicle_type` is written when the row is inserted
+  (entry, or an exit without entry) and never updated, so a vehicle classed `truck` at the entry and `bus` at the
+  exit stays a truck. Candidate rule: keep the class of the track with the higher peak confidence.
+- **File cameras when the file ends:** `EDGE_LOOP_FILES=off` alone reopens the file after 5 s (see the settings
+  table); `EDGE_FILES_ONCE=on` is also needed to stop. Making `off` imply "once" would remove the surprise.
+- **Gate wallboard follow-ups:** a Reports tab (daily/weekly counts, CSV) if the client asks for it; a date filter
+  and paging on the Review tab once a real site shows how long the queue gets; exits whose plate differs from
+  an open entry by one OCR look-alike are still recorded as "no entry on file" (seen once on a clip:
+  HR55B4273 read with one letter dropped), a candidate for the plate-matching rules.
 
 ---
 

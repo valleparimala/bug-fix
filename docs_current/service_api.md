@@ -64,10 +64,14 @@ The API has no authentication (the JWT middleware was removed). Run it only on a
 | **GET** | `/api/cameras/{id}` | `cameraH.Get` | Public | Fetches detailed parameters for a designated camera |
 | **DELETE**| `/api/cameras/{id}` | `cameraH.Delete` | Public | Deletes a camera and removes associated local video files |
 | **GET** | `/api/cameras/{id}/stream` | `cameraH.Stream` | Public | Direct low-latency MJPEG video streaming |
-| **GET** | `/api/events` | `eventH.List` | Bypassed | Lists and filters historical event sessions (supports limit/offset) |
+| **GET** | `/api/events` | `eventH.List` | Bypassed | Lists and filters historical event sessions (supports limit/offset). `unread=true` returns the review queue: closed vehicle tracks with no plate, at least 3 frames, not dismissed, from cameras whose `gate_role` is `entry` or `exit` (a `general` camera writes no visit, so its tracks are not queued; switching it to a gate role lists its earlier unread tracks) |
 | **GET** | `/api/events/stats/total_count` | `eventH.GetTotalCount`| Bypassed | Fetches aggregated counts for KPI widgets on the dashboard |
 | **POST**| `/api/events/{id}/acknowledge`| `eventH.Acknowledge`| Bypassed | Optimistically acknowledges and closes an active event session |
 | **POST**| `/api/events/{id}/resolve` | `eventH.Resolve` | Bypassed | Resolves an event session, updating database fields |
+| **POST**| `/api/events/{id}/identify` | `eventH.Identify` | Bypassed | Body `{plate, operator}`. The plate an operator read off an unread track's snapshot: runs the gate ledger like an automatic read (visit opened/closed with the track's camera, time, snapshot and box), marks the track `read_by: operator` and the visit `entry_read_by`/`exit_read_by`. 400 if not an Indian plate or `operator` is empty (all three review actions require the name), 404 unknown track |
+| **POST**| `/api/events/{id}/dismiss` | `eventH.Dismiss` | Bypassed | Body `{operator, reason}`. Takes a track out of the review queue without a plate; `reason` is `not_a_vehicle` (default) or `already_logged` (the same vehicle is in the log from another track of the same pass), stored on the track as `review_reason`. 400 on an unknown reason |
+| **POST**| `/api/vehicle-sessions/{id}/acknowledge` | `eventH.AcknowledgeVehicleSession` | Bypassed | Body `{operator}`. Marks a prolonged or orphan visit as reviewed (`reviewed_by`, `reviewed_at`); the status is not changed, no exit is invented |
+| **GET** | `/api/vehicle-sessions` | `eventH.ListVehicleSessions` | Bypassed | Gate visits (entry/exit pairs), newest first. Query: `since` (RFC3339, entry **or** exit at/after it), `status` (OPEN/CLOSED/PROLONGED/ORPHAN_EXIT), `plate` (contains; case and spaces ignored), `limit` (default 1000, max 5000), `offset`. Invalid values are ignored. Each side also carries `entry_dwell_seconds` / `exit_dwell_seconds` (how long the vehicle stood at that camera: its track's first to last sighting; a running count, a few seconds behind, while the track is open and the final value once it closed; absent when the track is unknown) and `entry_dwell_live` / `exit_dwell_live` (true while the track is open and the vehicle was seen in the last 10 s; a track stays open `SESSION_IDLE_SECONDS` (90 s as shipped) after the vehicle has gone, but the flag turns false after 10 s and the dwell stays where it stopped). |
 
 ---
 
@@ -187,6 +191,8 @@ A robust persistence client that coordinates analytical sessions and frame datab
   SELECT COUNT(*), COALESCE(COUNT(*) FILTER (WHERE severity = 'critical'), 0) 
   FROM event_sessions;
   ```
+* **`ListVehicleSessions(ctx, filter)`**: Gate visits for the Vehicles tab and the Gate Monitor wallboard. `VehicleSessionFilter` carries `Since`, `Status`, `Plate`, `Limit`, `Offset`; the list is always bounded (1000 rows by default, 5000 at most) because the dashboards poll it every few seconds. `DUPLICATE` rows are never returned.
+* **`IdentifyEvent` / `DismissEvent` / `AcknowledgeVehicleSession`**: the review-queue actions behind the endpoints above. `EnsureGateColumns` (called by the archiver at start-up) adds the columns of migrations 003/004 to databases that predate them.
 * **`CreateSession(ctx, session)`**: Creates a new session record when an event crosses the validation frame threshold (`MIN_EVENT_FRAMES`).
 * **`UpdateSession(ctx, sessionID, endedAt, duration, peakConf, frames)`**: Atomically closes an active session, calculates its final duration.
 
