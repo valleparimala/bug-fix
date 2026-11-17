@@ -61,19 +61,26 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 
 	host := req.IPAddress + ":80"
 
+	// Either ONVIF call can fail for the same three reasons (nothing answers, wrong credentials, not
+	// ONVIF); discoverFailure tells them apart so the operator fixes the right thing.
+	fail := func(step string, err error) {
+		status, msg := discoverFailure(host, err)
+		slog.Warn("nvr discovery failed", "host", host, "step", step, "status", status, "err", err)
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	}
+
 	//  Fetch NVR Hardware Metadata (The System Card) ───
 	deviceInfo, err := onvifGetDeviceInfo(host, req.Username, req.Password)
 	if err != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Authentication failed. Verify NVR username and password."})
+		fail("device_info", err)
 		return
 	}
 
 	// ─── Fetch Profiles from ONVIF ───
 	profiles, err := onvifGetProfiles(host, req.Username, req.Password)
 	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to retrieve camera profiles. Verify ONVIF is enabled."})
+		fail("profiles", err)
 		return
 	}
 

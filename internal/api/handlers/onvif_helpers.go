@@ -10,6 +10,7 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -17,6 +18,10 @@ import (
 	"strings"
 	"time"
 )
+
+// errONVIFUnauthorized is the one ONVIF failure that is about the credentials. Devices report it as
+// HTTP 401 or, just as often, as a SOAP fault (ter:NotAuthorized) with HTTP 400 or 500.
+var errONVIFUnauthorized = errors.New("ONVIF rejected the username/password")
 
 // ── WS-Security header ───────────────────────────────────
 // Dahua requires: PasswordDigest = Base64(SHA1(nonce + created + password))
@@ -82,8 +87,8 @@ func soapPost(serviceURL, username, password, bodyContent string) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == 401 {
-		return nil, fmt.Errorf("ONVIF 401: check username/password and that ONVIF is enabled on the camera")
+	if resp.StatusCode == 401 || bytes.Contains(data, []byte("NotAuthorized")) {
+		return nil, errONVIFUnauthorized
 	}
 	if resp.StatusCode >= 400 {
 		return nil, fmt.Errorf("ONVIF HTTP %d: %s", resp.StatusCode, string(data))

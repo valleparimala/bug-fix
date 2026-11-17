@@ -205,7 +205,11 @@ The NVR Discovery endpoint (`POST /api/cameras/discover`) handles stream discove
 ### 1. Dual-Phase Credential Validation
 Before querying individual camera channels, the handler validates NVR authentication parameters:
 * It calls `onvifGetDeviceInfo` to request NVR system properties (Manufacturer, Model, Firmware, and Serial Number).
-* If the NVR rejects the credentials, the SOAP exchange returns a standard HTTP 401 response, and the handler exits immediately with an authorization error payload, preventing subsequent connection timeout attempts.
+* A failure of that call, or of `GetProfiles`, is classified (`discoverFailure`) so the operator fixes the right thing. The response is `{"error": "<message>"}` with:
+  * **401** only when the device itself refused the credentials (HTTP 401, or the `NotAuthorized` SOAP fault that Dahua/Hikvision send with HTTP 400).
+  * **502** `Nothing answered at <host:port> …` when no connection could be made (wrong IP, or ONVIF on another port than the one tried: many cameras use 8899 or 8080).
+  * **502** `<host:port> answered, but not as an ONVIF device: …` when a web page or an unparsable reply came back (first line, cut at 160 characters).
+* Each failure is logged at warn level with the host, the step (`device_info`, `profiles`) and the raw error, so a site visit can be diagnosed from `docker compose logs api`.
 
 ### 2. Stream Deduplication
 To prevent database corruption and concurrent stream conflicts:

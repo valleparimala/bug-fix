@@ -138,10 +138,12 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
 
       const data = await response.json();
 
+      // The server says what went wrong (nothing answered at host:port, credentials refused, not
+      // ONVIF); it is shown under the field the operator has to fix.
       if (response.status === 401) {
-         setErrors(prev => ({ ...prev, auth: 'Wrong NVR username or password.' }));
+         setErrors(prev => ({ ...prev, auth: data.error || 'Wrong NVR username or password.' }));
       } else if (response.status === 502) {
-         setErrors(prev => ({ ...prev, ip: 'NVR unreachable. Verify network or IP.' }));
+         setErrors(prev => ({ ...prev, ip: data.error || 'NVR unreachable. Verify network or IP.' }));
       } else if (response.ok) {
         // Display Hardware Card Info
         if (data.hardware) setNvrHardware(data.hardware);
