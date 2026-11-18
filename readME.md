@@ -108,8 +108,12 @@ from bash): `cpp/docs/BUILDING.md`. Run `dev.ps1` only from PowerShell and `dev.
 ```bash
 docker compose -f infra/docker/docker-compose.yml up -d --build --remove-orphans
 ```
-Open `http://localhost:5173` and add cameras (RTSP or ONVIF), or upload a video file. `--remove-orphans` removes
-containers left over from older versions (such as the removed Go ingestion service).
+Open `http://localhost:5173`. In Settings › NVR, discover the NVR or camera over ONVIF (address as `host` or
+`host:port`, its ONVIF account), switch on the cameras to monitor and give them their gate role; a camera without
+ONVIF is added by RTSP URL through the API. Both paths, vendor ports, RTSP URLs and the camera settings the AI
+needs (H.264, mains frequency, UPnP off) are in `docs_current/camera_onboarding.md`. The video upload and the
+RTSP form exist only in the `control-room` layout. `--remove-orphans` removes containers left over from older
+versions (such as the removed Go ingestion service).
 
 Optional:
 * NVIDIA GPU video decoding: add `-f infra/docker/docker-compose.gpu.yml` and set `EDGE_HWACCEL=auto`.
@@ -292,7 +296,12 @@ wallboard: with `off` alone the edge treats the end of the file like a dropped s
 
 ---
 
-## Cameras: Hikvision and Dahua (ONVIF)
+## Cameras (ONVIF discovery and RTSP)
+
+Onboarding any make, step by step: `docs_current/camera_onboarding.md`. Discovery takes the address as `host` or
+`host:port` (ONVIF is on 80 for Hikvision/Dahua/Uniview, 8899 for XM/ESEE OEM cameras, 8000 Reolink, 2020 Tapo),
+requires the device's ONVIF account, and asks the device for its media service path. A camera without ONVIF is
+registered with `POST /api/cameras` and its RTSP URL.
 
 ONVIF discovery returns one profile per stream. The API groups profiles by channel (Dahua `channel=N&subtype=S`, Hikvision `/Streaming/Channels/<N><SS>`), keeps only the highest-resolution stream as `rtsp_url`; the AI and the live view both read it. The sub-stream is dropped, and the API clears any `ai_rtsp_url` left by an earlier import when it starts. When resolution is not reported, the Hikvision `101` / `102` convention is used.
 
@@ -448,6 +457,7 @@ the scene; measure on the target hardware.
 
 | Document | Content |
 | :--- | :--- |
+| `docs_current/camera_onboarding.md` | Bringing any camera or NVR onto the box: ONVIF and RTSP paths, vendor ports and URLs, camera settings, gate roles, per-site record |
 | `cpp/docs/BUILDING.md` | Building on Windows, Linux and macOS |
 | `cpp/docs/DESIGN.md` | Design rules, SOLID, code layout |
 | `cpp/docs/CUTOVER.md` | Deployment checklist, ARM64 / RK3588 |
