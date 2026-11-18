@@ -131,6 +131,11 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
       setErrors(prev => ({ ...prev, ip: HOST_HINT }));
       return;
     }
+    // The API refuses blank credentials (400); saying so here saves the round trip.
+    if (!nvrUser.trim() || !nvrPass.trim()) {
+      setErrors(prev => ({ ...prev, auth: 'ONVIF username and password are required.' }));
+      return;
+    }
 
     setIsConnecting(true);
 
@@ -268,15 +273,15 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
                 {errors.ip ? <span style={{ fontSize: '11px', color: 'var(--fire)' }}>{errors.ip}</span> : <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>IP address or hostname · port optional, 80 by default</span>}
               </div>
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <input type="text" placeholder="Username" value={nvrUser} onChange={(e) => setNvrUser(e.target.value)} style={{ width: '100%', padding: '12px 16px', background: '#fff', border: `1px solid ${errors.auth ? 'var(--fire)' : 'var(--line)'}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none' }} />
-                {errors.auth ? <span style={{ fontSize: '11px', color: 'var(--fire)' }}>{errors.auth}</span> : <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>NVR ONVIF user</span>}
+                <input type="text" placeholder="Username" value={nvrUser} onChange={(e) => setNvrUser(e.target.value)} required autoComplete="off" style={{ width: '100%', padding: '12px 16px', background: '#fff', border: `1px solid ${errors.auth ? 'var(--fire)' : 'var(--line)'}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none' }} />
+                {errors.auth ? <span style={{ fontSize: '11px', color: 'var(--fire)' }}>{errors.auth}</span> : <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>ONVIF user (required)</span>}
               </div>
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div style={{ position: 'relative' }}>
-                  <input type={showPassword ? "text" : "password"} placeholder="Password" value={nvrPass} onChange={(e) => setNvrPass(e.target.value)} style={{ width: '100%', padding: '12px 40px 12px 16px', background: '#fff', border: `1px solid ${errors.auth ? 'var(--fire)' : 'var(--line)'}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none', boxSizing: 'border-box' }} />
+                  <input type={showPassword ? "text" : "password"} placeholder="Password" value={nvrPass} onChange={(e) => setNvrPass(e.target.value)} required autoComplete="new-password" style={{ width: '100%', padding: '12px 40px 12px 16px', background: '#fff', border: `1px solid ${errors.auth ? 'var(--fire)' : 'var(--line)'}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none', boxSizing: 'border-box' }} />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: 'absolute', right: '8px', top: '10px', background: 'none', border: 'none', color: 'var(--tx-3)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>{showPassword ? EyeOpen : EyeClosed}</button>
                 </div>
-                <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>Password</span>
+                <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>ONVIF password (required)</span>
               </div>
               <button type="submit" disabled={isConnecting} style={{ padding: '12px 24px', background: isConnecting ? 'var(--panel-3)' : 'var(--ac)', color: isConnecting ? 'var(--tx-3)' : '#fff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: isConnecting ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>{isConnecting ? "Connecting..." : "Discover NVR"}</button>
             </form>

@@ -207,6 +207,7 @@ The NVR Discovery endpoint (`POST /api/cameras/discover`) handles stream discove
 {"ip_address": "192.168.5.220:8899", "username": "admin", "password": "..."}
 ```
 * `ip_address`: IPv4 or hostname, optionally with `:port`. ONVIF names no port; the device service is wherever the device's web server is (80 on Hikvision/Dahua/Uniview NVRs, 8899 on XM/ESEE OEM cameras, 8000 on Reolink, 2020 on Tapo). An optional integer `port` field is accepted instead of the suffix; the two must agree. With neither, **80** is used.
+* `username` / `password`: the device's ONVIF account, both required. There are no default credentials: a blank field is a **400**, never a guessed login.
 * **400** `{"error": "..."}` when the address cannot be dialled: empty, a URL or path (`http://…`), a port outside 1–65535, or the suffix and the `port` field disagree.
 * All three ONVIF calls (`GetDeviceInformation`, `GetProfiles`, `GetStreamUri`) go to that `host:port`; the camera rows keep the bare host as `location`.
 

@@ -51,15 +51,16 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": "Invalid request body"})
 		return
 	}
-	// 1. Clean Inputs and Set Defaults
+	// 1. Clean Inputs
 	req.IPAddress = strings.TrimSpace(req.IPAddress)
 	req.Username = strings.TrimSpace(req.Username)
 	req.Password = strings.TrimSpace(req.Password)
-	if req.Username == "" {
-		req.Username = "onvif_sentinel"
-	}
-	if req.Password == "" {
-		req.Password = "dev_password"
+	// No default credentials: a device never has them, and a blank field would reach it as a
+	// made-up login and come back as "wrong password" for the wrong reason.
+	if req.Username == "" || req.Password == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "ONVIF username and password are required."})
+		return
 	}
 
 	// The ONVIF port is whatever the device uses (80 on most NVRs, 8899 on generic OEM cameras);
