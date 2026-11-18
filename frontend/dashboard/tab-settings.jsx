@@ -103,10 +103,19 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
     }
   }, [cameras]);
 
-  const validateIp = (ip) => {
-    const ipv4Pattern = /^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
-    return ipv4Pattern.test(ip.trim());
+  // host or host:port. The port is whatever the device uses for ONVIF (80 on Hikvision/Dahua NVRs,
+  // 8899 on generic OEM cameras); the server falls back to 80 when none is typed.
+  const validateHost = (value) => {
+    const [host, port, extra] = value.trim().split(':');
+    if (!host || extra !== undefined) return false;
+    const octet = '(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)';
+    const ipv4 = new RegExp(`^${octet}(\\.${octet}){3}$`);
+    const hostname = /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+    // Digits and dots only is an IP, so a typo like 256.1.1.1 is caught here, not by a DNS lookup.
+    if (/^[\d.]+$/.test(host) ? !ipv4.test(host) : !hostname.test(host)) return false;
+    return port === undefined || (/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535);
   };
+  const HOST_HINT = 'Enter an IP address or hostname, with :port if ONVIF is not on 80 (e.g. 192.168.5.220:8899).';
 
   const handleAddNvr = async (e) => {
     e.preventDefault();
@@ -118,8 +127,8 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
       setErrors(prev => ({ ...prev, general: 'IP Address is required.' }));
       return;
     }
-    if (!validateIp(nvrIp)) {
-      setErrors(prev => ({ ...prev, ip: 'Enter a valid IPv4 address.' }));
+    if (!validateHost(nvrIp)) {
+      setErrors(prev => ({ ...prev, ip: HOST_HINT }));
       return;
     }
 
@@ -253,10 +262,10 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
             <form onSubmit={handleAddNvr} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
               <div style={{ flex: 1.2, display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div style={{ position: 'relative' }}>
-                  <input type="text" placeholder="192.168.1.100" value={nvrIp} onChange={(e) => setNvrIp(e.target.value)} onBlur={() => { if (nvrIp && !validateIp(nvrIp)) setErrors(prev => ({ ...prev, ip: 'Enter a valid IPv4 address' })); else setErrors(prev => ({ ...prev, ip: '' })); }} style={{ width: '100%', padding: '12px 16px', background: '#fff', border: `1px solid ${errors.ip ? 'var(--fire)' : (nvrIp && !errors.ip ? 'var(--ok)' : 'var(--line)')}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none' }} />
+                  <input type="text" placeholder="192.168.5.220 or 192.168.5.220:8899" value={nvrIp} onChange={(e) => setNvrIp(e.target.value)} onBlur={() => { if (nvrIp && !validateHost(nvrIp)) setErrors(prev => ({ ...prev, ip: HOST_HINT })); else setErrors(prev => ({ ...prev, ip: '' })); }} style={{ width: '100%', padding: '12px 16px', background: '#fff', border: `1px solid ${errors.ip ? 'var(--fire)' : (nvrIp && !errors.ip ? 'var(--ok)' : 'var(--line)')}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none' }} />
                   {nvrIp && !errors.ip && <Icon name="check" size={16} style={{ position: 'absolute', right: '12px', top: '14px', color: 'var(--ok)' }} />}
                 </div>
-                {errors.ip ? <span style={{ fontSize: '11px', color: 'var(--fire)' }}>{errors.ip}</span> : <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>valid IPv4</span>}
+                {errors.ip ? <span style={{ fontSize: '11px', color: 'var(--fire)' }}>{errors.ip}</span> : <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>IP address or hostname · port optional, 80 by default</span>}
               </div>
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <input type="text" placeholder="Username" value={nvrUser} onChange={(e) => setNvrUser(e.target.value)} style={{ width: '100%', padding: '12px 16px', background: '#fff', border: `1px solid ${errors.auth ? 'var(--fire)' : 'var(--line)'}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none' }} />
@@ -291,7 +300,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
                     <span style={{ color: 'var(--tx-3)' }}>Only monitored cameras are analysed and recorded. {atLimit ? 'Limit reached: switch one off to monitor another.' : ''}</span>
                   </div>
                   <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                    <thead><tr><th style={tableHeaderStyle}>S.No</th><th style={tableHeaderStyle}>Location</th><th style={tableHeaderStyle}>Camera Name</th><th style={tableHeaderStyle}>Channel</th><th style={tableHeaderStyle}>Gate Role</th><th style={tableHeaderStyle}>Monitor</th></tr></thead>
+                    <thead><tr><th style={tableHeaderStyle}>S.No</th><th style={tableHeaderStyle}>Location</th><th style={tableHeaderStyle}>Camera Name</th><th style={tableHeaderStyle}>Channel</th><th style={tableHeaderStyle}>Gate Role</th><th style={{ ...tableHeaderStyle, width: '280px' }}>Monitor</th></tr></thead>
                     <tbody>
                       {cameras.map((cam, idx) => (
                         <tr key={cam.id} style={{ background: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
@@ -334,8 +343,10 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
                               const busy = switchingId === cam.id;
                               const blocked = !on && atLimit;
                               const gateOff = !on && (cam.gate_role === 'entry' || cam.gate_role === 'exit');
+                              // The column keeps its width (280px on the header) so the warning below
+                              // appears without moving the other columns when a switch is flipped.
                               return (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', whiteSpace: 'nowrap' }}>
                                   <button type="button" role="switch" aria-checked={on} disabled={busy || blocked}
                                     title={blocked ? `Limit of ${maxActive} monitored cameras reached` : (on ? 'Stop analysing this camera' : 'Analyse this camera')}
                                     onClick={() => setMonitored(cam, !on)}

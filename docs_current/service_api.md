@@ -202,6 +202,14 @@ A robust persistence client that coordinates analytical sessions and frame datab
 
 The NVR Discovery endpoint (`POST /api/cameras/discover`) handles stream discovery from physical Network Video Recorders, applying proactive credential validation and database deduplication:
 
+### 0. Request
+```json
+{"ip_address": "192.168.5.220:8899", "username": "admin", "password": "..."}
+```
+* `ip_address`: IPv4 or hostname, optionally with `:port`. ONVIF names no port; the device service is wherever the device's web server is (80 on Hikvision/Dahua/Uniview NVRs, 8899 on XM/ESEE OEM cameras, 8000 on Reolink, 2020 on Tapo). An optional integer `port` field is accepted instead of the suffix; the two must agree. With neither, **80** is used.
+* **400** `{"error": "..."}` when the address cannot be dialled: empty, a URL or path (`http://…`), a port outside 1–65535, or the suffix and the `port` field disagree.
+* All three ONVIF calls (`GetDeviceInformation`, `GetProfiles`, `GetStreamUri`) go to that `host:port`; the camera rows keep the bare host as `location`.
+
 ### 1. Dual-Phase Credential Validation
 Before querying individual camera channels, the handler validates NVR authentication parameters:
 * It calls `onvifGetDeviceInfo` to request NVR system properties (Manufacturer, Model, Firmware, and Serial Number).

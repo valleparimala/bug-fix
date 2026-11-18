@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +38,8 @@ func NewCameraHandler(repo *repository.CameraRepo, conn *rabbitmq.Connection) *C
 
 func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		IPAddress string `json:"ip_address"`
+		IPAddress string `json:"ip_address"` // host or host:port
+		Port      int    `json:"port"`       // ONVIF port when not in ip_address; 0 means 80
 		Username  string `json:"username"`
 		Password  string `json:"password"`
 	}
@@ -59,26 +62,34 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		req.Password = "dev_password"
 	}
 
-	host := req.IPAddress + ":80"
+	// The ONVIF port is whatever the device uses (80 on most NVRs, 8899 on generic OEM cameras);
+	// the operator gives it as host:port or in the port field, and 80 is only the fallback.
+	host, port, err := parseONVIFEndpoint(req.IPAddress, req.Port)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	endpoint := net.JoinHostPort(host, strconv.Itoa(port))
 
 	// Either ONVIF call can fail for the same three reasons (nothing answers, wrong credentials, not
 	// ONVIF); discoverFailure tells them apart so the operator fixes the right thing.
 	fail := func(step string, err error) {
-		status, msg := discoverFailure(host, err)
-		slog.Warn("nvr discovery failed", "host", host, "step", step, "status", status, "err", err)
+		status, msg := discoverFailure(endpoint, err)
+		slog.Warn("nvr discovery failed", "host", endpoint, "step", step, "status", status, "err", err)
 		w.WriteHeader(status)
 		json.NewEncoder(w).Encode(map[string]string{"error": msg})
 	}
 
 	//  Fetch NVR Hardware Metadata (The System Card) ───
-	deviceInfo, err := onvifGetDeviceInfo(host, req.Username, req.Password)
+	deviceInfo, err := onvifGetDeviceInfo(endpoint, req.Username, req.Password)
 	if err != nil {
 		fail("device_info", err)
 		return
 	}
 
 	// ─── Fetch Profiles from ONVIF ───
-	profiles, err := onvifGetProfiles(host, req.Username, req.Password)
+	profiles, err := onvifGetProfiles(endpoint, req.Username, req.Password)
 	if err != nil {
 		fail("profiles", err)
 		return
@@ -97,7 +108,7 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 	// ─── Collect every stream the NVR offers ───
 	var candidates []streamCandidate
 	for _, profile := range profiles {
-		rawURL, err := onvifGetStreamUri(host, req.Username, req.Password, profile.Token)
+		rawURL, err := onvifGetStreamUri(endpoint, req.Username, req.Password, profile.Token)
 		if err != nil || rawURL == "" {
 			continue
 		}
@@ -126,7 +137,7 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		cam := models.Camera{
 			Name:      camName,
 			RTSPURL:   pair.Main,
-			Location:  req.IPAddress,
+			Location:  host,
 			Status:    repository.CameraInactive,
 			FPSTarget: 5,
 		}
