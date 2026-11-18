@@ -213,6 +213,8 @@ The NVR Discovery endpoint (`POST /api/cameras/discover`) handles stream discove
 ### 1. Dual-Phase Credential Validation
 Before querying individual camera channels, the handler validates NVR authentication parameters:
 * It calls `onvifGetDeviceInfo` to request NVR system properties (Manufacturer, Model, Firmware, and Serial Number).
+* It then asks `GetCapabilities` (category Media) where the media service is: `/onvif/media` on Dahua, `/onvif/Media` on Hikvision, `/onvif/media_service` on XM/ESEE OEM cameras. Only the path of the advertised XAddr is used, on the `host:port` the operator typed (devices behind NAT advertise addresses nobody can reach). Without a usable answer the path is `/onvif/media`. `GetProfiles` and `GetStreamUri` go to that URL.
+* Every request carries a WS-Security UsernameToken digest with a `crypto/rand` nonce.
 * A failure of that call, or of `GetProfiles`, is classified (`discoverFailure`) so the operator fixes the right thing. The response is `{"error": "<message>"}` with:
   * **401** only when the device itself refused the credentials (HTTP 401, or the `NotAuthorized` SOAP fault that Dahua/Hikvision send with HTTP 400).
   * **502** `Nothing answered at <host:port> …` when no connection could be made (wrong IP, or ONVIF on another port than the one tried: many cameras use 8899 or 8080).

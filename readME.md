@@ -412,7 +412,7 @@ the scene; measure on the target hardware.
 ## Current Status & Outstanding Work
 
 - **No authentication:** the API has no auth. Add it before exposing the device outside a trusted network.
-- **ONVIF:** discovery uses raw SOAP on the port typed with the address (`host:port`, default 80) and has been unit-tested, but not yet against a real Hikvision or Dahua NVR. Finding the port automatically (WS-Discovery) is not implemented; the hand-over sheet lists the common ports.
+- **ONVIF:** discovery uses raw SOAP on the port typed with the address (`host:port`, default 80), asks the device for its media service path (`GetCapabilities`, fallback `/onvif/media`), and has been unit-tested against stubs, but not yet against a real Hikvision or Dahua NVR. Finding the port automatically (WS-Discovery) is not implemented; the hand-over sheet lists the common ports.
 - **Browser stream limit:** about 6 parallel MJPEG streams per browser (HTTP/1.1 connection limit). Move to HTTP/2, WebRTC or WebSockets to lift it.
 - **Observability:** Prometheus / Grafana configs exist but are not deployed.
 - **No camera health:** `cameras.status` is written at creation and never updated; the edge reconnects a lost

@@ -89,7 +89,9 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// ─── Fetch Profiles from ONVIF ───
-	profiles, err := onvifGetProfiles(endpoint, req.Username, req.Password)
+	// The media service path differs per vendor; the device says where it is (default /onvif/media).
+	mediaURL := onvifMediaURL(endpoint, req.Username, req.Password)
+	profiles, err := onvifGetProfiles(mediaURL, req.Username, req.Password)
 	if err != nil {
 		fail("profiles", err)
 		return
@@ -108,7 +110,7 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 	// ─── Collect every stream the NVR offers ───
 	var candidates []streamCandidate
 	for _, profile := range profiles {
-		rawURL, err := onvifGetStreamUri(endpoint, req.Username, req.Password, profile.Token)
+		rawURL, err := onvifGetStreamUri(mediaURL, req.Username, req.Password, profile.Token)
 		if err != nil || rawURL == "" {
 			continue
 		}
