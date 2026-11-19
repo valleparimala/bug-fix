@@ -181,19 +181,20 @@ To minimize unnecessary backend connections, the NVR form validates user input b
   ```
 * **Instant Inline Warnings:** If a user enters an invalid IP address, the interface displays an inline error warning and marks the input border in red using CSS state bindings.
 
-#### 2. Local Storage NVR Hardware Persistence
-NVR hardware specifications (Manufacturer, Model, Firmware, Serial Number) retrieved during successful ONVIF discovery are stored locally to remain visible across browser reloads:
-* **Persistent Cache:** The hardware profile is saved to the browser's `localStorage` namespace under `sentinel_nvr_hardware`.
-* **Dynamic Reset Trigger:** If the active database camera count reaches zero (signaling that all registered cameras have been deleted), a React `useEffect` hook automatically clears the cached hardware metadata from local storage.
+#### 2. Last-Discovery Note (per browser)
+The camera table is the database's list (`GET /api/cameras`), so every browser — the installer's laptop, the wallboard PC — sees the same cameras and can switch them on or set roles. The header above it is only this browser's note of its **last discovery**: the device address typed and the hardware it reported (Manufacturer, Model, Firmware, Serial Number).
+* **Persistent Cache:** That note is saved in the browser's `localStorage` under `sentinel_nvr_hardware`; a browser that never ran discovery shows "Registered cameras" instead.
+* **Dynamic Reset Trigger:** If the database camera count reaches zero (all registered cameras deleted), a React `useEffect` hook clears the note.
+* The list is additive across devices: discovering a second NVR adds its channels and leaves the first NVR's cameras, their Monitor state and roles untouched; the Location column says which device each camera came from.
 
 #### 3. Collapsible Channel Directories
-Discovered NVR cameras are loaded into a collapsible table view:
+Registered cameras are loaded into a collapsible table view:
 * **Toggle State:** The table's visibility is managed via a boolean state (`isTableOpen`), allowing operators to collapse the channel lists and save vertical screen space.
 * **Animated UI Indicators:** An SVG arrow indicator is mapped to the open/closed state, rotating smoothly using CSS transforms.
 
 #### 4. Integrated Status Notifications
 The NVR settings form replaces standard browser pop-up windows with non-blocking, integrated UI alerts:
-* **Success Notifications:** Displayed in a green banner upon successful discovery, indicating the number of registered cameras and skipped duplicate streams.
+* **Success Notifications:** Displayed in a green banner upon successful discovery: the number of new cameras (all switched off) and skipped duplicate streams; "All N stream(s) of this device are already registered; nothing changed." when discovery is run again on the same device; a note when the device offered no streams.
 * **Error Notifications:** Displayed in a red warning block if NVR credentials are invalid, network endpoints are unreachable, or the API connection times out.
 
 ---

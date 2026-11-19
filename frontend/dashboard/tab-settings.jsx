@@ -159,20 +159,22 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
       } else if (response.status === 502) {
          setErrors(prev => ({ ...prev, ip: data.error || 'NVR unreachable. Verify network or IP.' }));
       } else if (response.ok) {
-        // Display Hardware Card Info
-        if (data.hardware) setNvrHardware(data.hardware);
+        // The card is this browser's note of the last discovery (with the device it came from); the
+        // camera table below never depends on it.
+        if (data.hardware) setNvrHardware({ ...data.hardware, host: nvrIp.trim() });
 
         // Display smart alert about success AND duplicates
         let msg = "";
+        const dup = (data.duplicates || []).length;
         if (data.cameras_found > 0) {
           // Discovered cameras start switched off: the operator picks the ones to monitor below.
           const limit = data.max_active > 0 ? ` (up to ${data.max_active})` : '';
           msg = `Found ${data.cameras_found} new camera(s), all switched off. Switch on the ones to monitor${limit} below.`;
-          if (data.duplicates && data.duplicates.length > 0) {
-            msg += ` (${data.duplicates.length} existing streams skipped.)`;
-          }
+          if (dup > 0) msg += ` (${dup} existing streams skipped.)`;
+        } else if (dup > 0) {
+          msg = `All ${dup} stream(s) of this device are already registered; nothing changed.`;
         } else {
-          msg = `NVR already running.`;
+          msg = `The device answered but offered no video streams.`;
         }
 
         setSuccessMsg(msg);
@@ -286,15 +288,22 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
               <button type="submit" disabled={isConnecting} style={{ padding: '12px 24px', background: isConnecting ? 'var(--panel-3)' : 'var(--ac)', color: isConnecting ? 'var(--tx-3)' : '#fff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: isConnecting ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>{isConnecting ? "Connecting..." : "Discover NVR"}</button>
             </form>
           </div>
-          {nvrHardware ? (
+          {/* The table is the database's camera list (every browser sees the same); the header is this
+              browser's note of its last discovery, when it has one. */}
+          {(cameras.length > 0 || nvrHardware) ? (
             <div style={{ margin: '16px', border: '1px solid var(--line)', borderRadius: '8px', overflow: 'hidden' }}>
               <div onClick={() => setIsTableOpen(!isTableOpen)} style={{ width: '100%', padding: '16px 24px', background: 'var(--panel-2)', borderBottom: isTableOpen ? '1px solid var(--line)' : 'none', display: 'flex', alignItems: 'center', cursor: 'pointer', transition: 'background 0.2s', userSelect: 'none' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', flex: 1, textAlign: 'left' }}>
+                {nvrHardware ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px', flex: 1, textAlign: 'left' }}>
+                  <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Last discovered</div><div className="mono" style={{ fontSize: '12px', color: 'var(--tx-2)' }}>{nvrHardware.host || '—'}</div></div>
                   <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Manufacturer</div><div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--tx-2)' }}>{nvrHardware.manufacturer || 'Unknown'}</div></div>
                   <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Model</div><div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--tx-2)' }}>{nvrHardware.model || 'Unknown'}</div></div>
                   <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Firmware</div><div className="mono" style={{ fontSize: '12px', color: 'var(--tx-2)' }}>{nvrHardware.firmware || 'N/A'}</div></div>
                   <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Serial Number</div><div className="mono" style={{ fontSize: '12px', color: 'var(--tx-2)'}}>{nvrHardware.serial_number || 'N/A'}</div></div>
                 </div>
+                ) : (
+                <div style={{ flex: 1, textAlign: 'left', fontSize: '14px', fontWeight: '600', color: 'var(--tx-2)' }}>Registered cameras</div>
+                )}
                 <div style={{ color: 'var(--tx-3)', transform: isTableOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.3s ease', display: 'flex', alignItems: 'center' }}><Icon name="chevdown" size={20} /></div>
               </div>
               {isTableOpen && (
@@ -370,7 +379,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
                 </div>
               )}
             </div>
-          ) : ( <div style={{ padding: '40px', textAlign: 'center', color: 'var(--tx-3)', borderTop: '1px solid var(--line)' }}>No active NVR camera feeds found. Type an NVR IP above to discover streams.</div> )}
+          ) : ( <div style={{ padding: '40px', textAlign: 'center', color: 'var(--tx-3)', borderTop: '1px solid var(--line)' }}>No cameras registered yet. Discover an NVR or camera above.</div> )}
         </div>
       </div>
     </div>
