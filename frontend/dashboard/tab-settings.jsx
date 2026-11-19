@@ -166,16 +166,22 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
         // Display smart alert about success AND duplicates
         let msg = "";
         const dup = (data.duplicates || []).length;
+        const upd = (data.updated || []).length;
+        const skip = (data.skipped || []).length;
         if (data.cameras_found > 0) {
           // Discovered cameras start switched off: the operator picks the ones to monitor below.
           const limit = data.max_active > 0 ? ` (up to ${data.max_active})` : '';
           msg = `Found ${data.cameras_found} new camera(s), all switched off. Switch on the ones to monitor${limit} below.`;
           if (dup > 0) msg += ` (${dup} existing streams skipped.)`;
+        } else if (upd > 0) {
+          msg = `No new cameras; ${upd} registered camera(s) got the new credentials.`;
         } else if (dup > 0) {
           msg = `All ${dup} stream(s) of this device are already registered; nothing changed.`;
         } else {
           msg = `The device answered but offered no video streams.`;
         }
+        if (upd > 0 && data.cameras_found > 0) msg += ` ${upd} existing camera(s) got the new credentials.`;
+        if (skip > 0) msg += ` ${skip} stream(s) could not be read; see the API log.`;
 
         setSuccessMsg(msg);
 

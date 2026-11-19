@@ -222,11 +222,14 @@ Before querying individual camera channels, the handler validates NVR authentica
   * **502** `<host:port> answered, but not as an ONVIF device: …` when a web page or an unparsable reply came back (first line, cut at 160 characters).
 * Each failure is logged at warn level with the host, the step (`device_info`, `profiles`) and the raw error, so a site visit can be diagnosed from `docker compose logs api`.
 
-### 2. Stream Deduplication
-To prevent database corruption and concurrent stream conflicts:
-* The handler retrieves all currently registered RTSP URLs from the PostgreSQL database (`h.repo.List`).
-* During profile iteration, each resolved media URI is compared against existing streams.
-* If a matching URI is detected, the handler skips the PostgreSQL write step, registers the skipped camera's name in a `duplicates` array, and continues processing the remaining channels.
+### 2. Stream Deduplication and Credential Refresh
+Discovery is additive and repeatable; it never removes or re-creates a camera:
+* The registered cameras are read first (`h.repo.List`); if that fails the request is a **500** rather than a second copy of every channel.
+* A stream is identified by its RTSP URL **without the credentials** (`streamKey`). The same channel discovered with another account is the same camera.
+* For each channel's main stream (`planStream`): unknown → registered switched off; registered with the same URL → `duplicates`; registered with other credentials (the device's password was changed) → the existing row's `rtsp_url` is updated in place, its Monitor state, name and gate role untouched → `updated`.
+* A profile whose `GetStreamUri` fails, or a row that could not be updated, is listed in `skipped` and logged at warn level, so the operator knows why a channel is missing.
+* Response: `{"success": true, "cameras_found": N, "items": [...], "duplicates": [...], "updated": [...], "skipped": [...], "hardware": {...}, "max_active": N}`.
+* Not yet enforced by the database: there is no unique index on `cameras.rtsp_url`, so two discoveries running at the same moment from two browsers can still register a channel twice (planned as a partial unique index, migration 006).
 
 ### 3. Hardware Metadata Extraction
 Upon successful discovery, the NVR's hardware signature (retrieved during validation) is returned alongside the camera lists:

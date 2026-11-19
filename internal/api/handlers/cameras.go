@@ -99,20 +99,31 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 	}
 
 	//  Pre-load Existing Cameras to Prevent Database Duplicates ───
-	existingCams, _ := h.repo.List(r.Context())
-	existingUrls := make(map[string]bool)
-	for _, ec := range existingCams {
-		existingUrls[ec.RTSPURL] = true
+	// Without this list every channel would be registered again, so a failure to read it is a failure.
+	existingCams, err := h.repo.List(r.Context())
+	if err != nil {
+		slog.Error("nvr discovery: list cameras", "host", endpoint, "err", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Could not read the registered cameras; try again."})
+		return
 	}
+	existing := existingByStream(existingCams)
 
 	var registered []models.Camera
-	var duplicates []string
+	var duplicates, updated, skipped []string
 
 	// ─── Collect every stream the NVR offers ───
 	var candidates []streamCandidate
 	for _, profile := range profiles {
 		rawURL, err := onvifGetStreamUri(mediaURL, req.Username, req.Password, profile.Token)
 		if err != nil || rawURL == "" {
+			// Told, not hidden: the operator otherwise sees 3 of 4 channels and no reason.
+			label := profile.Name
+			if label == "" {
+				label = profile.Token
+			}
+			slog.Warn("nvr discovery: no stream URI for profile", "host", endpoint, "profile", label, "err", err)
+			skipped = append(skipped, label)
 			continue
 		}
 		if strings.HasPrefix(rawURL, "rtsp://") && !strings.Contains(rawURL, "@") {
@@ -123,9 +134,20 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 
 	// ─── One camera per channel, on its main stream (the edge reads it for the AI and the live view) ───
 	for _, pair := range pairStreams(candidates) {
-		// Skip if this camera is already streaming in our system
-		if existingUrls[pair.Main] {
+		// Already registered: keep it, or refresh its credentials when the device's password changed
+		// (same stream, other account) so the row the operator switched on keeps working.
+		switch action, cam := planStream(existing, pair.Main); action {
+		case keepStream:
 			duplicates = append(duplicates, pair.Name)
+			continue
+		case refreshCredentials:
+			cam.RTSPURL = pair.Main
+			if err := h.repo.Update(r.Context(), cam); err != nil {
+				slog.Warn("nvr discovery: refresh credentials", "host", endpoint, "camera", cam.Name, "err", err)
+				skipped = append(skipped, cam.Name)
+			} else {
+				updated = append(updated, cam.Name)
+			}
 			continue
 		}
 
@@ -167,6 +189,8 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		"cameras_found": len(registered),
 		"items":         registered,
 		"duplicates":    duplicates,
+		"updated":       updated, // registered cameras whose credentials were refreshed
+		"skipped":       skipped, // profiles with no stream URI, or rows that could not be updated
 		"hardware":      hardwareMap,
 		"max_active":    h.repo.ActiveLimit(),
 	})
