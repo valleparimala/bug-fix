@@ -202,16 +202,34 @@ A robust persistence client that coordinates analytical sessions and frame datab
 
 The NVR Discovery endpoint (`POST /api/cameras/discover`) handles stream discovery from physical Network Video Recorders, applying proactive credential validation and database deduplication:
 
+### 0. Request
+```json
+{"ip_address": "192.168.5.220:8899", "username": "admin", "password": "..."}
+```
+* `ip_address`: IPv4 or hostname, optionally with `:port`. ONVIF names no port; the device service is wherever the device's web server is (80 on Hikvision/Dahua/Uniview NVRs, 8899 on XM/ESEE OEM cameras, 8000 on Reolink, 2020 on Tapo). An optional integer `port` field is accepted instead of the suffix; the two must agree. With neither, **80** is used.
+* `username` / `password`: the device's ONVIF account, both required. There are no default credentials: a blank field is a **400**, never a guessed login.
+* **400** `{"error": "..."}` when the address cannot be dialled: empty, a URL or path (`http://…`), a port outside 1–65535, or the suffix and the `port` field disagree.
+* All three ONVIF calls (`GetDeviceInformation`, `GetProfiles`, `GetStreamUri`) go to that `host:port`; the camera rows keep the bare host as `location`.
+
 ### 1. Dual-Phase Credential Validation
 Before querying individual camera channels, the handler validates NVR authentication parameters:
 * It calls `onvifGetDeviceInfo` to request NVR system properties (Manufacturer, Model, Firmware, and Serial Number).
-* If the NVR rejects the credentials, the SOAP exchange returns a standard HTTP 401 response, and the handler exits immediately with an authorization error payload, preventing subsequent connection timeout attempts.
+* It then asks `GetCapabilities` (category Media) where the media service is: `/onvif/media` on Dahua, `/onvif/Media` on Hikvision, `/onvif/media_service` on XM/ESEE OEM cameras. Only the path of the advertised XAddr is used, on the `host:port` the operator typed (devices behind NAT advertise addresses nobody can reach). Without a usable answer the path is `/onvif/media`. `GetProfiles` and `GetStreamUri` go to that URL.
+* Every request carries a WS-Security UsernameToken digest with a `crypto/rand` nonce.
+* A failure of that call, or of `GetProfiles`, is classified (`discoverFailure`) so the operator fixes the right thing. The response is `{"error": "<message>"}` with:
+  * **401** only when the device itself refused the credentials (HTTP 401, or the `NotAuthorized` SOAP fault that Dahua/Hikvision send with HTTP 400).
+  * **502** `Nothing answered at <host:port> …` when no connection could be made (wrong IP, or ONVIF on another port than the one tried: many cameras use 8899 or 8080).
+  * **502** `<host:port> answered, but not as an ONVIF device: …` when a web page or an unparsable reply came back (first line, cut at 160 characters).
+* Each failure is logged at warn level with the host, the step (`device_info`, `profiles`) and the raw error, so a site visit can be diagnosed from `docker compose logs api`.
 
-### 2. Stream Deduplication
-To prevent database corruption and concurrent stream conflicts:
-* The handler retrieves all currently registered RTSP URLs from the PostgreSQL database (`h.repo.List`).
-* During profile iteration, each resolved media URI is compared against existing streams.
-* If a matching URI is detected, the handler skips the PostgreSQL write step, registers the skipped camera's name in a `duplicates` array, and continues processing the remaining channels.
+### 2. Stream Deduplication and Credential Refresh
+Discovery is additive and repeatable; it never removes or re-creates a camera:
+* The registered cameras are read first (`h.repo.List`); if that fails the request is a **500** rather than a second copy of every channel.
+* A stream is identified by its RTSP URL **without the credentials** (`streamKey`). The same channel discovered with another account is the same camera.
+* For each channel's main stream (`planStream`): unknown → registered switched off; registered with the same URL → `duplicates`; registered with other credentials (the device's password was changed) → the existing row's `rtsp_url` is updated in place, its Monitor state, name and gate role untouched → `updated`.
+* A profile whose `GetStreamUri` fails, or a row that could not be updated, is listed in `skipped` and logged at warn level, so the operator knows why a channel is missing.
+* Response: `{"success": true, "cameras_found": N, "items": [...], "duplicates": [...], "updated": [...], "skipped": [...], "hardware": {...}, "max_active": N}`.
+* Not yet enforced by the database: there is no unique index on `cameras.rtsp_url`, so two discoveries running at the same moment from two browsers can still register a channel twice (planned as a partial unique index, migration 006).
 
 ### 3. Hardware Metadata Extraction
 Upon successful discovery, the NVR's hardware signature (retrieved during validation) is returned alongside the camera lists:

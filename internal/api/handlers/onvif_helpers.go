@@ -7,21 +7,28 @@ package handlers
 
 import (
 	"bytes"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
-	"math/rand"
 	"net/http"
 	"strings"
 	"time"
 )
 
+// errONVIFUnauthorized is the one ONVIF failure that is about the credentials. Devices report it as
+// HTTP 401 or, just as often, as a SOAP fault (ter:NotAuthorized) with HTTP 400 or 500.
+var errONVIFUnauthorized = errors.New("ONVIF rejected the username/password")
+
 // ── WS-Security header ───────────────────────────────────
 // Dahua requires: PasswordDigest = Base64(SHA1(nonce + created + password))
 
 func wsSecHeader(username, password string) string {
+	// The nonce is the replay protection: it must be unpredictable, so crypto/rand (which on Go 1.24+
+	// never returns an error), not math/rand.
 	nonce := make([]byte, 16)
 	rand.Read(nonce)
 	created := time.Now().UTC().Format("2006-01-02T15:04:05Z")
@@ -82,8 +89,8 @@ func soapPost(serviceURL, username, password, bodyContent string) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == 401 {
-		return nil, fmt.Errorf("ONVIF 401: check username/password and that ONVIF is enabled on the camera")
+	if resp.StatusCode == 401 || bytes.Contains(data, []byte("NotAuthorized")) {
+		return nil, errONVIFUnauthorized
 	}
 	if resp.StatusCode >= 400 {
 		return nil, fmt.Errorf("ONVIF HTTP %d: %s", resp.StatusCode, string(data))
@@ -95,6 +102,7 @@ func soapPost(serviceURL, username, password, bodyContent string) ([]byte, error
 
 func stripNS(s string) string {
 	s = strings.ReplaceAll(s, "trt:", "")
+	s = strings.ReplaceAll(s, "tds:", "")
 	s = strings.ReplaceAll(s, "tt:", "")
 	s = strings.ReplaceAll(s, "env:", "")
 	s = strings.ReplaceAll(s, "soap:", "")
@@ -115,11 +123,11 @@ type getProfilesResponse struct {
 	Profiles []onvifProfile `xml:"Body>GetProfilesResponse>Profiles"`
 }
 
-func onvifGetProfiles(host, username, password string) ([]onvifProfile, error) {
-	url := fmt.Sprintf("http://%s/onvif/media", host)
+// mediaURL is what onvifMediaURL returned for the device.
+func onvifGetProfiles(mediaURL, username, password string) ([]onvifProfile, error) {
 	body := `<trt:GetProfiles/>`
 
-	raw, err := soapPost(url, username, password, body)
+	raw, err := soapPost(mediaURL, username, password, body)
 	if err != nil {
 		return nil, err
 	}
@@ -141,8 +149,7 @@ type getStreamUriResponse struct {
 	URI     string   `xml:"Body>GetStreamUriResponse>MediaUri>Uri"`
 }
 
-func onvifGetStreamUri(host, username, password, profileToken string) (string, error) {
-	url := fmt.Sprintf("http://%s/onvif/media", host)
+func onvifGetStreamUri(mediaURL, username, password, profileToken string) (string, error) {
 	body := fmt.Sprintf(`
 <trt:GetStreamUri>
   <trt:StreamSetup>
@@ -154,7 +161,7 @@ func onvifGetStreamUri(host, username, password, profileToken string) (string, e
   <trt:ProfileToken>%s</trt:ProfileToken>
 </trt:GetStreamUri>`, profileToken)
 
-	raw, err := soapPost(url, username, password, body)
+	raw, err := soapPost(mediaURL, username, password, body)
 	if err != nil {
 		return "", err
 	}

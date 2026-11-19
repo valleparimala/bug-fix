@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,7 +38,8 @@ func NewCameraHandler(repo *repository.CameraRepo, conn *rabbitmq.Connection) *C
 
 func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		IPAddress string `json:"ip_address"`
+		IPAddress string `json:"ip_address"` // host or host:port
+		Port      int    `json:"port"`       // ONVIF port when not in ip_address; 0 means 80
 		Username  string `json:"username"`
 		Password  string `json:"password"`
 	}
@@ -48,50 +51,79 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": "Invalid request body"})
 		return
 	}
-	// 1. Clean Inputs and Set Defaults
+	// 1. Clean Inputs
 	req.IPAddress = strings.TrimSpace(req.IPAddress)
 	req.Username = strings.TrimSpace(req.Username)
 	req.Password = strings.TrimSpace(req.Password)
-	if req.Username == "" {
-		req.Username = "onvif_sentinel"
-	}
-	if req.Password == "" {
-		req.Password = "dev_password"
+	// No default credentials: a device never has them, and a blank field would reach it as a
+	// made-up login and come back as "wrong password" for the wrong reason.
+	if req.Username == "" || req.Password == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "ONVIF username and password are required."})
+		return
 	}
 
-	host := req.IPAddress + ":80"
+	// The ONVIF port is whatever the device uses (80 on most NVRs, 8899 on generic OEM cameras);
+	// the operator gives it as host:port or in the port field, and 80 is only the fallback.
+	host, port, err := parseONVIFEndpoint(req.IPAddress, req.Port)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	endpoint := net.JoinHostPort(host, strconv.Itoa(port))
+
+	// Either ONVIF call can fail for the same three reasons (nothing answers, wrong credentials, not
+	// ONVIF); discoverFailure tells them apart so the operator fixes the right thing.
+	fail := func(step string, err error) {
+		status, msg := discoverFailure(endpoint, err)
+		slog.Warn("nvr discovery failed", "host", endpoint, "step", step, "status", status, "err", err)
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(map[string]string{"error": msg})
+	}
 
 	//  Fetch NVR Hardware Metadata (The System Card) ───
-	deviceInfo, err := onvifGetDeviceInfo(host, req.Username, req.Password)
+	deviceInfo, err := onvifGetDeviceInfo(endpoint, req.Username, req.Password)
 	if err != nil {
-		w.WriteHeader(http.StatusUnauthorized)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Authentication failed. Verify NVR username and password."})
+		fail("device_info", err)
 		return
 	}
 
 	// ─── Fetch Profiles from ONVIF ───
-	profiles, err := onvifGetProfiles(host, req.Username, req.Password)
+	// The media service path differs per vendor; the device says where it is (default /onvif/media).
+	mediaURL := onvifMediaURL(endpoint, req.Username, req.Password)
+	profiles, err := onvifGetProfiles(mediaURL, req.Username, req.Password)
 	if err != nil {
-		w.WriteHeader(http.StatusBadGateway)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Failed to retrieve camera profiles. Verify ONVIF is enabled."})
+		fail("profiles", err)
 		return
 	}
 
 	//  Pre-load Existing Cameras to Prevent Database Duplicates ───
-	existingCams, _ := h.repo.List(r.Context())
-	existingUrls := make(map[string]bool)
-	for _, ec := range existingCams {
-		existingUrls[ec.RTSPURL] = true
+	// Without this list every channel would be registered again, so a failure to read it is a failure.
+	existingCams, err := h.repo.List(r.Context())
+	if err != nil {
+		slog.Error("nvr discovery: list cameras", "host", endpoint, "err", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Could not read the registered cameras; try again."})
+		return
 	}
+	existing := existingByStream(existingCams)
 
 	var registered []models.Camera
-	var duplicates []string
+	var duplicates, updated, skipped []string
 
 	// ─── Collect every stream the NVR offers ───
 	var candidates []streamCandidate
 	for _, profile := range profiles {
-		rawURL, err := onvifGetStreamUri(host, req.Username, req.Password, profile.Token)
+		rawURL, err := onvifGetStreamUri(mediaURL, req.Username, req.Password, profile.Token)
 		if err != nil || rawURL == "" {
+			// Told, not hidden: the operator otherwise sees 3 of 4 channels and no reason.
+			label := profile.Name
+			if label == "" {
+				label = profile.Token
+			}
+			slog.Warn("nvr discovery: no stream URI for profile", "host", endpoint, "profile", label, "err", err)
+			skipped = append(skipped, label)
 			continue
 		}
 		if strings.HasPrefix(rawURL, "rtsp://") && !strings.Contains(rawURL, "@") {
@@ -102,9 +134,20 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 
 	// ─── One camera per channel, on its main stream (the edge reads it for the AI and the live view) ───
 	for _, pair := range pairStreams(candidates) {
-		// Skip if this camera is already streaming in our system
-		if existingUrls[pair.Main] {
+		// Already registered: keep it, or refresh its credentials when the device's password changed
+		// (same stream, other account) so the row the operator switched on keeps working.
+		switch action, cam := planStream(existing, pair.Main); action {
+		case keepStream:
 			duplicates = append(duplicates, pair.Name)
+			continue
+		case refreshCredentials:
+			cam.RTSPURL = pair.Main
+			if err := h.repo.Update(r.Context(), cam); err != nil {
+				slog.Warn("nvr discovery: refresh credentials", "host", endpoint, "camera", cam.Name, "err", err)
+				skipped = append(skipped, cam.Name)
+			} else {
+				updated = append(updated, cam.Name)
+			}
 			continue
 		}
 
@@ -119,7 +162,7 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		cam := models.Camera{
 			Name:      camName,
 			RTSPURL:   pair.Main,
-			Location:  req.IPAddress,
+			Location:  host,
 			Status:    repository.CameraInactive,
 			FPSTarget: 5,
 		}
@@ -146,6 +189,8 @@ func (h *CameraHandler) DiscoverNVR(w http.ResponseWriter, r *http.Request) {
 		"cameras_found": len(registered),
 		"items":         registered,
 		"duplicates":    duplicates,
+		"updated":       updated, // registered cameras whose credentials were refreshed
+		"skipped":       skipped, // profiles with no stream URI, or rows that could not be updated
 		"hardware":      hardwareMap,
 		"max_active":    h.repo.ActiveLimit(),
 	})

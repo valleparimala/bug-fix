@@ -103,10 +103,19 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
     }
   }, [cameras]);
 
-  const validateIp = (ip) => {
-    const ipv4Pattern = /^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
-    return ipv4Pattern.test(ip.trim());
+  // host or host:port. The port is whatever the device uses for ONVIF (80 on Hikvision/Dahua NVRs,
+  // 8899 on generic OEM cameras); the server falls back to 80 when none is typed.
+  const validateHost = (value) => {
+    const [host, port, extra] = value.trim().split(':');
+    if (!host || extra !== undefined) return false;
+    const octet = '(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)';
+    const ipv4 = new RegExp(`^${octet}(\\.${octet}){3}$`);
+    const hostname = /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+    // Digits and dots only is an IP, so a typo like 256.1.1.1 is caught here, not by a DNS lookup.
+    if (/^[\d.]+$/.test(host) ? !ipv4.test(host) : !hostname.test(host)) return false;
+    return port === undefined || (/^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535);
   };
+  const HOST_HINT = 'Enter an IP address or hostname, with :port if ONVIF is not on 80 (e.g. 192.168.5.220:8899).';
 
   const handleAddNvr = async (e) => {
     e.preventDefault();
@@ -118,8 +127,13 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
       setErrors(prev => ({ ...prev, general: 'IP Address is required.' }));
       return;
     }
-    if (!validateIp(nvrIp)) {
-      setErrors(prev => ({ ...prev, ip: 'Enter a valid IPv4 address.' }));
+    if (!validateHost(nvrIp)) {
+      setErrors(prev => ({ ...prev, ip: HOST_HINT }));
+      return;
+    }
+    // The API refuses blank credentials (400); saying so here saves the round trip.
+    if (!nvrUser.trim() || !nvrPass.trim()) {
+      setErrors(prev => ({ ...prev, auth: 'ONVIF username and password are required.' }));
       return;
     }
 
@@ -138,26 +152,36 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
 
       const data = await response.json();
 
+      // The server says what went wrong (nothing answered at host:port, credentials refused, not
+      // ONVIF); it is shown under the field the operator has to fix.
       if (response.status === 401) {
-         setErrors(prev => ({ ...prev, auth: 'Wrong NVR username or password.' }));
+         setErrors(prev => ({ ...prev, auth: data.error || 'Wrong NVR username or password.' }));
       } else if (response.status === 502) {
-         setErrors(prev => ({ ...prev, ip: 'NVR unreachable. Verify network or IP.' }));
+         setErrors(prev => ({ ...prev, ip: data.error || 'NVR unreachable. Verify network or IP.' }));
       } else if (response.ok) {
-        // Display Hardware Card Info
-        if (data.hardware) setNvrHardware(data.hardware);
+        // The card is this browser's note of the last discovery (with the device it came from); the
+        // camera table below never depends on it.
+        if (data.hardware) setNvrHardware({ ...data.hardware, host: nvrIp.trim() });
 
         // Display smart alert about success AND duplicates
         let msg = "";
+        const dup = (data.duplicates || []).length;
+        const upd = (data.updated || []).length;
+        const skip = (data.skipped || []).length;
         if (data.cameras_found > 0) {
           // Discovered cameras start switched off: the operator picks the ones to monitor below.
           const limit = data.max_active > 0 ? ` (up to ${data.max_active})` : '';
           msg = `Found ${data.cameras_found} new camera(s), all switched off. Switch on the ones to monitor${limit} below.`;
-          if (data.duplicates && data.duplicates.length > 0) {
-            msg += ` (${data.duplicates.length} existing streams skipped.)`;
-          }
+          if (dup > 0) msg += ` (${dup} existing streams skipped.)`;
+        } else if (upd > 0) {
+          msg = `No new cameras; ${upd} registered camera(s) got the new credentials.`;
+        } else if (dup > 0) {
+          msg = `All ${dup} stream(s) of this device are already registered; nothing changed.`;
         } else {
-          msg = `NVR already running.`;
+          msg = `The device answered but offered no video streams.`;
         }
+        if (upd > 0 && data.cameras_found > 0) msg += ` ${upd} existing camera(s) got the new credentials.`;
+        if (skip > 0) msg += ` ${skip} stream(s) could not be read; see the API log.`;
 
         setSuccessMsg(msg);
 
@@ -251,34 +275,41 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
             <form onSubmit={handleAddNvr} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
               <div style={{ flex: 1.2, display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div style={{ position: 'relative' }}>
-                  <input type="text" placeholder="192.168.1.100" value={nvrIp} onChange={(e) => setNvrIp(e.target.value)} onBlur={() => { if (nvrIp && !validateIp(nvrIp)) setErrors(prev => ({ ...prev, ip: 'Enter a valid IPv4 address' })); else setErrors(prev => ({ ...prev, ip: '' })); }} style={{ width: '100%', padding: '12px 16px', background: '#fff', border: `1px solid ${errors.ip ? 'var(--fire)' : (nvrIp && !errors.ip ? 'var(--ok)' : 'var(--line)')}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none' }} />
+                  <input type="text" placeholder="192.168.5.220 or 192.168.5.220:8899" value={nvrIp} onChange={(e) => setNvrIp(e.target.value)} onBlur={() => { if (nvrIp && !validateHost(nvrIp)) setErrors(prev => ({ ...prev, ip: HOST_HINT })); else setErrors(prev => ({ ...prev, ip: '' })); }} style={{ width: '100%', padding: '12px 16px', background: '#fff', border: `1px solid ${errors.ip ? 'var(--fire)' : (nvrIp && !errors.ip ? 'var(--ok)' : 'var(--line)')}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none' }} />
                   {nvrIp && !errors.ip && <Icon name="check" size={16} style={{ position: 'absolute', right: '12px', top: '14px', color: 'var(--ok)' }} />}
                 </div>
-                {errors.ip ? <span style={{ fontSize: '11px', color: 'var(--fire)' }}>{errors.ip}</span> : <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>valid IPv4</span>}
+                {errors.ip ? <span style={{ fontSize: '11px', color: 'var(--fire)' }}>{errors.ip}</span> : <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>IP address or hostname · port optional, 80 by default</span>}
               </div>
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <input type="text" placeholder="Username" value={nvrUser} onChange={(e) => setNvrUser(e.target.value)} style={{ width: '100%', padding: '12px 16px', background: '#fff', border: `1px solid ${errors.auth ? 'var(--fire)' : 'var(--line)'}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none' }} />
-                {errors.auth ? <span style={{ fontSize: '11px', color: 'var(--fire)' }}>{errors.auth}</span> : <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>NVR ONVIF user</span>}
+                <input type="text" placeholder="Username" value={nvrUser} onChange={(e) => setNvrUser(e.target.value)} required autoComplete="off" style={{ width: '100%', padding: '12px 16px', background: '#fff', border: `1px solid ${errors.auth ? 'var(--fire)' : 'var(--line)'}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none' }} />
+                {errors.auth ? <span style={{ fontSize: '11px', color: 'var(--fire)' }}>{errors.auth}</span> : <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>ONVIF user (required)</span>}
               </div>
               <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div style={{ position: 'relative' }}>
-                  <input type={showPassword ? "text" : "password"} placeholder="Password" value={nvrPass} onChange={(e) => setNvrPass(e.target.value)} style={{ width: '100%', padding: '12px 40px 12px 16px', background: '#fff', border: `1px solid ${errors.auth ? 'var(--fire)' : 'var(--line)'}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none', boxSizing: 'border-box' }} />
+                  <input type={showPassword ? "text" : "password"} placeholder="Password" value={nvrPass} onChange={(e) => setNvrPass(e.target.value)} required autoComplete="new-password" style={{ width: '100%', padding: '12px 40px 12px 16px', background: '#fff', border: `1px solid ${errors.auth ? 'var(--fire)' : 'var(--line)'}`, color: 'var(--tx)', borderRadius: '8px', outline: 'none', boxSizing: 'border-box' }} />
                   <button type="button" onClick={() => setShowPassword(!showPassword)} style={{ position: 'absolute', right: '8px', top: '10px', background: 'none', border: 'none', color: 'var(--tx-3)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}>{showPassword ? EyeOpen : EyeClosed}</button>
                 </div>
-                <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>Password</span>
+                <span style={{ fontSize: '11px', color: 'var(--tx-2)' }}>ONVIF password (required)</span>
               </div>
               <button type="submit" disabled={isConnecting} style={{ padding: '12px 24px', background: isConnecting ? 'var(--panel-3)' : 'var(--ac)', color: isConnecting ? 'var(--tx-3)' : '#fff', border: 'none', borderRadius: '8px', fontWeight: '600', cursor: isConnecting ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>{isConnecting ? "Connecting..." : "Discover NVR"}</button>
             </form>
           </div>
-          {nvrHardware ? (
+          {/* The table is the database's camera list (every browser sees the same); the header is this
+              browser's note of its last discovery, when it has one. */}
+          {(cameras.length > 0 || nvrHardware) ? (
             <div style={{ margin: '16px', border: '1px solid var(--line)', borderRadius: '8px', overflow: 'hidden' }}>
               <div onClick={() => setIsTableOpen(!isTableOpen)} style={{ width: '100%', padding: '16px 24px', background: 'var(--panel-2)', borderBottom: isTableOpen ? '1px solid var(--line)' : 'none', display: 'flex', alignItems: 'center', cursor: 'pointer', transition: 'background 0.2s', userSelect: 'none' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', flex: 1, textAlign: 'left' }}>
+                {nvrHardware ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px', flex: 1, textAlign: 'left' }}>
+                  <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Last discovered</div><div className="mono" style={{ fontSize: '12px', color: 'var(--tx-2)' }}>{nvrHardware.host || '—'}</div></div>
                   <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Manufacturer</div><div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--tx-2)' }}>{nvrHardware.manufacturer || 'Unknown'}</div></div>
                   <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Model</div><div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--tx-2)' }}>{nvrHardware.model || 'Unknown'}</div></div>
                   <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Firmware</div><div className="mono" style={{ fontSize: '12px', color: 'var(--tx-2)' }}>{nvrHardware.firmware || 'N/A'}</div></div>
                   <div><div style={{ fontSize: '10px', color: 'var(--tx-4)', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '4px' }}>Serial Number</div><div className="mono" style={{ fontSize: '12px', color: 'var(--tx-2)'}}>{nvrHardware.serial_number || 'N/A'}</div></div>
                 </div>
+                ) : (
+                <div style={{ flex: 1, textAlign: 'left', fontSize: '14px', fontWeight: '600', color: 'var(--tx-2)' }}>Registered cameras</div>
+                )}
                 <div style={{ color: 'var(--tx-3)', transform: isTableOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.3s ease', display: 'flex', alignItems: 'center' }}><Icon name="chevdown" size={20} /></div>
               </div>
               {isTableOpen && (
@@ -289,7 +320,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
                     <span style={{ color: 'var(--tx-3)' }}>Only monitored cameras are analysed and recorded. {atLimit ? 'Limit reached: switch one off to monitor another.' : ''}</span>
                   </div>
                   <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-                    <thead><tr><th style={tableHeaderStyle}>S.No</th><th style={tableHeaderStyle}>Location</th><th style={tableHeaderStyle}>Camera Name</th><th style={tableHeaderStyle}>Channel</th><th style={tableHeaderStyle}>Gate Role</th><th style={tableHeaderStyle}>Monitor</th></tr></thead>
+                    <thead><tr><th style={tableHeaderStyle}>S.No</th><th style={tableHeaderStyle}>Location</th><th style={tableHeaderStyle}>Camera Name</th><th style={tableHeaderStyle}>Channel</th><th style={tableHeaderStyle}>Gate Role</th><th style={{ ...tableHeaderStyle, width: '280px' }}>Monitor</th></tr></thead>
                     <tbody>
                       {cameras.map((cam, idx) => (
                         <tr key={cam.id} style={{ background: idx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
@@ -332,8 +363,10 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
                               const busy = switchingId === cam.id;
                               const blocked = !on && atLimit;
                               const gateOff = !on && (cam.gate_role === 'entry' || cam.gate_role === 'exit');
+                              // The column keeps its width (280px on the header) so the warning below
+                              // appears without moving the other columns when a switch is flipped.
                               return (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', whiteSpace: 'nowrap' }}>
                                   <button type="button" role="switch" aria-checked={on} disabled={busy || blocked}
                                     title={blocked ? `Limit of ${maxActive} monitored cameras reached` : (on ? 'Stop analysing this camera' : 'Analyse this camera')}
                                     onClick={() => setMonitored(cam, !on)}
@@ -352,7 +385,7 @@ const SettingsTab = ({ currentCategories, onSaveCategories, cameras = [], maxAct
                 </div>
               )}
             </div>
-          ) : ( <div style={{ padding: '40px', textAlign: 'center', color: 'var(--tx-3)', borderTop: '1px solid var(--line)' }}>No active NVR camera feeds found. Type an NVR IP above to discover streams.</div> )}
+          ) : ( <div style={{ padding: '40px', textAlign: 'center', color: 'var(--tx-3)', borderTop: '1px solid var(--line)' }}>No cameras registered yet. Discover an NVR or camera above.</div> )}
         </div>
       </div>
     </div>
