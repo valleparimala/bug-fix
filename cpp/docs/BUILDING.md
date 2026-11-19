@@ -79,6 +79,10 @@ on the `edge` service shows per-frame detail. The model files must exist first (
   `tidy`, `sca`, `cppcheck`, `misra`, `coverage`; plus Go (`go vet`, `go test -race`), a build of the
   release image and a Windows job. To reproduce a failure, run the job's task, e.g. `dev.sh cppcheck`
   (reports land in `cpp/reports`, git-ignored).
+* **Actions minutes.** The C++ jobs run only when `cpp/`, `.github/`, `sonar-project.properties` or
+  `.env.example` changed, and Go only when the Go code did (a dashboard-only PR runs neither; the
+  `PR checks passed` status still reports). Pushes (merges) skip `sanitize`, `tsan`, `tidy` and `sca`,
+  which the merged pull request already ran; a manual run (Run workflow) runs everything.
 * **Windows job.** Builds only the platform-independent core (`-DSENTINEL_CORE_ONLY=ON`) with MSYS2's
   MinGW-w64 GCC and runs its logic tests. The service itself only ships as a Linux image, and its Linux
   dependencies (OpenVINO, libav, rabbitmq-c, paho-mqtt-cpp, OpenCV) are not worth building from source on

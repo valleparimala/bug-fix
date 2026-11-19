@@ -18,6 +18,13 @@
 #   edge-image             the release image builds (not pushed)
 #   sonarqube              optional: only when SONAR_HOST_URL and SONAR_TOKEN are configured
 #   pr-checks-passed       one status that is green only when every job above is (branch protection)
+#
+# Actions minutes (the repository is private, on the Free plan's monthly allowance):
+#   * `changes` runs first: the C++ jobs run only when cpp/, .github/, sonar-project.properties or
+#     .env.example (the edge service's shipped settings) changed, the Go job only when the Go code did.
+#     A skipped job counts as passed in pr-checks-passed.
+#   * Pushes (merges) skip sanitize, tsan, tidy and sca: the pull request that was merged already ran
+#     them on the same code. Manual runs (workflow_dispatch) run everything.
 name: pr-check
 
 on:
@@ -42,8 +49,53 @@ env:
   UBUNTU_MIRROR: http://azure.archive.ubuntu.com/ubuntu/
 
 jobs:
+  # Which areas the change touches. Any doubt (a manual run, a new branch, a rewritten history) means
+  # "everything changed", so a check is never skipped by mistake.
+  changes:
+    name: Changed areas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      cpp: ${{ steps.areas.outputs.cpp }}
+      go: ${{ steps.areas.outputs.go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Which areas changed?
+        id: areas
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          files=""
+          all=false
+          case "$EVENT" in
+            # The checkout is the PR merged into its base: the first parent is the base.
+            pull_request) files="$(git diff --name-only HEAD^1 HEAD)" || all=true ;;
+            push)
+              if [[ -z "$BEFORE" || "$BEFORE" =~ ^0+$ ]]; then all=true
+              else files="$(git diff --name-only "$BEFORE" "$AFTER")" || all=true; fi ;;
+            *) all=true ;;
+          esac
+          area() {  # area <name> <regex>
+            if [ "$all" = true ] || grep -qE "$2" <<<"$files"; then v=true; else v=false; fi
+            echo "$1=$v" >> "$GITHUB_OUTPUT"
+            echo "- $1: $v" >> "$GITHUB_STEP_SUMMARY"
+          }
+          echo "## Changed areas (all=$all)" >> "$GITHUB_STEP_SUMMARY"
+          area cpp '^(cpp/|\.github/|sonar-project\.properties$|\.env\.example$)'
+          area go '^(cmd/|internal/|migrations/|go\.mod$|go\.sum$|\.github/)'
+
   dev-image:
     name: Toolchain image
+    needs: changes
+    if: needs.changes.outputs.cpp == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -81,7 +133,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [test, rknn, sanitize, tsan]
+        # Pushes skip sanitize and tsan: the merged pull request ran them (see the header).
+        task: ${{ fromJSON(github.event_name == 'push' && '["test","rknn"]' || '["test","rknn","sanitize","tsan"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,6 +161,8 @@ jobs:
   # warning flags as Linux (-Werror included), and its logic tests are run.
   cpp-windows:
     name: C++ Windows (core)
+    needs: changes
+    if: needs.changes.outputs.cpp == 'true'
     runs-on: windows-2025
     timeout-minutes: 30
     permissions:
@@ -143,7 +198,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [tidy, sca, cppcheck, misra]
+        # Pushes skip tidy and sca: the merged pull request ran them (see the header).
+        task: ${{ fromJSON(github.event_name == 'push' && '["cppcheck","misra"]' || '["tidy","sca","cppcheck","misra"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -288,6 +344,8 @@ jobs:
 
   go:
     name: Go vet + test
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -336,8 +394,8 @@ jobs:
   # imports the reports the jobs above produced (coverage, cppcheck, clang-tidy).
   sonarqube:
     name: SonarQube (optional)
-    needs: [coverage, cpp-analysis]
-    if: always() && !cancelled()
+    needs: [changes, coverage, cpp-analysis]
+    if: always() && !cancelled() && needs.changes.outputs.cpp == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -376,17 +434,21 @@ jobs:
 
   pr-checks-passed:
     name: PR checks passed
-    needs: [dev-image, cpp-format, cpp-linux, cpp-windows, cpp-analysis, coverage, go, edge-image, sonarqube]
+    needs: [changes, dev-image, cpp-format, cpp-linux, cpp-windows, cpp-analysis, coverage, go, edge-image, sonarqube]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Every required job succeeded
+      # A job skipped because its area did not change counts as passed; a failed or cancelled job does
+      # not, and neither does a failed `changes` (then nothing would have been checked).
+      - name: Every required job succeeded or was not needed
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | "\(.key): \(.value.result)"' <<<"$RESULTS")"
+          failed="$(jq -r 'to_entries[]
+            | select(.value.result != "success" and (.value.result != "skipped" or .key == "changes"))
+            | "\(.key): \(.value.result)"' <<<"$RESULTS")"
           if [ -n "$failed" ]; then
             echo "::error title=PR checks::not all checks passed"
             echo "$failed"
