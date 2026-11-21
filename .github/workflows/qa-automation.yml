@@ -7,7 +7,8 @@
 #                     offers that button only once this file is on the default branch
 #
 # Needs (see cpp/docs/BUILDING.md section 5):
-#   secret AUTOMATION_REPO_TOKEN   fine-grained token, read-only "Contents" on EDGE-SENTINAL-AUTOMATION
+#   secret AUTOMATION_DEPLOY_KEY   private half of a read-only deploy key of EDGE-SENTINAL-AUTOMATION
+#                                  (belongs to that repository, not to a person, and does not expire)
 #   release MODELS_RELEASE         a release of this repository holding sentinel-models-onnx.tar.gz
 #                                  (stage1_vehicle.onnx, stage2_plate.onnx, ocr_rec.onnx, en_dict.txt)
 # Without them the run fails at once and says which one is missing.
@@ -66,12 +67,12 @@ jobs:
       - name: Required access is set up
         shell: bash
         env:
-          AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          AUTOMATION_KEY: ${{ secrets.AUTOMATION_DEPLOY_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: |
           missing=0
-          if [ -z "$AUTOMATION_TOKEN" ]; then
-            echo "::error title=Missing secret::AUTOMATION_REPO_TOKEN is not set: a fine-grained token with read-only Contents on $AUTOMATION_REPO (see cpp/docs/BUILDING.md)"
+          if [ -z "$AUTOMATION_KEY" ]; then
+            echo "::error title=Missing secret::AUTOMATION_DEPLOY_KEY is not set: the private half of a read-only deploy key of $AUTOMATION_REPO (see cpp/docs/BUILDING.md)"
             missing=1
           fi
           if ! gh release view "$MODELS_RELEASE" --repo "$GITHUB_REPOSITORY" --json assets \
@@ -134,7 +135,7 @@ jobs:
         with:
           repository: ${{ env.AUTOMATION_REPO }}
           ref: ${{ inputs.automation_ref || 'main' }}
-          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          ssh-key: ${{ secrets.AUTOMATION_DEPLOY_KEY }}
           path: automation
           persist-credentials: false
 
