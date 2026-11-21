@@ -102,6 +102,30 @@ on the `edge` service shows per-frame detail. The model files must exist first (
   it pushes `ghcr.io/<owner>/sentinel-edge:<tag>` and `:latest` and creates the GitHub release with the
   change list. Build the same image locally with
   `docker buildx bake -f cpp/docker/docker-bake.hcl edge`.
+* **QA automation.** `.github/workflows/qa-automation.yml` runs after every merge into `cpp-migration`
+  (except changes to Markdown and docs only): it starts the whole product from the merged commit on the
+  runner and runs the `smoke` and then the `sanity` suite of the black-box automation repository
+  `Hanyaa-Technologies/EDGE-SENTINAL-AUTOMATION` against it (`sanity` only when `smoke` passed). Other
+  suites run by hand (Actions -> qa-automation -> Run workflow, once the file is on the default branch).
+  The job summary has a results table per suite; JUnit, Allure, screenshots, the suite's evidence and
+  the product's container logs are attached to the run for 14 days. It needs, once:
+  1. Secret `AUTOMATION_DEPLOY_KEY`: a read-only deploy key of `EDGE-SENTINAL-AUTOMATION` (it belongs
+     to that repository, not to a person, and does not expire). Outside this repository's folder:
+     `ssh-keygen -t ed25519 -C "sentinel-qa-ci deploy key" -f sentinel-qa-deploy -N ""` (in Windows
+     PowerShell: `ssh-keygen --% -t ed25519 ... -N ""`, which keeps the empty passphrase). Add
+     `sentinel-qa-deploy.pub` under EDGE-SENTINAL-AUTOMATION -> Settings -> Deploy keys with write
+     access off; save the private key here with
+     `gh secret set AUTOMATION_DEPLOY_KEY --repo Hanyaa-Technologies/EDGE-SENTINEL-AI < sentinel-qa-deploy`
+     (PowerShell: `Get-Content -Raw sentinel-qa-deploy | gh secret set ...`), then delete the local
+     private key.
+  2. Release `models-onnx-v1` of this repository with the asset `sentinel-models-onnx.tar.gz`, holding
+     `stage1_vehicle.onnx`, `stage2_plate.onnx`, `ocr_rec.onnx` and `en_dict.txt` at its top level
+     (`tar -czf sentinel-models-onnx.tar.gz -C cpp/models stage1_vehicle.onnx stage2_plate.onnx ocr_rec.onnx en_dict.txt`,
+     then `gh release create models-onnx-v1 sentinel-models-onnx.tar.gz --title "ONNX models (CI)" --notes "..."`).
+     The repository is private, so the release is too. New models: a new release, then `MODELS_RELEASE`
+     in the workflow.
+  Without either, the run fails at its first step and says which one is missing. A run takes about
+  20-30 minutes (stack build and start, suite install, both suites).
 
 ## 6. Troubleshooting
 
