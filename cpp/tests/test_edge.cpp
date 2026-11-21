@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -259,8 +260,12 @@ TEST(EdgeService, AtMostMaxCamerasRunAndTheRunningOnesKeepTheirPlace) {
   ASSERT_TRUE(wait_until([&] { return h.service->stats().cameras_left_out == 2; }));
   EXPECT_EQ(h.service->stats().cameras_running, 2U);
   {
+    // C and D open on their own reader threads, so in either order; what matters is that only they
+    // opened (seen in the sanitizer build: D before C).
     const std::lock_guard<std::mutex> lock(m);
-    EXPECT_EQ(opened_ids, (std::vector<std::string>{"C", "D"}));
+    std::vector<std::string> first_opened = opened_ids;
+    std::sort(first_opened.begin(), first_opened.end());
+    EXPECT_EQ(first_opened, (std::vector<std::string>{"C", "D"}));
   }
 
   // C is switched off: its place goes to the gate camera, not to B.
