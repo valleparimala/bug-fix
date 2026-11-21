@@ -102,6 +102,24 @@ on the `edge` service shows per-frame detail. The model files must exist first (
   it pushes `ghcr.io/<owner>/sentinel-edge:<tag>` and `:latest` and creates the GitHub release with the
   change list. Build the same image locally with
   `docker buildx bake -f cpp/docker/docker-bake.hcl edge`.
+* **QA automation.** `.github/workflows/qa-automation.yml` runs after every merge into `cpp-migration`
+  (except changes to Markdown and docs only): it starts the whole product from the merged commit on the
+  runner and runs the `smoke` and then the `sanity` suite of the black-box automation repository
+  `Hanyaa-Technologies/EDGE-SENTINAL-AUTOMATION` against it (`sanity` only when `smoke` passed). Other
+  suites run by hand (Actions -> qa-automation -> Run workflow, once the file is on the default branch).
+  The job summary has a results table per suite; JUnit, Allure, screenshots, the suite's evidence and
+  the product's container logs are attached to the run for 14 days. It needs, once:
+  1. Secret `AUTOMATION_REPO_TOKEN`: a fine-grained personal access token (owner: the organisation,
+     repository access: only `EDGE-SENTINAL-AUTOMATION`, permission: Contents read-only; an organisation
+     admin may have to approve it), saved under Settings -> Secrets and variables -> Actions.
+  2. Release `models-onnx-v1` of this repository with the asset `sentinel-models-onnx.tar.gz`, holding
+     `stage1_vehicle.onnx`, `stage2_plate.onnx`, `ocr_rec.onnx` and `en_dict.txt` at its top level
+     (`tar -czf sentinel-models-onnx.tar.gz -C cpp/models stage1_vehicle.onnx stage2_plate.onnx ocr_rec.onnx en_dict.txt`,
+     then `gh release create models-onnx-v1 sentinel-models-onnx.tar.gz --title "ONNX models (CI)" --notes "..."`).
+     The repository is private, so the release is too. New models: a new release, then `MODELS_RELEASE`
+     in the workflow.
+  Without either, the run fails at its first step and says which one is missing. A run takes about
+  20-30 minutes (stack build and start, suite install, both suites).
 
 ## 6. Troubleshooting
 

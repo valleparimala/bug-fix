@@ -1,0 +1,233 @@
+# End-to-end QA: after every merge into the working branch, start the whole product from the merged
+# commit (edge, API, archiver, dashboard, PostgreSQL, RabbitMQ, Redis) on the runner, and run the
+# black-box automation suite from Hanyaa-Technologies/EDGE-SENTINAL-AUTOMATION against it.
+#
+#   after a merge     smoke, then sanity (sanity only when smoke passed: a broken stack fails once)
+#   by hand           Actions -> qa-automation -> Run workflow, any suites (e.g. "regression"); GitHub
+#                     offers that button only once this file is on the default branch
+#
+# Needs (see cpp/docs/BUILDING.md section 5):
+#   secret AUTOMATION_REPO_TOKEN   fine-grained token, read-only "Contents" on EDGE-SENTINAL-AUTOMATION
+#   release MODELS_RELEASE         a release of this repository holding sentinel-models-onnx.tar.gz
+#                                  (stage1_vehicle.onnx, stage2_plate.onnx, ocr_rec.onnx, en_dict.txt)
+# Without them the run fails at once and says which one is missing.
+#
+# The suite's exit code decides the job: product failures are never ignored. Reports (JUnit, Allure,
+# screenshots, the suite's evidence folders) and the product's container logs are attached to the run.
+name: qa-automation
+
+on:
+  push:
+    branches: [cpp-migration]
+    # Changes that cannot change the product's behaviour.
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "docs_current/**"
+      - "docs_cpp_migration/**"
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: Suites to run, in order (names from the automation repo's suites/ folder)
+        type: string
+        default: smoke sanity
+      automation_ref:
+        description: Branch, tag or commit of the automation repository
+        type: string
+        default: main
+
+permissions: {}
+
+# One stack at a time; a newer merge waiting in line replaces an older one still waiting.
+concurrency:
+  group: qa-automation
+  cancel-in-progress: false
+
+env:
+  AUTOMATION_REPO: Hanyaa-Technologies/EDGE-SENTINAL-AUTOMATION
+  MODELS_RELEASE: models-onnx-v1
+  SUITES: ${{ inputs.suites || 'smoke sanity' }}
+  # apt mirror for the image builds (same value as pr-check.yml, so the toolchain cache is shared).
+  UBUNTU_MIRROR: http://azure.archive.ubuntu.com/ubuntu/
+  COMPOSE: docker compose -f infra/docker/docker-compose.yml
+
+jobs:
+  e2e:
+    name: QA automation (${{ inputs.suites || 'smoke sanity' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Required access is set up
+        shell: bash
+        env:
+          AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          missing=0
+          if [ -z "$AUTOMATION_TOKEN" ]; then
+            echo "::error title=Missing secret::AUTOMATION_REPO_TOKEN is not set: a fine-grained token with read-only Contents on $AUTOMATION_REPO (see cpp/docs/BUILDING.md)"
+            missing=1
+          fi
+          if ! gh release view "$MODELS_RELEASE" --repo "$GITHUB_REPOSITORY" --json assets \
+               --jq '.assets[].name' 2>/dev/null | grep -qx 'sentinel-models-onnx.tar.gz'; then
+            echo "::error title=Missing models::release $MODELS_RELEASE with sentinel-models-onnx.tar.gz not found in this repository (see cpp/docs/BUILDING.md)"
+            missing=1
+          fi
+          exit "$missing"
+
+      - name: Models
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$MODELS_RELEASE" --repo "$GITHUB_REPOSITORY" \
+            --pattern sentinel-models-onnx.tar.gz --dir "$RUNNER_TEMP"
+          mkdir -p cpp/models
+          tar -xzf "$RUNNER_TEMP/sentinel-models-onnx.tar.gz" -C cpp/models
+          for f in stage1_vehicle.onnx stage2_plate.onnx ocr_rec.onnx en_dict.txt; do
+            test -s "cpp/models/$f" || { echo "::error title=Models::$f is missing from the models archive"; exit 1; }
+          done
+          ls -l cpp/models
+
+      # The edge image builds on the toolchain image (Dockerfile.edge: FROM sentinel-cpp-dev); bake
+      # builds both, reusing the layers pr-check caches for this branch.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the edge image
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: cpp/docker/docker-bake.hcl
+          targets: edge
+          load: true
+          set: |
+            edge.tags=sentinel-ai-edge:latest
+            dev.cache-from=type=gha,scope=cpp-dev
+            edge.cache-from=type=gha,scope=edge
+
+      - name: Build the API, archiver and dashboard images
+        run: $COMPOSE build api archiver dashboard
+
+      - name: Start the stack
+        shell: bash
+        run: |
+          $COMPOSE up -d --no-build
+          # The API answers once it has migrated the database and reached RabbitMQ.
+          for _ in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://localhost:8000/api/cameras/ \
+               && curl -fsS -o /dev/null http://localhost:5173/; then
+              echo "stack is up"; $COMPOSE ps; exit 0
+            fi
+            sleep 5
+          done
+          echo "::error title=Stack::the API or the dashboard did not come up within 5 minutes"
+          $COMPOSE ps
+          exit 1
+
+      - name: Check out the automation suite
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.AUTOMATION_REPO }}
+          ref: ${{ inputs.automation_ref || 'main' }}
+          token: ${{ secrets.AUTOMATION_REPO_TOKEN }}
+          path: automation
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: automation/requirements.txt
+
+      - name: Install the suite (Python packages, Chromium, FFmpeg)
+        working-directory: automation
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      # Each suite overwrites reports/junit, so its results are kept per suite. A suite after a failed
+      # one is not run: the stack is broken or the product failed its basic checks.
+      - name: Run the suites
+        id: suites
+        working-directory: automation
+        shell: bash
+        env:
+          SENTINEL_ENV: local
+        run: |
+          mkdir -p ../qa-results
+          for suite in $SUITES; do
+            echo "::group::suite $suite"
+            set +e
+            python scripts/run_suite.py "$suite"
+            status=$?
+            set -e
+            echo "::endgroup::"
+            mkdir -p "../qa-results/$suite"
+            cp -r reports/junit/. "../qa-results/$suite/" 2>/dev/null || true
+            echo "$suite=$status" >> "$GITHUB_OUTPUT"
+            if [ "$status" -ne 0 ]; then
+              echo "::error title=QA suite $suite::exit code $status (1 = the product failed tests, 2 = the run could not be carried out)"
+              echo "failed=$suite" >> "$GITHUB_OUTPUT"
+              exit "$status"
+            fi
+          done
+
+      - name: Results to the job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## QA automation on \`${GITHUB_SHA::7}\`"
+            echo
+            echo "| Suite | Tests | Failed | Errors | Skipped |"
+            echo "|---|---|---|---|---|"
+            for dir in qa-results/*/; do
+              [ -d "$dir" ] || continue
+              suite="$(basename "$dir")"
+              t=0 f=0 e=0 s=0
+              for x in "$dir"*.xml; do
+                [ -f "$x" ] || continue
+                # The first <testsuite ...> element carries the totals of its file.
+                line="$(grep -o '<testsuite [^>]*' "$x" | head -1)"
+                get() { grep -o " $1=\"[0-9]*\"" <<<"$line" | grep -o '[0-9]*' || echo 0; }
+                t=$((t + $(get tests))) f=$((f + $(get failures))) e=$((e + $(get errors))) s=$((s + $(get skipped)))
+              done
+              echo "| $suite | $t | $f | $e | $s |"
+            done
+            echo
+            echo "Reports (JUnit, Allure results, screenshots, evidence) and the product's container logs are in the run's artifacts."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Product logs
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p qa-results/product-logs
+          for s in $($COMPOSE ps --services 2>/dev/null); do
+            $COMPOSE logs --no-color "$s" > "qa-results/product-logs/$s.log" 2>&1 || true
+          done
+          $COMPOSE ps > qa-results/product-logs/ps.txt 2>&1 || true
+
+      - name: Attach the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-automation-${{ github.run_number }}
+          path: |
+            qa-results/
+            automation/reports/
+            automation/automation_reports/
+            automation/test_management/execution_results.csv
+            automation/test_management/execution_summary.csv
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Stop the stack
+        if: always()
+        run: $COMPOSE down -v --remove-orphans
