@@ -105,7 +105,7 @@
         <form onSubmit={e => guarded(e, () => { if (compact) act(`/api/events/${track.id}/identify`, { plate: compact, operator }); })} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600, color: "var(--tx-3)" }}>
             Plate as you read it
-            <input value={plate} onChange={e => setPlate(e.target.value.toUpperCase())} placeholder="AP 21 AB 1234" disabled={busy} className="mono"
+            <input value={plate} onChange={e => setPlate(e.target.value.toUpperCase())} placeholder="Enter vehicle number" disabled={busy} autoComplete="off" spellCheck={false} className="mono"
               style={{ width: "100%", height: 40, padding: "0 12px", fontSize: 15, fontWeight: 600, letterSpacing: ".04em", color: "var(--tx)", background: "var(--panel-2)", border: `1px solid ${shape === "odd" ? "var(--warn)" : shape === "ok" ? "var(--ok)" : "var(--line)"}`, borderRadius: 8, outline: "none" }} />
           </label>
           {shape === "odd" && !error && <div style={{ fontSize: 12, color: "var(--warn)" }}>Does not look like an Indian plate yet (state, district, series, 4 digits).</div>}

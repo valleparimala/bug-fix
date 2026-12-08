@@ -556,8 +556,9 @@ func (h *CameraHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		}
 		defer src.Close()
 
-		filename := filepath.Clean(header.Filename)
-		dstPath := filepath.Join(uploadDir, filename)
+		filename := filepath.Base(header.Filename)
+		uniqueFilename := uuid.New().String() + "_" + filename
+		dstPath := filepath.Join(uploadDir, uniqueFilename)
 
 		dst, err := os.Create(dstPath)
 		if err != nil {
@@ -596,10 +597,44 @@ func (h *CameraHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		slog.Info("dynamically registered camera in database", "id", cam.ID, "name", camName, "file", dstPath)
 	}
 
+	activeCount := 0
+	inactiveCount := 0
+
+	for _, cam := range registered {
+		if cam.Status == repository.CameraActive {
+			activeCount++
+		} else {
+			inactiveCount++
+		}
+	}
+
+	failedCount := len(files) - len(registered)
+
+	message := "Videos registered successfully"
+
+	if inactiveCount > 0 {
+		message = "Camera limit reached. Some videos are inactive."
+	}
+
+	if failedCount > 0 {
+		message += " Some uploads failed."
+	}
+
+	if len(registered) == 0 {
+		message = "No videos registered successfully"
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+	}
+
 	respond(w, map[string]any{
-		"success": true,
-		"items":   registered,
-		"count":   len(registered),
+		"success":        failedCount == 0,
+		"message":        message,
+		"items":          registered,
+		"count":          len(registered),
+		"active_count":   activeCount,
+		"inactive_count": inactiveCount,
+		"failed_count":   failedCount,
+		"max_active":     h.repo.ActiveLimit(),
 	})
 }
 

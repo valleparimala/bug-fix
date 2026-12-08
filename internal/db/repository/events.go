@@ -35,7 +35,7 @@ const unreadMinFrames = 3
 // Only a gate camera's tracks reach the review queue, as only a gate camera writes the ledger
 // (a `general` camera has no visit to open). The condition is read when the queue is listed, so a
 // camera switched to entry/exit shows its earlier unread tracks from then on.
-const unreadGateCamera = `c.gate_role IN ('entry', 'exit')`
+const unreadGateCamera = `(c.gate_role IN ('entry', 'exit') OR c.rtsp_url LIKE '/videos/%')`
 
 type EventFilter struct {
 	CameraID  *uuid.UUID
@@ -109,7 +109,7 @@ func (r *EventRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status strin
 				'{acknowledged}', 'true'::jsonb
 			)
 			WHERE session_id = $2
-		`,status, id)
+		`, status, id)
 		if err != nil {
 			return fmt.Errorf("failed to update status: %w", err)
 		}
@@ -313,7 +313,24 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 	// Legacy rows hold 'none' (the column default) or a differently written role ("Entry"): read them as the
 	// role they mean instead of failing every plate of that camera. The API only accepts the three roles.
 	var gateRole string
-	_ = r.db.QueryRow(ctx, `SELECT lower(trim(COALESCE(gate_role, ''))) FROM cameras WHERE id = $1`, cameraID).Scan(&gateRole)
+	var isUploadedVideo bool
+
+	roleErr := r.db.QueryRow(ctx, `
+    SELECT
+        lower(trim(COALESCE(gate_role, ''))),
+        COALESCE(rtsp_url LIKE '/videos/%', false)
+    FROM cameras
+    WHERE id = $1
+`, cameraID).Scan(&gateRole, &isUploadedVideo)
+
+	if roleErr != nil {
+		return uuid.Nil, "error", roleErr
+	}
+
+	if isUploadedVideo {
+		return uuid.Nil, "general", nil
+	}
+
 	if gateRole == "" || gateRole == "none" {
 		gateRole = "general"
 	}
@@ -342,7 +359,7 @@ func (r *EventRepo) ProcessLicensePlate(ctx context.Context, rawPlate string, ve
 		if err == nil {
 			slog.Info("exit recorded", "plate", plate, "visit", sessionID, "camera", cameraID)
 		}
-        //Checks if an earlier frame ALREADY closed this car in the last 60s!
+		//Checks if an earlier frame ALREADY closed this car in the last 60s!
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = tx.QueryRow(ctx, withCanon(`
 				SELECT id FROM vehicle_sessions
@@ -569,23 +586,28 @@ func (r *EventRepo) ListVehicleSessions(ctx context.Context, f VehicleSessionFil
 		LIMIT $4 OFFSET $5
 	`
 	rows, err := r.db.Query(ctx, query, f.Since, f.Status, plate, f.Limit, f.Offset)
-	if err != nil { return nil, err }
+	if err != nil {
+		return nil, err
+	}
 	defer rows.Close()
 
 	sessions := make([]models.VehicleSession, 0)
 	for rows.Next() {
 		var s models.VehicleSession
 		err := rows.Scan(
-			&s.ID,&s.VehicleType, &s.LicensePlate,&s.AuthorizationStatus, &s.EntryTime, &s.ExitTime,
+			&s.ID, &s.VehicleType, &s.LicensePlate, &s.AuthorizationStatus, &s.EntryTime, &s.ExitTime,
 			&s.EntryCameraID, &s.ExitCameraID, &s.EntryCameraName, &s.ExitCameraName,
 			&s.Status, &s.EntryImage, &s.ExitImage, &s.EntryBox, &s.ExitBox,
 			&s.EntryReadBy, &s.ExitReadBy, &s.ReviewedBy, &s.ReviewedAt, &s.DurationSeconds,
 			&s.EntryDwellSeconds, &s.EntryDwellLive, &s.ExitDwellSeconds, &s.ExitDwellLive,
 		)
-		if err == nil { sessions = append(sessions, s) }
+		if err == nil {
+			sessions = append(sessions, s)
+		}
 	}
 	return sessions, nil
 }
+
 // maxDuration as PROLONGED
 func (r *EventRepo) SweepProlongedSessions(ctx context.Context, maxDuration time.Duration) (int64, error) {
 	cutoffTime := time.Now().Add(-maxDuration)

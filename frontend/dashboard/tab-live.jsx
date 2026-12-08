@@ -127,14 +127,54 @@ function LiveFootage({ /*cameras = [] */cameras, gridCols }){
     const formData = new FormData();
     videoFiles.forEach(file => formData.append('videos', file));
 
-    fetch(`${API_URL}/api/cameras/upload`, { method: 'POST', body: formData })
-    .then(res => res.json())
-    .then(data => {
-      console.log("Successfully uploaded and registered cameras in DB:", data);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      if (window.loadDBCameras) window.loadDBCameras(); // Request immediate UI update
-    })
-    .catch(err => { console.error("Failed uploading cameras to backend", err); alert("Error sending video files to server."); });
+    
+fetch(`${API_URL}/api/cameras/upload`, {
+    method: 'POST',
+    body: formData
+})
+.then(async res => {
+    if (!res.ok) {
+        const text = await res.text();
+        let message = text;
+
+        try {
+            message = JSON.parse(text).message || text;
+        } catch {
+            // Response is not JSON.
+        }
+
+        throw new Error(message || 'Video upload failed');
+    }
+
+    return res.json();
+})
+.then(data => {
+    const active = data.active_count ?? 0;
+    const inactive = data.inactive_count ?? 0;
+    const failed = data.failed_count ?? 0;
+
+    alert(
+        `Video Upload Results\n\n` +
+        `Registered: ${data.count ?? 0}\n` +
+        `Active: ${active}\n` +
+        `Inactive: ${inactive}\n` +
+        `Failed: ${failed}\n\n` +
+        (data.message || '')
+    );
+
+    if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+    }
+
+    if (window.loadDBCameras) {
+        window.loadDBCameras();
+    }
+})
+.catch(err => {
+    console.error("Video upload failed", err);
+    alert(err.message);
+});
+
 
     // Clear old videos from the registry
     // window.VIDEO_REGISTRY = {};
