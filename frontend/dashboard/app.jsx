@@ -152,6 +152,76 @@ function App(){
       .then(d => setUnreadTracks(d.items || [])).catch(() => {});
   }, []);
   React.useEffect(() => { loadUnread(); const i = setInterval(loadUnread, 5000); return () => clearInterval(i); }, [loadUnread]);
+
+  // Independent data source for the Detected Vehicles gallery.
+  const [detectedVehicles, setDetectedVehicles] = React.useState([]);
+
+  const loadDetectedVehicles = React.useCallback(() => {
+    if (DASHBOARD_MODE !== 'gate') return;
+
+    fetch(`${API_URL}/api/events?limit=200`, {
+      cache: 'no-store'
+    })
+      .then(r => {
+        if (!r.ok) {
+          throw new Error(`HTTP ${r.status}`);
+        }
+        return r.json();
+      })
+      .then(data => {
+        const items = Array.isArray(data.items)
+          ? data.items
+          : [];
+
+        
+        const vehicleClasses = new Set([
+          "car",
+          "suv",
+          "van",
+          "bus",
+          "motorcycle",
+          "truck",
+          "pickup_truck",
+          "machinery_vehicle",
+          "sports_car",
+          "scooter",
+          "tricycle",
+          "ambulance",
+          "rickshaw",
+          "fire_truck",
+          "heavy_truck"
+        ]);
+
+        setDetectedVehicles(items.filter(item => {
+          const vehicleClass = String(item.event_type || "")
+            .trim()
+            .toLowerCase()
+            .replace(/[\s-]+/g, "_");
+
+          return Boolean(item.snapshot_url) &&
+            vehicleClasses.has(vehicleClass);
+        }));
+
+      })
+      .catch(error => {
+        console.error(
+          'Failed to load detected vehicles:',
+          error
+        );
+      });
+  }, []);
+
+  React.useEffect(() => {
+    loadDetectedVehicles();
+
+    const timer = setInterval(
+      loadDetectedVehicles,
+      5000
+    );
+
+    return () => clearInterval(timer);
+  }, [loadDetectedVehicles]);
+
   const openReview = (segment) => { setReviewSegment(segment || 'unread'); setTab('review'); };
 
   const [cameras, setCameras] = React.useState([]);        // switched on (analysed)
@@ -381,7 +451,9 @@ function App(){
      {/* ================= PAGE CONTENT ================= */}
       <main style={{ flex:1, minWidth:0, minHeight:0, height: gate ? 'auto' : '100vh', overflow:'hidden', position:'relative', background:'var(--bg-0)' }}>
         {tab === 'gate' && <GateMonitor sessions={vehicleSessions} unreadCount={unreadTracks.length} unreadTracks={unreadTracks} onOpenReview={openReview} onOpenVehicles={() => setTab('vehicle')} />}
-        {tab === 'review' && <ReviewQueue unread={unreadTracks} sessions={vehicleSessions} cameras={cameras} operator={operator} onOperatorChange={setOperator} onChanged={loadUnread} notify={notify} initialSegment={reviewSegment} key={reviewSegment} />}
+        {tab === 'review' && (
+  <ReviewQueue unread={detectedVehicles} />
+)}
         {tab === 'live' && <LiveFootage cameras={cameras} gridCols={gridCols} />}
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
         {tab === 'dash' && <Dashboard notifications={realNotifications} cameras={cameras} onOpenLive={() => setTab('live')} />}

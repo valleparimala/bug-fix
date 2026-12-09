@@ -14,8 +14,14 @@ Json to_value(const VehicleDetection& d) {
   j["bbox"] = {{"x", d.bbox.x}, {"y", d.bbox.y}, {"w", d.bbox.w}, {"h", d.bbox.h}};
   j["track_id"] = d.track_id;
   j["stable_vehicle_id"] = d.stable_vehicle_id;
-  if (d.license_plate) {
+    if (d.license_plate) {
     j["license_plate"] = *d.license_plate;
+  }
+
+  // Include unconfirmed OCR results for the Review Queue.
+  if (!d.license_plate && !d.ocr_candidate.empty()) {
+    j["ocr_candidate"] = d.ocr_candidate;
+    j["ocr_candidate_confidence"] = d.ocr_candidate_confidence;
   }
   j["first_seen"] = d.first_seen;
   return j;

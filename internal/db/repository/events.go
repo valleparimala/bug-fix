@@ -523,9 +523,52 @@ func (r *EventRepo) UpdateSessionMetadata(ctx context.Context, sessionID uuid.UU
 	return err
 }
 
+// UpdateOCRCandidate stores an unconfirmed OCR result for the Review Queue.
+// It does not modify confirmed plates or vehicle sessions.
+func (r *EventRepo) UpdateOCRCandidate(
+	ctx context.Context,
+	sessionID uuid.UUID,
+	candidate string,
+	confidence float64,
+) error {
+	candidate = strings.TrimSpace(candidate)
+
+	if candidate == "" || !(confidence > 0 && confidence <= 1) {
+		return nil
+	}
+
+	metadataMap := map[string]interface{}{
+		"ocr_candidate":            candidate,
+		"ocr_candidate_confidence": confidence,
+	}
+
+	metadataJSON, err := json.Marshal(metadataMap)
+	if err != nil {
+		return err
+	}
+
+	_, err = r.db.Exec(ctx, `
+		UPDATE event_sessions
+		SET metadata = COALESCE(metadata, '{}'::jsonb) || $1::jsonb
+		WHERE session_id = $2
+		  AND NOT (COALESCE(metadata, '{}'::jsonb) ? 'license_plate')
+		  AND COALESCE(metadata->>'review', '') <> 'dismissed'
+		  AND COALESCE(
+			(metadata->>'ocr_candidate_confidence')::double precision,
+			0
+		  ) < $3`,
+		metadataJSON,
+		sessionID,
+		confidence,
+	)
+
+	return err
+}
+
 // ListVehicleSessions returns all vehicle entry/exit logs
 // VehicleSessionFilter narrows ListVehicleSessions. Nil pointers mean "no filter";
 // Limit 0 means the default page.
+
 type VehicleSessionFilter struct {
 	Since  *time.Time // visits with an entry or an exit at or after this time
 	Status *string    // OPEN, CLOSED, PROLONGED or ORPHAN_EXIT

@@ -293,6 +293,18 @@ void PlateReader::recognise_and_vote(const cv::Mat& plate_crop, double sharpness
       text_read = read_text(plate_crop);
     }
     const std::string clean = alpr::clean_plate_text(text_read.text);
+
+    // Preserve the best available OCR candidate for the Review Queue.
+    // This does not change plate validation, voting or locking.
+    if (static_cast<int>(clean.size()) >= config_.min_ocr_text_len &&
+        std::isfinite(text_read.conf) &&
+        text_read.conf > 0.0 &&
+        (state.ocr_candidate.empty() ||
+         text_read.conf > state.ocr_candidate_confidence)) {
+      state.ocr_candidate = clean;
+      state.ocr_candidate_confidence = text_read.conf;
+    }
+
     if (static_cast<int>(clean.size()) >= config_.min_ocr_text_len &&
         text_read.conf >= config_.ocr_min_conf) {
       const std::optional<alpr::PlateRead> resolved = rules_.resolve(clean);

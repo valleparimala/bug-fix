@@ -39,6 +39,14 @@ struct VehicleState {
   PlateVoter plates;         // plate voting + lock
   PlateConsensus consensus;  // recent OCR reads, for a lock when no read repeats exactly
 
+  // Best unconfirmed OCR result for the Review Queue.
+    // Best unconfirmed OCR result for the Review Queue.
+  std::string ocr_candidate;
+  double ocr_candidate_confidence{0.0};
+
+  // Last OCR candidate that triggered event publishing.
+  std::string published_ocr_candidate;
+  double published_ocr_candidate_confidence{0.0};
   // OCR budget
   int frames_seen{0};
   int last_ocr_frame{0};

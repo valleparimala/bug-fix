@@ -83,43 +83,62 @@
   const hasName = (operator) => !!(operator && operator.trim());
   const lockedStyle = (named, busy) => ({ opacity: named && !busy ? 1 : .5, cursor: named ? (busy ? "default" : "pointer") : "not-allowed" });
 
-  /* ---------- one unread track: photo, facts, plate box, Identify / Not a vehicle / Already logged ---------- */
-  const UnreadCard = ({ track, operator, sessions, cameras, onDone, onLocked }) => {
-    const [plate, setPlate] = useState("");
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState(null);
-    const box = track.metadata && track.metadata.snapshot_box;
-    const compact = plate.replace(/[^A-Z0-9]/g, "");
-    const shape = compact ? (PLATE_SHAPE.test(compact) ? "ok" : "odd") : null;
-    const named = hasName(operator);
-    const hint = shape === "ok" ? ledgerHint(compact, track, sessions, cameras) : null;
-    const act = (path, body) => { setBusy(true); setError(null); post(path, body).then(onDone).catch(e => { setError(e.message); setBusy(false); }); };
-    // Runs the action only with a name; otherwise asks for it. preventDefault keeps a locked submit from posting.
-    const guarded = (e, run) => { e.preventDefault(); if (busy) return; if (!named) { onLocked(); return; } run(); };
-    const dismiss = (reason) => act(`/api/events/${track.id}/dismiss`, { operator, reason });
-    const secondary = { ...btnStyle, flex: 1, ...lockedStyle(named, busy) };
+  
+  /* ---------- Vehicle image and automatic number plate ---------- */
+  const UnreadCard = ({ track }) => {
+
+    const metadata = track.metadata || {};
+
+    const confirmedPlate = String(
+      metadata.license_plate || ""
+    ).toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+    const ocrCandidate = String(
+      metadata.ocr_candidate || ""
+    ).toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+    const validCandidate =
+      PLATE_SHAPE.test(ocrCandidate)
+        ? ocrCandidate
+        : "";
+
+    const plate = confirmedPlate || validCandidate;
+
     return (
       <Card>
-        <Photo src={track.snapshot_url} box={box} chip={track.camera_name || "Camera"} />
-        <Facts left={<b style={{ color: "var(--tx-2)", fontWeight: 600 }}>{titleCase(String(track.event_type))}</b>} right={when(track.occurred_at)} />
-        <form onSubmit={e => guarded(e, () => { if (compact) act(`/api/events/${track.id}/identify`, { plate: compact, operator }); })} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600, color: "var(--tx-3)" }}>
-            Plate as you read it
-            <input value={plate} onChange={e => setPlate(e.target.value.toUpperCase())} placeholder="Enter vehicle number" disabled={busy} autoComplete="off" spellCheck={false} className="mono"
-              style={{ width: "100%", height: 40, padding: "0 12px", fontSize: 15, fontWeight: 600, letterSpacing: ".04em", color: "var(--tx)", background: "var(--panel-2)", border: `1px solid ${shape === "odd" ? "var(--warn)" : shape === "ok" ? "var(--ok)" : "var(--line)"}`, borderRadius: 8, outline: "none" }} />
-          </label>
-          {shape === "odd" && !error && <div style={{ fontSize: 12, color: "var(--warn)" }}>Does not look like an Indian plate yet (state, district, series, 4 digits).</div>}
-          <Hint hint={hint} />
-          <button type="submit" disabled={!compact} aria-disabled={!named || busy} style={{ ...btnStyle, background: "var(--ac)", color: "#ffffff", border: "1px solid var(--ac)", ...lockedStyle(named, busy), opacity: compact && named && !busy ? 1 : .5 }}>{busy ? "Saving…" : "Identify"}</button>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" aria-disabled={!named || busy} title="Nothing to identify in this picture" onClick={e => guarded(e, () => dismiss("not_a_vehicle"))} style={secondary}>Not a vehicle</button>
-            <button type="button" aria-disabled={!named || busy} title="This vehicle is already in the log from another picture of the same pass" onClick={e => guarded(e, () => dismiss("already_logged"))} style={secondary}>Already logged</button>
-          </div>
-        </form>
-        <ErrorLine error={error} />
+
+        <Photo
+          src={track.snapshot_url}
+          box={metadata.snapshot_box}
+        />
+
+        <div
+          className="mono"
+          style={{
+            width: "100%",
+            boxSizing: "border-box",
+            textAlign: "center",
+            padding: "12px 8px",
+            fontSize: 22,
+            fontWeight: 700,
+            letterSpacing: ".06em",
+            color: confirmedPlate
+              ? "var(--ok)"
+              : plate
+                ? "var(--warn)"
+                : "var(--tx-3)",
+            background: "var(--panel-2)",
+            border: "1px solid var(--line)",
+            borderRadius: 8
+          }}
+        >
+          {plate || "PLATE UNREADABLE"}
+        </div>
+
       </Card>
     );
   };
+
 
   /* ---------- one prolonged / orphan visit: photo, facts, Mark as reviewed ---------- */
   const VisitCard = ({ visit, operator, onDone, onLocked }) => {
@@ -180,56 +199,56 @@
     );
   };
 
-  /* ---------- the tab ---------- */
-  const ReviewQueue = ({ unread = [], sessions = [], cameras = [], operator = "", onOperatorChange, onChanged, notify = () => {}, initialSegment }) => {
-    const [segment, setSegment] = useState(initialSegment || "unread");
-    const [showReviewed, setShowReviewed] = useState(false);
-    const [nameSignal, setNameSignal] = useState(0);
-    const requireName = () => { notify("Type your name first", "Every action is saved with the operator's name."); setNameSignal(n => n + 1); };
-    const visits = useMemo(() => {
-      const status = segment === "prolonged" ? "PROLONGED" : "ORPHAN_EXIT";
-      return sessions.filter(s => s.status === status && (showReviewed || !s.reviewed_by));
-    }, [sessions, segment, showReviewed]);
-    const counts = {
-      unread: unread.length,
-      prolonged: sessions.filter(s => s.status === "PROLONGED" && !s.reviewed_by).length,
-      orphan: sessions.filter(s => s.status === "ORPHAN_EXIT" && !s.reviewed_by).length,
-    };
-    const open = counts.unread + counts.prolonged + counts.orphan;
-    const list = segment === "unread" ? unread : visits;
-    const current = SEGMENTS.find(s => s.value === segment);
+  
+  /* ---------- Detected Vehicles Gallery ---------- */
+  const ReviewQueue = ({ unread = [] }) => {
     return (
-      <div style={{ width: "100%", height: "100%", boxSizing: "border-box", padding: "24px 28px", overflowY: "auto", background: "var(--bg-0)" }}>
-        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 16, marginBottom: 18, flexWrap: "wrap" }}>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, color: "var(--tx)", letterSpacing: "-.01em" }}>Review queue</h1>
-            <div style={{ marginTop: 4, fontSize: 13, color: "var(--tx-3)" }}>{open === 0 ? "Nothing waiting for the operator." : `${open} item${open === 1 ? "" : "s"} waiting · every action is saved with the operator's name`}</div>
+      <div style={{
+        width: "100%",
+        height: "100%",
+        boxSizing: "border-box",
+        padding: "24px 28px",
+        overflowY: "auto",
+        background: "var(--bg-0)"
+      }}>
+
+        <h1 style={{
+          margin: "0 0 20px 0",
+          fontSize: 22,
+          fontWeight: 700,
+          color: "var(--tx)"
+        }}>
+          Detected Vehicles
+        </h1>
+
+        {unread.length === 0 ? (
+          <div style={{
+            padding: "56px 20px",
+            textAlign: "center",
+            color: "var(--tx-3)"
+          }}>
+            No vehicles detected
           </div>
-          <OperatorField operator={operator} onChange={onOperatorChange} focusSignal={nameSignal} />
-        </div>
+        ) : (
+          <div style={{
+            display: "grid",
+            gridTemplateColumns:
+              "repeat(auto-fill, minmax(320px, 1fr))",
+            gap: 16
+          }}>
+            {unread.map(track => (
+              <UnreadCard
+                key={track.id}
+                track={track}
+              />
+            ))}
+          </div>
+        )}
 
-        <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 16, flexWrap: "wrap" }}>
-          <Segmented value={segment} onChange={setSegment} options={SEGMENTS.map(s => ({ value: s.value, label: `${s.label}${counts[s.value] ? ` (${counts[s.value]})` : ""}` }))} />
-          {segment !== "unread" && (
-            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--tx-2)" }}>
-              <input type="checkbox" checked={showReviewed} onChange={e => setShowReviewed(e.target.checked)} /> Show reviewed
-            </label>)}
-        </div>
-
-        {list.length === 0
-          ? <div style={{ padding: "56px 20px", display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center", color: "var(--tx-3)", background: "var(--panel)", border: "1px dashed var(--line-strong)", borderRadius: "var(--radius)" }}>
-              <span style={{ width: 44, height: 44, borderRadius: "50%", background: "rgba(42,157,106,.12)", color: "var(--ok)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}><Icon name="check" size={22} /></span>
-              <span style={{ fontSize: 15, fontWeight: 600, color: "var(--tx)" }}>Nothing to review</span>
-              <span style={{ fontSize: 13 }}>{current.empty}</span>
-            </div>
-          : <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: 16 }}>
-              {segment === "unread"
-                ? unread.map(t => <UnreadCard key={t.id} track={t} operator={operator} sessions={sessions} cameras={cameras} onDone={onChanged} onLocked={requireName} />)
-                : visits.map(v => <VisitCard key={v.id} visit={v} operator={operator} onDone={onChanged} onLocked={requireName} />)}
-            </div>}
       </div>
     );
   };
+
 
   const cardStyle = { background: "var(--panel)", border: "1px solid var(--line)", borderRadius: "var(--radius)", boxShadow: "var(--panel-shadow, none)", padding: 12, display: "flex", flexDirection: "column", gap: 10 };
   const btnStyle = { height: 40, padding: "0 14px", fontSize: 13, fontWeight: 600, color: "var(--tx-2)", background: "var(--panel)", border: "1px solid var(--line-strong)", borderRadius: 8, whiteSpace: "nowrap" };

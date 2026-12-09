@@ -18,13 +18,19 @@ struct VehicleDetection {
   std::string stable_vehicle_id;
   std::optional<std::string> license_plate;  // only once locked
   double first_seen{0.0};
+
   // False while the vehicle is still a young track that has neither passed the maturity wait nor
   // found a plate; such detections are kept out of published events (they are mostly flicker).
   bool mature{true};
+
   // How far the plate vote has got ("none", "voting", "locked", "reverify"; see PlateStatus.h), or
   // "gave_up" (parked, every parked plate attempt used). For the logs only: not part of the
   // message, so the archiver / API schema is unchanged.
   std::string plate_status{"none"};
+
+  // Unconfirmed OCR candidate for the Review Queue.
+  std::string ocr_candidate;
+  double ocr_candidate_confidence{0.0};
 };
 
 struct DetectionEvent {
