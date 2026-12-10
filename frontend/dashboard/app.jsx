@@ -453,17 +453,21 @@ function App(){
         {tab === 'gate' && <GateMonitor sessions={vehicleSessions} unreadCount={unreadTracks.length} unreadTracks={unreadTracks} onOpenReview={openReview} onOpenVehicles={() => setTab('vehicle')} />}
         {tab === 'review' && (
   <ReviewQueue
-    unread={detectedVehicles}
-    unreadTracks={unreadTracks}
-    cameras={allCameras}
-    operator={operator}
-    sessions={vehicleSessions}
-    onLocked={requireNameInSettings}
-    onDone={() => {
-      loadUnread();
-      loadDetectedVehicles();
-    }}
-  />
+  unread={detectedVehicles}
+  unreadTracks={unreadTracks}
+  cameras={allCameras}
+  operator={operator}
+  onOperatorChange={setOperator}
+  sessions={vehicleSessions}
+  reviewCount={reviewCount}
+  segment={reviewSegment}
+  onSegmentChange={setReviewSegment}
+  onLocked={requireNameInSettings}
+  onDone={() => {
+    loadUnread();
+    loadDetectedVehicles();
+  }}
+/>
 )}
         {tab === 'live' && <LiveFootage cameras={cameras} gridCols={gridCols} />}
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
