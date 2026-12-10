@@ -927,20 +927,63 @@ const secondary = {
 
   /* ---------- Detected Vehicles Gallery ---------- */
 
-  const ReviewQueue = ({
-    unread = [],
-    unreadTracks=[],
-    cameras = [],
-    operator = "",
-    sessions = [],
-    onDone,
-    onLocked
-  }) => {
+ const ReviewQueue = ({
+  unread = [],
+  unreadTracks = [],
+  cameras = [],
+  operator = "",
+  onOperatorChange,
+  sessions = [],
+  reviewCount = 0,
+  segment = "detected",
+  onSegmentChange,
+  onDone,
+  onLocked
+}) => {
     const reviewIds = new Set(
       unreadTracks
         .filter(track => track.id != null)
         .map(track => String(track.id))
     );
+    const prolongedVisits = sessions.filter(
+  visit =>
+    visit.status === "PROLONGED" &&
+    !visit.reviewed_by
+);
+
+const orphanVisits = sessions.filter(
+  visit =>
+    visit.status === "ORPHAN_EXIT" &&
+    !visit.reviewed_by
+);
+
+const reviewTabs = [
+  {
+    value: "detected",
+    label: "Detected Vehicles",
+    count: unread.length
+  },
+  {
+    value: "unread",
+    label: "Unidentified",
+    count: unreadTracks.length
+  },
+  {
+    value: "prolonged",
+    label: "Prolonged",
+    count: prolongedVisits.length
+  },
+  {
+    value: "orphan",
+    label: "No entry on file",
+    count: orphanVisits.length
+  }
+];
+
+const displayedTracks =
+  segment === "unread"
+    ? unreadTracks
+    : unread;
     return (
       <div
         style={{
@@ -952,50 +995,162 @@ const secondary = {
           background: "var(--bg-0)"
         }}
       >
-        <h1
-          style={{
-            margin: "0 0 20px 0",
-            fontSize: 22,
-            fontWeight: 700,
-            color: "var(--tx)"
-          }}
-        >
-          Detected Vehicles
-        </h1>
+        <div
+  style={{
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 16,
+    marginBottom: 20
+  }}
+>
+  <div>
+    <h1
+      style={{
+        margin: 0,
+        fontSize: 22,
+        fontWeight: 700,
+        color: "var(--tx)"
+      }}
+    >
+      Review queue
+    </h1>
 
-        {unread.length === 0 ? (
-          <div
-            style={{
-              padding: "56px 20px",
-              textAlign: "center",
-              color: "var(--tx-3)"
-            }}
-          >
-            No vehicles detected
-          </div>
-        ) : (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fill, minmax(320px, 1fr))",
-              gap: 16
-            }}
-          >
-            {unread.map(track => (
-              <UnreadCard
-                key={track.id}
-                track={track}
-                cameras={cameras}
-                operator={operator}
-                sessions={sessions}
-                onDone={onDone}
-                onLocked={onLocked}
-                canReview={reviewIds.has(String(track.id))}
-              />
-            ))}
-          </div>
-        )}
+    <div
+      style={{
+        marginTop: 6,
+        fontSize: 13,
+        color: "var(--tx-3)"
+      }}
+    >
+      {reviewCount} items waiting · every action is saved with the operator's name
+    </div>
+  </div>
+
+  <OperatorField
+    operator={operator}
+    onChange={onOperatorChange}
+  />
+</div>
+<div
+  style={{
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 20
+  }}
+>
+  {reviewTabs.map(tab => (
+    <button
+      key={tab.value}
+      type="button"
+      onClick={() => onSegmentChange(tab.value)}
+      aria-pressed={segment === tab.value}
+      style={{
+        ...btnStyle,
+        height: 36,
+        padding: "0 14px",
+        cursor: "pointer",
+        fontWeight: 600,
+        background:
+          segment === tab.value
+            ? "var(--ac)"
+            : "var(--panel)",
+        color:
+          segment === tab.value
+            ? "#ffffff"
+            : "var(--tx-2)",
+        border: `1px solid ${
+          segment === tab.value
+            ? "var(--ac)"
+            : "var(--line)"
+        }`
+      }}
+    >
+      {tab.label} ({tab.count})
+    </button>
+  ))}
+</div>
+
+        {segment === "detected" || segment === "unread" ? (
+  displayedTracks.length === 0 ? (
+    <div
+      style={{
+        padding: "56px 20px",
+        textAlign: "center",
+        color: "var(--tx-3)"
+      }}
+    >
+      {segment === "unread"
+        ? "No unidentified vehicles"
+        : "No vehicles detected"}
+    </div>
+  ) : (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns:
+          "repeat(auto-fill, minmax(320px, 1fr))",
+        gap: 16
+      }}
+    >
+      {displayedTracks.map(track => (
+        <UnreadCard
+          key={track.id}
+          track={track}
+          cameras={cameras}
+          operator={operator}
+          sessions={sessions}
+          onDone={onDone}
+          onLocked={onLocked}
+          canReview={reviewIds.has(String(track.id))}
+        />
+      ))}
+    </div>
+  )
+) : segment === "prolonged" || segment === "orphan" ? (
+  (segment === "prolonged"
+    ? prolongedVisits
+    : orphanVisits
+  ).length === 0 ? (
+    <div
+      style={{
+        padding: "56px 20px",
+        textAlign: "center",
+        color: "var(--tx-3)"
+      }}
+    >
+      {segment === "prolonged"
+        ? "No prolonged vehicle visits"
+        : "No unmatched vehicle exits"}
+    </div>
+  ) : (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns:
+          "repeat(auto-fill, minmax(320px, 1fr))",
+        gap: 16
+      }}
+    >
+      {(segment === "prolonged"
+        ? prolongedVisits
+        : orphanVisits
+      ).map(visit => (
+        <VisitCard
+          key={visit.id}
+          visit={visit}
+          operator={operator}
+          onDone={onDone}
+          onLocked={onLocked}
+        />
+      ))}
+    </div>
+  )
+) : null}
+          
       </div>
     );
   };

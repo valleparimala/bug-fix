@@ -145,7 +145,7 @@ function App(){
   const [operator, setOperator] = React.useState(() => localStorage.getItem('sentinel_operator') || '');
   React.useEffect(() => { localStorage.setItem('sentinel_operator', operator); }, [operator]);
   const [unreadTracks, setUnreadTracks] = React.useState([]);
-  const [reviewSegment, setReviewSegment] = React.useState('unread');
+  const [reviewSegment, setReviewSegment] = React.useState('detected');
   const loadUnread = React.useCallback(() => {
     if (DASHBOARD_MODE !== 'gate') return;
     fetch(`${API_URL}/api/events?unread=true&limit=200`).then(r => r.ok ? r.json() : { items: [] })
