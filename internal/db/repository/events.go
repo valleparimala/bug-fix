@@ -765,3 +765,46 @@ func (r *EventRepo) AcknowledgeVehicleSession(ctx context.Context, id uuid.UUID,
 	}
 	return nil
 }
+
+// UpdateSessionSnapshot persists the recovered vehicle snapshot.
+func (r *EventRepo) UpdateSessionSnapshot(
+	ctx context.Context,
+	sessionID uuid.UUID,
+	snapshotURL string,
+	snapshotBox *models.BBox,
+) error {
+	if strings.TrimSpace(snapshotURL) == "" {
+		return fmt.Errorf("snapshot URL is empty")
+	}
+
+	if snapshotBox == nil {
+		return fmt.Errorf("snapshot bounding box is missing")
+	}
+
+	metadataJSON, err := json.Marshal(map[string]interface{}{
+		"snapshot_box": snapshotBox,
+	})
+	if err != nil {
+		return err
+	}
+
+	result, err := r.db.Exec(ctx, `
+		UPDATE event_sessions
+		SET thumbnail_key = $1,
+		    metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb
+		WHERE session_id = $3`,
+		snapshotURL,
+		metadataJSON,
+		sessionID,
+	)
+
+	if err != nil {
+		return err
+	}
+
+	if result.RowsAffected() == 0 {
+		return fmt.Errorf("snapshot session not found: %s", sessionID)
+	}
+
+	return nil
+}

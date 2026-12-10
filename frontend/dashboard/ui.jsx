@@ -554,22 +554,71 @@ window.relTime = function(date) {
   return Math.floor(seconds/60) + "m ago";
 };
 
-// Snapshots are purged from disk after 7 days; the DB keeps the path, so a
-// failed load means the image expired.
+
+// Retry temporary snapshot failures before showing an unavailable image.
 function SnapshotImage({ src, alt, style }){
+  const [attempt, setAttempt] = React.useState(0);
   const [failed, setFailed] = React.useState(false);
-  React.useEffect(() => { setFailed(false); }, [src]);
-  if (failed) {
+  const maxRetries = 3;
+
+  React.useEffect(() => {
+    setAttempt(0);
+    setFailed(false);
+  }, [src]);
+
+  React.useEffect(() => {
+    if (!failed || !src || attempt >= maxRetries) return;
+
+    const timer = setTimeout(() => {
+      setAttempt(value => value + 1);
+      setFailed(false);
+    }, 2000);
+
+    return () => clearTimeout(timer);
+  }, [failed, attempt, src]);
+
+  let imageSrc = src;
+
+  if (src && attempt > 0) {
+    const url = new URL(src, window.location.href);
+    url.searchParams.set('_snapshot_retry', String(attempt));
+    imageSrc = url.href;
+  }
+
+  if (failed || !src) {
     return (
-      <div style={{ ...style, display:'flex', alignItems:'center', justifyContent:'center',
-        color:'var(--tx-3)', fontSize:11.5, minHeight:70, background:'var(--panel-2)',
-        border:'1px dashed var(--line)', borderRadius:8 }}>
-        Image expired
+      <div style={{
+        ...style,
+        transform: 'none',
+        display:'flex',
+        alignItems:'center',
+        justifyContent:'center',
+        color:'var(--tx-3)',
+        fontSize:11.5,
+        minHeight:70,
+        background:'var(--panel-2)',
+        border:'1px dashed var(--line)',
+        borderRadius:8
+      }}>
+        {src && attempt < maxRetries
+          ? 'Loading image...'
+          : 'Image unavailable'}
       </div>
     );
   }
-  return <img src={src} alt={alt} style={style} draggable={false} onError={() => setFailed(true)} />;
+
+  return (
+    <img
+      key={imageSrc}
+      src={imageSrc}
+      alt={alt}
+      style={style}
+      draggable={false}
+      onError={() => setFailed(true)}
+    />
+  );
 }
+
 
 // A snapshot shown around the vehicle. `box` is where the vehicle is in the frame, in percent
 // ({x,y,w,h}, from the archiver); the image is scaled and shifted with CSS so that the box plus

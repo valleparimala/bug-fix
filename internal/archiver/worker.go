@@ -1,21 +1,15 @@
 package archiver
 
 import (
+	"bytes"
 	"context"
-"bytes"
-"image/jpeg"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"image/jpeg"
+	"log/slog"
 	"os"
 	"path/filepath"
-
-	// "errors"
-	"fmt"
-	"log/slog"
-
-	// "os"
-	// "os/exec"
-	// "path/filepath"
 	"strings"
 	"time"
 
@@ -25,8 +19,6 @@ import (
 	"github.com/hanyaa/sentinel-ai/internal/db/repository"
 	"github.com/hanyaa/sentinel-ai/internal/models"
 	platefmt "github.com/hanyaa/sentinel-ai/internal/plate"
-
-	// "github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -56,7 +48,9 @@ type SessionState struct {
 	PeakConfidence float64      `json:"peak_confidence"`
 	SnapshotURL    *string      `json:"snapshot_url"`
 	SnapshotBox    *models.BBox `json:"snapshot_box"` // where the vehicle is in the snapshot, % of frame
-	HasPlate       bool         `json:"has_plate"`
+
+	HasPlate       bool `json:"has_plate"`
+	SnapshotSynced bool `json:"snapshot_synced"`
 
 	// Unconfirmed OCR candidate for the Review Queue.
 	OCRCandidate           string  `json:"ocr_candidate,omitempty"`
@@ -268,38 +262,59 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 			state.OCRCandidate = candidate
 			state.OCRCandidateConfidence = candidateConfidence
 		}
-		// Which frame becomes the snapshot (the file is rewritten in place, so this decides what the
-		// dashboard shows): the first frame, then better detector confidence while no plate has been
-		// read, then the first frame with a plate. That frame is the one the OCR locked on, so the plate
-		// is legible in it; a later, closer frame with higher detector confidence (often cut off or
-		// blurred by motion) no longer replaces it.
+
+		// Select the snapshot while preserving existing plate priority.
+		// Retry when an earlier snapshot could not be saved.
 		shouldSave := wasNew ||
+			state.SnapshotURL == nil ||
 			(hasPlate && !state.HasPlate) ||
-			(!hasPlate && !state.HasPlate && det.Confidence > state.PeakConfidence)
+			(!hasPlate && !state.HasPlate &&
+				det.Confidence > state.PeakConfidence)
+
 		if shouldSave {
 			state.PeakConfidence = det.Confidence
 			state.ClassName = det.ClassName
 
 			if event.FrameData != "" {
-				if imgBytes, decErr := base64.StdEncoding.DecodeString(event.FrameData); decErr == nil {
-					_ = os.MkdirAll("/media/snapshots", 0755)
-					fileName := fmt.Sprintf("/media/snapshots/%s_%s.jpg", event.CameraID, uniqueIdentifier)
-					if err := os.WriteFile(fileName, imgBytes, 0644); err == nil {
+				imgBytes, decErr :=
+					base64.StdEncoding.DecodeString(event.FrameData)
+
+				if decErr != nil {
+					slog.Error(
+						"failed to decode snapshot",
+						"err", decErr,
+					)
+				} else {
+					fileName := filepath.Join(
+						snapshotDir,
+						fmt.Sprintf(
+							"%s_%s.jpg",
+							event.CameraID,
+							uniqueIdentifier,
+						),
+					)
+
+					if err := writeSnapshotAtomic(fileName, imgBytes); err == nil {
 						state.SnapshotURL = &fileName
 						state.HasPlate = hasPlate
+
 						box := det.BBox
 						state.SnapshotBox = &box
+						state.SnapshotSynced = false
 					} else {
-						slog.Error("failed to write snapshot", "err", err)
+						slog.Error(
+							"failed to write snapshot",
+							"err", err,
+						)
 					}
 				}
 			}
 		} else {
-
 			if det.Confidence > state.PeakConfidence {
 				state.PeakConfidence = det.Confidence
 			}
 		}
+
 		// ── 4. ALPR LOGIC: Process License Plates & Gate Ledger ──
 		var authStatus string = "unknown"
 		var vehicleSessionID uuid.UUID
@@ -326,6 +341,29 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 		}
 
 		// Save updated state back to Redis (1 Hour TTL)
+
+		// Persist recovered snapshots independently of OCR.
+		if !wasNew &&
+			!state.SnapshotSynced &&
+			state.SnapshotURL != nil &&
+			state.SnapshotBox != nil {
+
+			if err := w.eventRepo.UpdateSessionSnapshot(
+				ctx,
+				state.SessionID,
+				*state.SnapshotURL,
+				state.SnapshotBox,
+			); err != nil {
+				slog.Error(
+					"failed to persist snapshot",
+					"session", state.SessionID,
+					"err", err,
+				)
+			} else {
+				state.SnapshotSynced = true
+			}
+		}
+
 		stateJSON, _ := json.Marshal(state)
 		w.rdb.Set(ctx, metaKey, stateJSON, 1*time.Hour)
 
@@ -403,108 +441,55 @@ func (w *Worker) handle(ctx context.Context, body []byte) error {
 const snapshotDir = "/media/snapshots"
 
 func writeSnapshotAtomic(fileName string, imgBytes []byte) error {
-    if len(imgBytes) == 0 {
-        return fmt.Errorf("snapshot image data is empty")
-    }
+	if len(imgBytes) == 0 {
+		return fmt.Errorf("snapshot image data is empty")
+	}
 
-    // Validate the JPEG before publishing it.
-    if _, err := jpeg.Decode(bytes.NewReader(imgBytes)); err != nil {
-        return fmt.Errorf("invalid snapshot JPEG: %w", err)
-    }
+	// Validate the JPEG before publishing it.
+	if _, err := jpeg.Decode(bytes.NewReader(imgBytes)); err != nil {
+		return fmt.Errorf("invalid snapshot JPEG: %w", err)
+	}
 
-    dir := filepath.Dir(fileName)
+	dir := filepath.Dir(fileName)
 
-    if err := os.MkdirAll(dir, 0755); err != nil {
-        return fmt.Errorf("create snapshot directory: %w", err)
-    }
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return fmt.Errorf("create snapshot directory: %w", err)
+	}
 
-    // Create the temporary file in the same filesystem.
-    tmp, err := os.CreateTemp(dir, ".snapshot-*.tmp")
-    if err != nil {
-        return fmt.Errorf("create temporary snapshot: %w", err)
-    }
+	// Create the temporary file in the same filesystem.
+	tmp, err := os.CreateTemp(dir, ".snapshot-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temporary snapshot: %w", err)
+	}
 
-    tmpName := tmp.Name()
+	tmpName := tmp.Name()
 
-    defer os.Remove(tmpName)
-    defer tmp.Close()
+	defer os.Remove(tmpName)
+	defer tmp.Close()
 
-    if err := tmp.Chmod(0644); err != nil {
-        return fmt.Errorf("set snapshot permissions: %w", err)
-    }
+	if err := tmp.Chmod(0644); err != nil {
+		return fmt.Errorf("set snapshot permissions: %w", err)
+	}
 
-    if _, err := tmp.Write(imgBytes); err != nil {
-        return fmt.Errorf("write temporary snapshot: %w", err)
-    }
+	if _, err := tmp.Write(imgBytes); err != nil {
+		return fmt.Errorf("write temporary snapshot: %w", err)
+	}
 
-    if err := tmp.Sync(); err != nil {
-        return fmt.Errorf("sync temporary snapshot: %w", err)
-    }
+	if err := tmp.Sync(); err != nil {
+		return fmt.Errorf("sync temporary snapshot: %w", err)
+	}
 
-    if err := tmp.Close(); err != nil {
-        return fmt.Errorf("close temporary snapshot: %w", err)
-    }
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temporary snapshot: %w", err)
+	}
 
-    // Publish only the complete JPEG.
-    if err := os.Rename(tmpName, fileName); err != nil {
-        return fmt.Errorf("publish snapshot: %w", err)
-    }
+	// Publish only the complete JPEG.
+	if err := os.Rename(tmpName, fileName); err != nil {
+		return fmt.Errorf("publish snapshot: %w", err)
+	}
 
-    return nil
+	return nil
 }
-
-
-func writeSnapshotAtomic(fileName string, imgBytes []byte) error {
-    if len(imgBytes) == 0 {
-        return fmt.Errorf("snapshot image data is empty")
-    }
-
-    // Validate the JPEG before publishing it.
-    if _, err := jpeg.Decode(bytes.NewReader(imgBytes)); err != nil {
-        return fmt.Errorf("invalid snapshot JPEG: %w", err)
-    }
-
-    dir := filepath.Dir(fileName)
-
-    if err := os.MkdirAll(dir, 0755); err != nil {
-        return fmt.Errorf("create snapshot directory: %w", err)
-    }
-
-    // Create the temporary file in the same filesystem.
-    tmp, err := os.CreateTemp(dir, ".snapshot-*.tmp")
-    if err != nil {
-        return fmt.Errorf("create temporary snapshot: %w", err)
-    }
-
-    tmpName := tmp.Name()
-
-    defer os.Remove(tmpName)
-    defer tmp.Close()
-
-    if err := tmp.Chmod(0644); err != nil {
-        return fmt.Errorf("set snapshot permissions: %w", err)
-    }
-
-    if _, err := tmp.Write(imgBytes); err != nil {
-        return fmt.Errorf("write temporary snapshot: %w", err)
-    }
-
-    if err := tmp.Sync(); err != nil {
-        return fmt.Errorf("sync temporary snapshot: %w", err)
-    }
-
-    if err := tmp.Close(); err != nil {
-        return fmt.Errorf("close temporary snapshot: %w", err)
-    }
-
-    // Publish only the complete JPEG.
-    if err := os.Rename(tmpName, fileName); err != nil {
-        return fmt.Errorf("publish snapshot: %w", err)
-    }
-
-    return nil
-}
-
 
 // startSnapshotCleaner deletes snapshot files older than the configured
 // retention, once at startup and then on every cleanup interval.
