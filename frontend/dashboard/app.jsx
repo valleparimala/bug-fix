@@ -173,7 +173,7 @@ function App(){
           ? data.items
           : [];
 
-        
+
         const vehicleClasses = new Set([
           "car",
           "suv",
@@ -452,7 +452,18 @@ function App(){
       <main style={{ flex:1, minWidth:0, minHeight:0, height: gate ? 'auto' : '100vh', overflow:'hidden', position:'relative', background:'var(--bg-0)' }}>
         {tab === 'gate' && <GateMonitor sessions={vehicleSessions} unreadCount={unreadTracks.length} unreadTracks={unreadTracks} onOpenReview={openReview} onOpenVehicles={() => setTab('vehicle')} />}
         {tab === 'review' && (
-  <ReviewQueue unread={detectedVehicles} />
+  <ReviewQueue
+    unread={detectedVehicles}
+    unreadTracks={unreadTracks}
+    cameras={allCameras}
+    operator={operator}
+    sessions={vehicleSessions}
+    onLocked={requireNameInSettings}
+    onDone={() => {
+      loadUnread();
+      loadDetectedVehicles();
+    }}
+  />
 )}
         {tab === 'live' && <LiveFootage cameras={cameras} gridCols={gridCols} />}
         {tab === 'sentinel' && <SentinelOn cameras={cameras} gridCols={gridCols} />}
